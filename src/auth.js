@@ -3,12 +3,14 @@
 
 // Sign-in with a one-time code sent by e-mail, for invited people only (see invites.js).
 //
-// 1. POST /api/auth/start {email}: if the address is invited, a 6-digit code is e-mailed to it (3 an hour at most).
-//    The answer is the same whether it is invited, rate-limited or not, so the site does not tell strangers who
-//    takes part.
+// 1. POST /api/auth/start {email}: if the address is invited, an 8-digit code is e-mailed to it (3 an hour and 10
+//    a day at most). The answer is the same whether it is invited, rate-limited or not, and it leaves before any
+//    of that is looked up, so neither the answer nor the time it takes tells strangers who takes part.
 // 2. POST /api/auth/verify {email, code}: a right code (within 15 minutes, at most 5 tries) starts a session: a
-//    random token in an HttpOnly, Secure, SameSite=Lax cookie, valid for 30 days.
+//    random token in an HttpOnly, Secure, SameSite=Lax cookie, valid for 30 days. A wrong try costs the same
+//    work (one read, one write) whether a code is waiting for that address or not, again for the timing.
 // 3. POST /api/auth/signout ends it.
+// With 8 digits, 5 tries a code and 10 codes a day, guessing for a whole year gets in about once in 5,000 times.
 // Every request checks the session and that the address is still invited, so removing an invitation (or erasing
 // an account) signs that person out everywhere; both also delete that person's codes and sessions (endSessions).
 //
@@ -18,17 +20,27 @@
 // Storage (encrypted, like everything else):
 //   auth/codes/<keyed e-mail hash>.json   {code_hash, expires_at, attempts, sent: [times]}
 //   auth/sessions/<token hash>.json       {email, created_at, expires_at}
+//   auth/decoy.json                       written by wrong tries when no code is waiting (see above); means nothing
 // Only hashes of the codes and tokens are stored.
 
+import { idle, later } from "./background.js";
 import { isInvited, validEmail } from "./invites.js";
 import { pseudonym } from "./storage.js";
 
-export const SESSION_COOKIE = "qv_session";
+// On HTTPS the cookie's name starts with __Host-: browsers then only accept it from this very site, over HTTPS,
+// so another site under the same domain (anything.pacheco.lu) cannot plant a session of its own here. Local
+// development runs on plain http://localhost, where browsers refuse that prefix.
+export const SESSION_COOKIE = "__Host-qv_session";
+const LOCAL_SESSION_COOKIE = "qv_session";
+const CODE_DIGITS = 8;
 const CODE_MINUTES = 15;
 const MAX_ATTEMPTS = 5;
 const CODES_PER_HOUR = 3;
+const CODES_PER_DAY = 10;
 const SESSION_DAYS = 30;
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const DECOY_KEY = "auth/decoy.json";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -53,12 +65,16 @@ async function oneAtATime(key, fn) {
 const codeKey = async (env, email) => `auth/codes/${await pseudonym(env, `sign-in code:${email}`)}.json`;
 
 function randomCode() {
-  // 6 digits, without modulo bias
-  const limit = Math.floor(0xffffffff / 1000000) * 1000000;
+  // CODE_DIGITS digits, without modulo bias
+  const range = 10 ** CODE_DIGITS;
+  const limit = Math.floor(2 ** 32 / range) * range;
   let value;
   do value = crypto.getRandomValues(new Uint32Array(1))[0]; while (value >= limit);
-  return String(value % 1000000).padStart(6, "0");
+  return String(value % range).padStart(CODE_DIGITS, "0");
 }
+
+// "1234 5678": easier to read and type; spaces are dropped again when the code is checked.
+const spaced = (code) => code.replace(/(\d{4})(?=\d)/g, "$1 ");
 
 function randomToken() {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
@@ -82,9 +98,12 @@ function cookie(request, name) {
 const readJson = async (env, key) => (await (await env.TAKES.get(key))?.json()) ?? null;
 const writeJson = (env, key, value) => env.TAKES.put(key, JSON.stringify(value));
 
+const https = (request) => new URL(request.url).protocol === "https:";
+const cookieName = (request) => (https(request) ? SESSION_COOKIE : LOCAL_SESSION_COOKIE);
+
 export function sessionCookie(token, request, maxAgeSeconds) {
-  const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+  const secure = https(request) ? "; Secure" : "";
+  return `${cookieName(request)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
 }
 
 const normalize = (email) => (typeof email === "string" ? email.trim().toLowerCase() : "");
@@ -92,25 +111,35 @@ const normalize = (email) => (typeof email === "string" ? email.trim().toLowerCa
 // The e-mail of the signed-in person (lower case), or null. On localhost, DEV_EMAIL signs in without a code.
 export async function volunteerEmail(request, env, now = Date.now()) {
   if (env.DEV_EMAIL && LOCAL_HOSTS.has(new URL(request.url).hostname)) return env.DEV_EMAIL.toLowerCase();
-  const token = cookie(request, SESSION_COOKIE);
+  const token = cookie(request, cookieName(request));
   if (!token || token.length > 100) return null;
   const session = await readJson(env, `auth/sessions/${await sha256(token)}.json`);
   if (!session || Date.parse(session.expires_at) < now) return null;
   return (await isInvited(env, session.email)) ? session.email : null;
 }
 
-// Sends a code to an invited address. Returns {status, body}.
+export { idle };
+
+// Answers at once, the same for everyone, and only then looks the address up and sends the code: see sendCode.
+// Returns {status, body}.
 export async function startSignIn(env, form, now = Date.now()) {
   const email = normalize(form?.email);
   if (!validEmail(email)) return { status: 400, body: { error: "That is not an e-mail address." } };
-  const answer = { status: 200, body: { sent: true } };
-  if (!(await isInvited(env, email))) return answer;
+  // Not awaited: the invitation list, the hourly limit and a slow or failing mail server must not change the
+  // answer or how long it takes. What goes wrong is logged without the address.
+  later(() => sendCode(env, email, now), "a sign-in code could not be sent");
+  return { status: 200, body: { sent: true } };
+}
+
+// E-mails a new code to an invited address, unless it already got CODES_PER_HOUR or CODES_PER_DAY.
+async function sendCode(env, email, now) {
+  if (!(await isInvited(env, email))) return;
   const key = await codeKey(env, email);
   const code = await oneAtATime(key, async () => {
     const previous = await readJson(env, key);
-    const sent = (previous?.sent || []).filter((time) => now - Date.parse(time) < HOUR_MS);
-    // silently: a different answer would tell strangers that the address is invited
-    if (sent.length >= CODES_PER_HOUR) return null;
+    const sent = (previous?.sent || []).filter((time) => now - Date.parse(time) < DAY_MS);
+    const lastHour = sent.filter((time) => now - Date.parse(time) < HOUR_MS);
+    if (lastHour.length >= CODES_PER_HOUR || sent.length >= CODES_PER_DAY) return null;
     const fresh = randomCode();
     await writeJson(env, key, {
       code_hash: await sha256(`${email}:${fresh}`),
@@ -120,19 +149,16 @@ export async function startSignIn(env, form, now = Date.now()) {
     });
     return fresh;
   });
-  if (!code) return answer;
-  // Not awaited: a slow or failing mail server must not make the answer differ for invited addresses. The error
-  // is logged without the address.
-  Promise.resolve().then(() => env.sendMail({
+  if (!code) return;
+  await env.sendMail({
     to: email,
-    subject: `Your Quenya Voices sign-in code: ${code}`,
+    subject: `Your Quenya Voices sign-in code: ${spaced(code)}`,
     text: [
-      `Your sign-in code for Quenya Voices is ${code}.`,
+      `Your sign-in code for Quenya Voices is ${spaced(code)}.`,
       "",
       `It works for ${CODE_MINUTES} minutes. If you did not ask for it, you can ignore this e-mail.`,
     ].join("\n"),
-  })).catch((err) => console.error(`a sign-in code could not be sent: ${err?.code || err?.name || "error"}`));
-  return answer;
+  });
 }
 
 // Checks a code and starts a session. Returns {status, body, cookie?}.
@@ -140,18 +166,22 @@ export async function verifySignIn(env, form, request, now = Date.now()) {
   const email = normalize(form?.email);
   const code = typeof form?.code === "string" ? form.code.replace(/\s/g, "") : "";
   const wrong = { status: 400, body: { error: "The code is wrong or has expired. Ask for a new one." } };
-  if (!validEmail(email) || !/^\d{6}$/.test(code)) return wrong;
+  if (!validEmail(email) || !new RegExp(`^\\d{${CODE_DIGITS}}$`).test(code)) return wrong;
   const key = await codeKey(env, email);
   const right = await oneAtATime(key, async () => {
     const stored = await readJson(env, key);
-    if (!stored || !stored.code_hash || Date.parse(stored.expires_at) < now || stored.attempts >= MAX_ATTEMPTS) return false;
-    if (!sameText(await sha256(`${email}:${code}`), stored.code_hash)) {
-      await writeJson(env, key, { ...stored, attempts: stored.attempts + 1 });
-      return false;
+    const waiting = Boolean(stored?.code_hash) && Date.parse(stored.expires_at) >= now && stored.attempts < MAX_ATTEMPTS;
+    const given = await sha256(`${email}:${code}`);
+    if (waiting && sameText(given, stored.code_hash)) {
+      // used up, but the sending times stay for the hourly and daily limits
+      await writeJson(env, key, { sent: stored.sent });
+      return true;
     }
-    // used up, but the sending times stay for the hourly limit
-    await writeJson(env, key, { sent: stored.sent });
-    return true;
+    // Every wrong try writes once: the count of tries if a code is waiting, otherwise a record that means
+    // nothing. So the time the answer takes does not tell whether a code was sent to this address.
+    if (waiting) await writeJson(env, key, { ...stored, attempts: stored.attempts + 1 });
+    else await writeJson(env, DECOY_KEY, { code_hash: given, expires_at: new Date(now).toISOString(), attempts: 0, sent: [] });
+    return false;
   });
   if (!right) return wrong;
   if (!(await isInvited(env, email))) return wrong;
@@ -165,26 +195,40 @@ export async function verifySignIn(env, form, request, now = Date.now()) {
 }
 
 export async function signOut(env, request) {
-  const token = cookie(request, SESSION_COOKIE);
+  const token = cookie(request, cookieName(request));
   if (token && token.length <= 100) await env.TAKES.delete(`auth/sessions/${await sha256(token)}.json`);
   return { status: 200, body: { signed_out: true }, cookie: sessionCookie("", request, 0) };
 }
 
-// Deletes every code and session of an address: when its invitation is removed or the account erased.
-export async function endSessions(env, email) {
+// The session records of an address: [{key, created_at, expires_at}].
+async function sessionRecords(env, email) {
   const target = normalize(email);
-  await env.TAKES.delete(await codeKey(env, target));
+  const found = [];
   let cursor;
   do {
     const page = await env.TAKES.list({ prefix: "auth/sessions/", cursor });
     for (const object of page.objects) {
-      if ((await readJson(env, object.key))?.email === target) await env.TAKES.delete(object.key);
+      const record = await readJson(env, object.key);
+      if (record?.email === target) found.push({ key: object.key, created_at: record.created_at, expires_at: record.expires_at });
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
+  return found;
 }
 
-// Deletes expired codes and sessions (run daily by server.js).
+// When an address signed in and until when each sign-in lasts, for its owner's copy of their data.
+export async function sessionsOf(env, email) {
+  return (await sessionRecords(env, email)).map(({ created_at, expires_at }) => ({ created_at, expires_at }));
+}
+
+// Deletes every code and session of an address: when its invitation is removed or the account erased.
+export async function endSessions(env, email) {
+  await env.TAKES.delete(await codeKey(env, normalize(email)));
+  for (const { key } of await sessionRecords(env, email)) await env.TAKES.delete(key);
+}
+
+// Deletes sessions that ended, and code records once their last code is a day old (the daily limit needs them
+// until then). Run daily by server.js.
 export async function removeExpired(env, now = Date.now()) {
   for (const prefix of ["auth/codes/", "auth/sessions/"]) {
     let cursor;
@@ -193,7 +237,7 @@ export async function removeExpired(env, now = Date.now()) {
       for (const object of page.objects) {
         const record = await readJson(env, object.key);
         const expired = prefix === "auth/codes/"
-          ? (record?.sent || []).every((time) => now - Date.parse(time) > HOUR_MS)
+          ? (record?.sent || []).every((time) => now - Date.parse(time) > DAY_MS)
             && !(record?.expires_at && Date.parse(record.expires_at) > now)
           : !record || Date.parse(record.expires_at) < now;
         if (expired) await env.TAKES.delete(object.key);

@@ -27,15 +27,17 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
 ### What it does
 
 - **Sign-in by invitation.** Only invited e-mail addresses get in, with a one-time code the site e-mails them.
-  Admins invite people on the site's *Invitations* page; removing an invitation signs that person out.
+  Admins invite people on the site's *Invitations* page; removing an invitation signs that person out. An
+  invitation whose owner never accepts the terms is removed after `unused_invitation_months` (6, in `site.json`).
 - **Consent first.** Recordings are used only to train open voices and are never published; volunteers can
   download their own and publish them themselves. Before recording, volunteers confirm they are 18 or older, that a
   trained model may still sound somewhat like them, and accept the
   [Terms](legal/terms.html) and [Privacy Notice](legal/privacy.html). When those pages change, everyone accepts
-  again before recording.
+  again before recording. Each time, the site e-mails the volunteer a receipt: what they agreed to and when, a
+  link to *My data* to withdraw, and their other rights.
 - **Microphone check** at each visit. Three seconds of silence and one sentence measure the room noise and the
   voice level. The check also notices a Bluetooth-like microphone that cuts high sounds, and a browser that still
-  applies noise suppression.
+  applies noise suppression. The check stays in the browser: its results are not sent or stored.
 - **Recordings.** One session of the script (100 lines) is one recording. Volunteers record line by line (Space
   to record and stop), or pick lines from a summary of all lines. Every take is checked as soon as it stops. A
   take that is empty, clipped or almost silent is refused. Noise, a cut-off start or end, long pauses, and a length
@@ -47,15 +49,16 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   recording is locked. Recording the same session again starts a new, separate submission.
 - **Review.** Reviewers (the `REVIEWERS` e-mails) see a queue of submissions. They accept a recording, or send
   named lines back with a reason and a short note on what to change. Only those lines open again for the
-  volunteer; every other line is accepted and locked. Volunteers never see each other's recordings, and do not
-  see who reviewed theirs.
+  volunteer; every other line is accepted and locked. Reviewers reach a recording only while it waits for
+  review. Volunteers never see each other's recordings, and do not see who reviewed theirs.
 - **Transparency.** Each volunteer sees their accepted, waiting and draft minutes. The public
   [progress page](legal/stats.html) shows the total accepted minutes against the training minimum, and the earliest
   first-training date.
 - **GDPR self-service** under *My data*: download everything as JSON, download all recordings as a ZIP, correct
   the credited name, and delete the account. Deleting removes everything from the storage and ends the
   invitation. It also leaves a marker without the e-mail address, so that Quenya-TTS's `quenya_tts.volunteers download` deletes
-  local copies too.
+  local copies too. If recordings of that volunteer had been accepted, the marker keeps what they had agreed to
+  and when, as the proof of consent for models already trained.
 
 Training rules, as promised on the site: recordings are used only if a reviewer accepted them. Training waits
 until all accepted speech together reaches `minimum_training_minutes` (60 by default, in `site.json`). The first
@@ -70,15 +73,16 @@ Prices from Gcore's pricing pages on 2026-10-18; check them again before relying
 |---|---|---|
 | Virtual machine (1 vCPU, 2 GB, Luxembourg) | about €2–5 a month with its disk and IP | runs the site |
 | Object storage, S3 Standard Luxembourg-2 | €0.04 per GB a month, €0.03 per 10,000 requests, €0.02 per GB downloaded | 48 kHz 16-bit mono WAV is about 345 MB per hour of speech: 30 hours cost about €0.40 a month |
-| Sign-in e-mails | Brevo free plan: 300 e-mails a day, €0 | a few e-mails per volunteer |
+| Sign-in codes and consent receipts | Brevo free plan: 300 e-mails a day, €0 | a few e-mails per volunteer |
 
 ### Setting it up (once)
 
-You need a Gcore account, a Brevo account (free) to send the sign-in codes, and a domain name (for example
+You need a Gcore account, a Brevo account (free) to send the sign-in codes and consent receipts, and a domain name (for example
 `voices.pacheco.lu`).
 
 1. **Storage**: in Gcore, *Cloud → Object Storage → Create storage*, type S3, location **Luxembourg-2**. Create a
-   bucket `quenya-recordings` in it, keep it private, and note the access key and secret key.
+   bucket `quenya-recordings` in it, keep it private, and note the access key and secret key. Leave object
+   versioning off: what a volunteer erases must really be gone, and no old copy of an object may come back.
 2. **Machine**: *Cloud → Virtual Instances → Create*, region **Luxembourg**, Ubuntu 24.04, the smallest shared
    flavor (1 vCPU, 2 GB), a public IP, and your SSH key. In its security group, allow ports 80 and 443 from
    everywhere, and 22 from your own address only.
@@ -91,11 +95,12 @@ You need a Gcore account, a Brevo account (free) to send the sign-in codes, and 
 5. **Install**: on the machine,
 
    ```
-   curl -fsSLO https://raw.githubusercontent.com/brunopacheco1/quenya-voices/main/deploy/setup.sh
-   sudo bash setup.sh voices.pacheco.lu
+   curl -fsSLO https://raw.githubusercontent.com/brunopacheco1/quenya-voices/v1.0.0/deploy/setup.sh
+   sudo bash setup.sh voices.pacheco.lu v1.0.0
    ```
 
-   It installs Node.js, Caddy and the site, and starts them. Caddy gets the HTTPS certificate by itself.
+   with the release tag to deploy in place of `v1.0.0`. It installs Node.js, Caddy (from Caddy's own package
+   repository) and the site, and starts them. Caddy gets the HTTPS certificate by itself.
 6. **Settings**: fill in `/etc/quenya-voices.env` (`sudo nano /etc/quenya-voices.env`; the template explains
    each line), then `sudo systemctl restart quenya-voices`. Make the encryption key with
    `openssl rand -base64 32` and keep a copy in your password manager: without it nobody can read the recordings,
@@ -104,17 +109,43 @@ You need a Gcore account, a Brevo account (free) to send the sign-in codes, and 
    careful draft, not legal advice.
 
 Updating later: `sudo bash /opt/quenya-voices/deploy/setup.sh voices.pacheco.lu v1.2.0` deploys that release
-tag (leave the tag out for the latest `main`) and restarts the site; the settings stay. Deploying tags means only
-what you released goes live, not whatever was merged last. Logs: `journalctl -u quenya-voices`.
+tag and restarts the site; the settings stay. The tag is required: only what you released goes live, not whatever
+was merged last. Logs: `journalctl -u quenya-voices`.
+
+Security fixes: Ubuntu's and Caddy's install by themselves every day (`unattended-upgrades`). Node.js does not
+come from a package, so run the same command again about once a month, even without a new release: every run
+moves Node.js to the latest release of its major version (`NODE_MAJOR` in `deploy/setup.sh`). Before that major
+version reaches its end of life (https://nodejs.org/en/about/previous-releases), raise `NODE_MAJOR`, and the
+versions in `.github/workflows/test.yml` with it.
+
+Protect what gets deployed: on GitHub, give `main` a ruleset (no force pushes or deletions, changes only through
+pull requests whose tests pass) and protect the `v*` tags the same way, so that a release cannot be moved.
 
 The machine keeps no data of its own (everything is in the object storage), so it needs no backups: a new machine
-with the same settings is the same site. Microphone checks older than `mic_check_retention_months` and expired
-sign-in codes and sessions are deleted every day.
+with the same settings is the same site. Unused invitations (see above) and expired sign-in codes and sessions
+are deleted every day.
+
+The other side of that: the object storage holds the only copy. If the bucket or `STORAGE_KEY` is lost, so are
+the recordings and the consent records. A second copy would have to follow the same rule as the training
+folder below (erased volunteers must disappear from it too), which is why there is none by default.
 
 ### Running it
 
 - **Invite**: *Invitations* on the site (admins), then send the invitation text it shows. The site itself
-  only sends sign-in codes.
+  only sends sign-in codes and consent receipts.
+- **A request from someone who cannot sign in** (their invitation was removed, or they lost their mailbox): once
+  you are sure the request comes from that person, answer it on the server with `admin.js`:
+
+  ```
+  cd /opt/quenya-voices
+  sudo node --env-file=/etc/quenya-voices.env admin.js show   ana@example.org           # what is kept, in numbers
+  sudo node --env-file=/etc/quenya-voices.env admin.js export ana@example.org /root/ana # their data and recordings
+  sudo node --env-file=/etc/quenya-voices.env admin.js erase  ana@example.org --yes     # what Delete my account does
+  ```
+
+  `export` writes the recordings decrypted: send the folder to the person safely, then delete it. This is a
+  command on the server, not a page of the site, so that a stolen admin sign-in cannot read or erase anybody.
+
 The commands with `python -m quenya_tts` run in a [Quenya-TTS](https://github.com/brunopacheco1/Quenya-TTS)
 checkout, inside its `.venv`.
 
@@ -146,13 +177,16 @@ checkout, inside its `.venv`.
 cp .env.example .env   # add a STORAGE_KEY; DEV_EMAIL signs you in on localhost without a code
 npm install
 npm run dev            # http://localhost:8787; recordings go to .data/, encrypted
-npm test               # unit tests of the checks, the reviews, the sign-in, the storage and the API
+npm test               # unit tests of the checks, the reviews, the sign-in, the storage, the API and the server
 ```
+
+A `.data/` folder written before the storage format `QVE2` (each object sealed with its own name) cannot be read
+any more: delete it. Quenya-TTS's `quenya_tts/volunteers.py` must read and write the same format.
 
 Empty `DEV_EMAIL` to try the sign-in itself: the codes are printed in the terminal instead of e-mailed.
 
 Layout: `public/` is the page (`app.js`; `lib/` is shared with the server: script parsing, WAV encoding, quality
-checks, review rules, ZIP). `server.js` serves it and the API; `src/` holds the API (`worker.js`), sign-in
+checks, review rules, ZIP). `server.js` serves it and the API, and `admin.js` answers data requests on the server; `src/` holds the API (`worker.js`), sign-in
 (`auth.js`, `invites.js`, `mail.js`), storage and encryption (`storage.js`) and the consent text (`consent.js`).
 `deploy/` has the machine's setup. `legal/` holds the legal pages and the progress page. `build.py` writes `public/script.tsv`
 (with IPA) and the filled-in legal pages.

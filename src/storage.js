@@ -8,9 +8,10 @@
 //   delete(key | [keys])
 //   list({prefix, cursor, include})         -> {objects: [{key, size, customMetadata?}], truncated, cursor}
 // Encrypted wraps either one: every object, and its metadata, is encrypted with AES-256-GCM before it leaves the
-// server, with a key only the server and the training script have (STORAGE_KEY). The storage provider sees only
-// the object names, which hold no e-mail addresses: only keyed hashes of them (pseudonym), which cannot be
-// recomputed from an address without STORAGE_KEY.
+// server, with a key only the server and the training script have (STORAGE_KEY). Each object is sealed together
+// with its own name, so one that was moved or copied to another name inside the storage does not open. The
+// storage sees only the object names, which hold no e-mail addresses: only keyed hashes of them (pseudonym), which
+// cannot be recomputed from an address without STORAGE_KEY.
 
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
@@ -173,9 +174,16 @@ export class FileBucket {
   }
 }
 
-// Format of an encrypted object: "QVE1", a 12-byte random IV, then the AES-256-GCM ciphertext with its 16-byte tag.
+// Format of an encrypted object: "QVE2", a 12-byte random IV, then the AES-256-GCM ciphertext with its 16-byte tag.
 // Metadata is sealed the same way into one base64 value. quenya_tts/volunteers.py reads the same format.
-const MAGIC = new TextEncoder().encode("QVE1");
+//
+// The name of the object is authenticated with it (AES-GCM's additional data): "object:<name>" for the object and
+// "metadata:<name>" for its metadata. Without that, someone who can write to the storage but has no key could
+// still copy a sealed object to another name: a session record to a session of their own, or one volunteer's take
+// into another's recording. With it, such a copy fails to open. (An older copy put back under the same name
+// would still open: the storage must not keep old versions, see README.)
+const MAGIC = new TextEncoder().encode("QVE2");
+const context = (kind, name) => new TextEncoder().encode(`${kind}:${name}`);
 export const OVERHEAD = MAGIC.length + 12 + 16;
 
 export async function importKey(base64) {
@@ -184,9 +192,11 @@ export async function importKey(base64) {
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
 
-export async function seal(key, bytes) {
+// kind: "object" or "metadata"; name: the object's name (its key in the storage).
+export async function seal(key, bytes, kind, name) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes));
+  const algorithm = { name: "AES-GCM", iv, additionalData: context(kind, name) };
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt(algorithm, key, bytes));
   const out = new Uint8Array(OVERHEAD - 16 + ciphertext.byteLength);
   out.set(MAGIC);
   out.set(iv, MAGIC.length);
@@ -194,10 +204,16 @@ export async function seal(key, bytes) {
   return out;
 }
 
-export async function unseal(key, bytes) {
+export async function unseal(key, bytes, kind, name) {
   if (bytes.byteLength < OVERHEAD || MAGIC.some((byte, i) => bytes[i] !== byte)) throw new Error("not an encrypted object");
   const iv = bytes.subarray(MAGIC.length, MAGIC.length + 12);
-  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, bytes.subarray(MAGIC.length + 12)));
+  const algorithm = { name: "AES-GCM", iv, additionalData: context(kind, name) };
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt(algorithm, key, bytes.subarray(MAGIC.length + 12)));
+  } catch {
+    // no name here: it may hold a volunteer's id
+    throw new Error(`a stored ${kind} does not open: wrong key, changed, or moved from another name`);
+  }
 }
 
 // A keyed hash of text (hex HMAC-SHA256), with a key derived from STORAGE_KEY: names objects after a person
@@ -228,20 +244,20 @@ export class Encrypted {
     this.key = key;
   }
 
-  async openMetadata(meta) {
+  async openMetadata(meta, key) {
     if (!meta?.sealed) return {};
-    return JSON.parse(new TextDecoder().decode(await unseal(this.key, Buffer.from(meta.sealed, "base64"))));
+    return JSON.parse(new TextDecoder().decode(await unseal(this.key, Buffer.from(meta.sealed, "base64"), "metadata", key)));
   }
 
   async get(key) {
     const object = await this.inner.get(key);
     if (!object) return null;
-    return stored(key, await unseal(this.key, object.body), await this.openMetadata(object.customMetadata));
+    return stored(key, await unseal(this.key, object.body, "object", key), await this.openMetadata(object.customMetadata, key));
   }
 
   async put(key, value, { customMetadata = {} } = {}) {
-    const sealed = Buffer.from(await seal(this.key, toBytes(JSON.stringify(customMetadata)))).toString("base64");
-    await this.inner.put(key, await seal(this.key, toBytes(value)), { customMetadata: { sealed } });
+    const sealed = Buffer.from(await seal(this.key, toBytes(JSON.stringify(customMetadata)), "metadata", key)).toString("base64");
+    await this.inner.put(key, await seal(this.key, toBytes(value), "object", key), { customMetadata: { sealed } });
   }
 
   delete(keys) {
@@ -253,7 +269,7 @@ export class Encrypted {
     const objects = await Promise.all(page.objects.map(async (object) => ({
       key: object.key,
       size: object.size - OVERHEAD,
-      ...("customMetadata" in object ? { customMetadata: await this.openMetadata(object.customMetadata) } : {}),
+      ...("customMetadata" in object ? { customMetadata: await this.openMetadata(object.customMetadata, object.key) } : {}),
     })));
     return { ...page, objects };
   }

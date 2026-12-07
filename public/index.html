@@ -42,8 +42,8 @@ SPDX-License-Identifier: Apache-2.0
         <p id="signin-sent"></p>
         <p>
           <label for="signin-number">Code</label>
-          <input id="signin-number" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" required
-            maxlength="7">
+          <input id="signin-number" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{8,10}" required
+            maxlength="10">
         </p>
         <button type="submit" class="primary">Sign in</button>
         <button id="signin-again" type="button" class="link">Use another address or send a new code</button>
@@ -62,6 +62,7 @@ SPDX-License-Identifier: Apache-2.0
         <legend>I confirm</legend>
         <div id="statements"></div>
       </fieldset>
+      <p class="muted">We e-mail you a receipt: what you agreed to, how to withdraw, and your other rights.</p>
       <p id="consent-error" class="warning" role="alert"></p>
       <button type="submit" class="primary">Accept</button>
     </form>
@@ -78,7 +79,7 @@ SPDX-License-Identifier: Apache-2.0
         <button type="submit">Save</button>
       </form>
       <h3>Download</h3>
-      <p>Everything we keep about you: your consent, your recordings and their reviews, and your microphone checks.
+      <p>Everything we keep about you: your consent, your recordings and their reviews, and when you signed in.
         Your recordings are yours: you may publish them yourself, under any licence you like.</p>
       <div class="controls">
         <a id="account-export" class="button" href="/api/me/export" download>Download my data (JSON)</a>
@@ -98,7 +99,8 @@ SPDX-License-Identifier: Apache-2.0
     <section id="invites" hidden>
       <h2>Invitations</h2>
       <p>People on this list can sign in with a one-time code sent to their e-mail. Send them the invitation below
-        yourself; the site does not send e-mails.</p>
+        yourself; the site does not send invitations. An invitation nobody used is removed by itself after the time
+        the Privacy Notice gives.</p>
       <form id="invite-form" class="bar">
         <label for="invite-email">E-mail</label>
         <input id="invite-email" type="email" autocomplete="off" required>
@@ -176,7 +178,8 @@ SPDX-License-Identifier: Apache-2.0
     <section id="mic-check" hidden>
       <h2>Microphone check</h2>
       <p>Before recording, a short check of your microphone and room, so every take meets a minimum quality.
-        Use the microphone and the place you will record with.</p>
+        Use the microphone and the place you will record with. The check stays in your browser: nothing of it is
+        sent or kept.</p>
       <ol>
         <li>Stay quiet for three seconds while the room noise is measured.</li>
         <li>Then read this sentence aloud and press Stop:

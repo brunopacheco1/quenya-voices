@@ -12,7 +12,7 @@
   "volunteers_issue_url": "https://github.com/brunopacheco1/quenya-voices/issues/7",
   "minimum_training_minutes": 60,
   "training_wait_days": 30,
-  "mic_check_retention_months": 12,
+  "unused_invitation_months": 6,
   "speech_targets": [
     {
       "minutes": 60,
@@ -30,5 +30,5 @@
       "about": "The goal: a voice that reads Quenya naturally. Several hours from the same volunteer help most."
     }
   ],
-  "last_updated": "2026-11-22"
+  "last_updated": "2026-12-07"
 }
