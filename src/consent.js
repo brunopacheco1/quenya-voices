@@ -4,6 +4,9 @@
 // The consent volunteers give before recording: kept as short as possible; the details are in the Privacy Notice
 // and the Terms (legal/). Each volunteer's consent.json keeps the exact wording they accepted. The version is the
 // date in site.json, so changing the legal pages (and that date) asks everyone to accept again.
+//
+// Each time a consent is stored, the volunteer gets a receipt by e-mail (receiptMail): what they agreed to and
+// when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
 
 import site from "../site.json" with { type: "json" };
 
@@ -54,4 +57,45 @@ export function consentCurrent(consent) {
 export function cleanName(name) {
   const clean = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
   return clean.length > 80 ? undefined : clean;
+}
+
+// The receipt e-mailed after a consent is stored: {to, subject, text}. origin: the site's address, for the links.
+export function receiptMail(record, origin) {
+  const page = (name) => `${origin}/${name}`;
+  const plain = (text) => text.replace(/\[([^\]]+)\]\(([a-z-]+\.html)\)/g, (_, label, name) => `${label} (${page(name)})`);
+  const when = `${record.accepted_at.slice(0, 10)} at ${record.accepted_at.slice(11, 16)} UTC`;
+  const myData = `${origin}/#my-data`;
+  return {
+    to: record.email,
+    subject: "Your consent to Quenya Voices: receipt",
+    text: [
+      `This is the receipt of your consent. On ${when} you accepted the terms of Quenya Voices `
+        + `(version ${record.consent_version}) with this e-mail address. Keep this e-mail: it is your own proof.`,
+      "",
+      "WHAT YOU AGREED TO",
+      ...record.statements.map((statement) => `- ${plain(statement)}`),
+      "",
+      `Name to credit you by: ${record.credit_name || "none"}`,
+      "",
+      "HOW TO WITHDRAW",
+      "You can withdraw your consent at any time, free of charge and without giving a reason:",
+      `${myData} (sign in, then "Delete my account").`,
+      "That erases your consent, your recordings and their reviews, and leaves them out of every future "
+        + "training. Models already trained stay as they are. If you cannot sign in, write to "
+        + `${site.contact_email} and we do it for you.`,
+      "",
+      "YOUR OTHER RIGHTS",
+      `- See and download everything we keep about you, your recordings included: ${myData}`,
+      "- Correct the name you are credited by: on the same page.",
+      `- Ask us to restrict how your data is used, or object to it: write to ${site.contact_email}.`,
+      `- Complain to a data protection authority: in ${site.country} the ${site.supervisory_authority} `
+        + `(${site.supervisory_authority_url}), or the one where you live or work.`,
+      "All of this is free of charge, and we answer within one month.",
+      "",
+      `The details: ${page("privacy.html")} and ${page("terms.html")}`,
+      "",
+      `${site.controller}, ${site.controller_address} (${site.website}) is responsible for your data.`,
+      `Contact: ${site.contact_email}`,
+    ].join("\n"),
+  };
 }

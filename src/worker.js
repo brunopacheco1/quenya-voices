@@ -33,7 +33,7 @@
 // Volunteers:
 //   GET  /api/me                                    who is signed in, their consent (or null), the consent text
 //   GET  /api/me/contribution                       the volunteer's accepted, waiting and draft minutes
-//   POST /api/consent                               accept the terms: {credit_name, agree}
+//   POST /api/consent                               accept the terms: {credit_name, agree}; e-mails a receipt
 //   POST /api/me/name                               change the name to be credited by: {credit_name}
 //   GET  /api/me/export                             all data kept about the volunteer (audio: the takes URLs)
 //   DELETE /api/me                                  {confirm: "delete"}: erase the account and every recording
@@ -58,9 +58,10 @@
 // with admin.js: it calls exportVolunteer and eraseVolunteer below.
 
 import { endSessions, removeExpired, sessionsOf, signOut, startSignIn, verifySignIn, volunteerEmail } from "./auth.js";
+import { later } from "./background.js";
 import { pseudonym } from "./storage.js";
 import site from "../site.json" with { type: "json" };
-import { CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentRecord } from "./consent.js";
+import { CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentRecord, receiptMail } from "./consent.js";
 import { changeInvite, invitations, isInvited, listInvites, validEmail } from "./invites.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
@@ -522,6 +523,10 @@ async function handleApi(request, env) {
     const record = consentRecord(await requestJson(request), email, previous);
     if (record.error) return error(400, record.error);
     await writeJson(env, consentKey, record);
+    // The receipt: what they agreed to, how to withdraw, their other rights. Sent after the answer, so that a
+    // slow or failing mail server does not get in the way of the consent, which is stored either way.
+    const receipt = receiptMail(record, new URL(request.url).origin);
+    later(() => env.sendMail(receipt), "a consent receipt could not be sent");
     return json(record, 201);
   }
 

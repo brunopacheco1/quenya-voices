@@ -959,7 +959,10 @@ async function main() {
     showWho(me);
     show("loading");
     const lines = parseScript(await (await fetch("script.tsv")).text());
-    await new App(me, lines).home();
+    const app = new App(me, lines);
+    await app.home();
+    // the link in the consent receipt: straight to My data, where consent is withdrawn
+    if (location.hash === "#my-data") app.account();
   } catch (err) {
     if (err instanceof SignedOut) return;
     show("signed-out");

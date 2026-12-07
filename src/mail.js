@@ -1,14 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Bruno Pacheco (https://bruno.pacheco.lu)
 // SPDX-License-Identifier: Apache-2.0
 
-// Sends the sign-in codes, through the SMTP server in SMTP_HOST (with SMTP_PORT, SMTP_USER, SMTP_PASSWORD and
+// Sends the sign-in codes and the consent receipts, through the SMTP server in SMTP_HOST (with SMTP_PORT, SMTP_USER, SMTP_PASSWORD and
 // MAIL_FROM). Without SMTP_HOST, for local development only, the e-mail is printed instead.
 
 import nodemailer from "nodemailer";
 
 export function mailerFromEnvironment(env) {
   if (!env.SMTP_HOST) {
-    if (env.NODE_ENV === "production") throw new Error("SMTP_HOST is not set: sign-in codes cannot be sent");
+    if (env.NODE_ENV === "production") throw new Error("SMTP_HOST is not set: sign-in codes and receipts cannot be sent");
     return async ({ to, subject, text }) => console.log(`\n[mail to ${to}] ${subject}\n${text}\n`);
   }
   const port = Number(env.SMTP_PORT || 587);

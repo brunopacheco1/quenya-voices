@@ -23,6 +23,7 @@
 //   auth/decoy.json                       written by wrong tries when no code is waiting (see above); means nothing
 // Only hashes of the codes and tokens are stored.
 
+import { idle, later } from "./background.js";
 import { isInvited, validEmail } from "./invites.js";
 import { pseudonym } from "./storage.js";
 
@@ -117,9 +118,7 @@ export async function volunteerEmail(request, env, now = Date.now()) {
   return (await isInvited(env, session.email)) ? session.email : null;
 }
 
-// Work that goes on after an answer has left; idle() waits for it (the tests do).
-const background = new Set();
-export const idle = async () => { while (background.size) await Promise.all(background); };
+export { idle };
 
 // Answers at once, the same for everyone, and only then looks the address up and sends the code: see sendCode.
 // Returns {status, body}.
@@ -128,10 +127,7 @@ export async function startSignIn(env, form, now = Date.now()) {
   if (!validEmail(email)) return { status: 400, body: { error: "That is not an e-mail address." } };
   // Not awaited: the invitation list, the hourly limit and a slow or failing mail server must not change the
   // answer or how long it takes. What goes wrong is logged without the address.
-  const work = sendCode(env, email, now)
-    .catch((err) => console.error(`a sign-in code could not be sent: ${err?.code || err?.name || "error"}`))
-    .finally(() => background.delete(work));
-  background.add(work);
+  later(() => sendCode(env, email, now), "a sign-in code could not be sent");
   return { status: 200, body: { sent: true } };
 }
 

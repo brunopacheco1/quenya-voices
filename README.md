@@ -33,7 +33,8 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   download their own and publish them themselves. Before recording, volunteers confirm they are 18 or older, that a
   trained model may still sound somewhat like them, and accept the
   [Terms](legal/terms.html) and [Privacy Notice](legal/privacy.html). When those pages change, everyone accepts
-  again before recording.
+  again before recording. Each time, the site e-mails the volunteer a receipt: what they agreed to and when, a
+  link to *My data* to withdraw, and their other rights.
 - **Microphone check** at each visit. Three seconds of silence and one sentence measure the room noise and the
   voice level. The check also notices a Bluetooth-like microphone that cuts high sounds, and a browser that still
   applies noise suppression. The check stays in the browser: its results are not sent or stored.
@@ -72,11 +73,11 @@ Prices from Gcore's pricing pages on 2026-10-18; check them again before relying
 |---|---|---|
 | Virtual machine (1 vCPU, 2 GB, Luxembourg) | about €2–5 a month with its disk and IP | runs the site |
 | Object storage, S3 Standard Luxembourg-2 | €0.04 per GB a month, €0.03 per 10,000 requests, €0.02 per GB downloaded | 48 kHz 16-bit mono WAV is about 345 MB per hour of speech: 30 hours cost about €0.40 a month |
-| Sign-in e-mails | Brevo free plan: 300 e-mails a day, €0 | a few e-mails per volunteer |
+| Sign-in codes and consent receipts | Brevo free plan: 300 e-mails a day, €0 | a few e-mails per volunteer |
 
 ### Setting it up (once)
 
-You need a Gcore account, a Brevo account (free) to send the sign-in codes, and a domain name (for example
+You need a Gcore account, a Brevo account (free) to send the sign-in codes and consent receipts, and a domain name (for example
 `voices.pacheco.lu`).
 
 1. **Storage**: in Gcore, *Cloud → Object Storage → Create storage*, type S3, location **Luxembourg-2**. Create a
@@ -131,7 +132,7 @@ folder below (erased volunteers must disappear from it too), which is why there 
 ### Running it
 
 - **Invite**: *Invitations* on the site (admins), then send the invitation text it shows. The site itself
-  only sends sign-in codes.
+  only sends sign-in codes and consent receipts.
 - **A request from someone who cannot sign in** (their invitation was removed, or they lost their mailbox): once
   you are sure the request comes from that person, answer it on the server with `admin.js`:
 

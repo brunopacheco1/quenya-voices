@@ -30,8 +30,9 @@ SPDX-License-Identifier: Apache-2.0
       <table>
         <thead><tr><th scope="col">Data</th><th scope="col">Why</th><th scope="col">Legal basis</th><th scope="col">How long</th></tr></thead>
         <tbody>
-          <tr><td>Your e-mail address, and the date you were invited</td><td>To invite you, let you sign in, and
-            contact you about your recordings. It is never published and reviewers do not see it.</td><td>Your consent
+          <tr><td>Your e-mail address, and the date you were invited</td><td>To invite you, let you sign in, send
+            you the receipt of your consent, and contact you about your recordings. It is never published and
+            reviewers do not see it.</td><td>Your consent
             (GDPR art. 6(1)(a)); before you accept, our legitimate interest in sending the invitation you asked for
             (art. 6(1)(f)).</td>
             <td>Until you delete your account or ask us to. If you never accept the terms, your invitation and
@@ -86,8 +87,9 @@ SPDX-License-Identifier: Apache-2.0
         it goes into Gcore's storage, so what is stored there cannot be read without the site's key. The site
         itself runs on a Gcore machine and keeps that key there: the encryption protects what is stored, not
         against Gcore as the host of the site, for which we rely on its data processing agreement.</li>
-      <li><b>{{mail_provider}}</b> sends the e-mails with your sign-in codes, as our processor. It receives your
-        e-mail address and the code, nothing else. Its data processing agreement allows some of its subprocessors to
+      <li><b>{{mail_provider}}</b> sends our e-mails, as our processor: your sign-in codes, and the receipt of
+        your consent. It receives your e-mail address, the codes, and what that receipt says (the date and wording
+        of your consent, and the name you want to be credited by), nothing else. Its data processing agreement allows some of its subprocessors to
         be outside the European Union (for example in the United States), under the safeguards that agreement sets out.</li>
       <li><b>Reviewers</b> hear your submitted recordings while they wait for review, and see the name you want
         to be credited by, but not your e-mail address. For now the only reviewer is {{controller}}, who also
@@ -105,8 +107,8 @@ SPDX-License-Identifier: Apache-2.0
     <h2>How we protect it</h2>
     <p>Inside the storage, your files are named with a scrambled identifier made with a secret key, so even
       someone who knows your e-mail address cannot tell from the storage whether you take part.</p>
-    <p>Your recordings and details stay in the European Union (only the sign-in e-mail goes through
-      {{mail_provider}}, as above) and are encrypted in transit (the site and every copy for training use
+    <p>Your recordings and details stay in the European Union (only the sign-in e-mails and the receipt of your
+      consent go through {{mail_provider}}, as above) and are encrypted in transit (the site and every copy for training use
       HTTPS only) and at rest: the site encrypts every recording and every detail about you (AES-256) before storing
       it, with a key that only the site and the training have. Copies for training are temporary and deleted with
       the training machine. The site keeps no visitor logs. Only you, the reviewers (your submitted recordings) and
@@ -115,6 +117,8 @@ SPDX-License-Identifier: Apache-2.0
       kept.</p>
 
     <h2>Your rights</h2>
+    <p>When you accept the terms, we e-mail you a receipt: what you agreed to and when, how to withdraw, and the
+      rights below.</p>
     <p>You can, at any time and free of charge:</p>
     <ul>
       <li><b>see and download</b> all your data at any time: <i>My data</i> on the site gives you all of it, and you can download

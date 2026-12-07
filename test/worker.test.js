@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import worker from "../src/worker.js";
+import { idle } from "../src/background.js";
 import site from "../site.json" with { type: "json" };
 import { encodeWav } from "../public/lib/audio.js";
 import { RATE, take } from "./signals.js";
@@ -131,6 +132,40 @@ test("consent is needed before recording, given once, and always for training on
   assert.equal((await ana("/api/consent", { method: "POST", json: { agree: true } })).status, 409);
   me = await body(await ana("/api/me"));
   assert.equal(me.consent_current, true);
+});
+
+test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, and the other rights", async (t) => {
+  const { ana, env } = setup();
+  await ana("/api/consent", { method: "POST", json: { credit_name: "Ana" } });
+  await idle();
+  assert.equal(env.mails.length, 0, "no consent, no receipt");
+
+  const record = await body(await ana("/api/consent", { method: "POST", json: { credit_name: "Ana Silva", agree: true } }));
+  await idle();
+  assert.equal(env.mails.length, 1);
+  const { to, subject, text } = env.mails[0];
+  assert.equal(to, "ana@example.org");
+  assert.match(subject, /receipt/);
+  for (const part of [
+    record.accepted_at.slice(0, 10), `version ${site.last_updated}`, "Name to credit you by: Ana Silva",
+    "I am 18 or older, and the voice I record is my own.",
+    "Terms (http://localhost:8787/terms.html)", "Privacy Notice (http://localhost:8787/privacy.html)",
+    'http://localhost:8787/#my-data (sign in, then "Delete my account")', "Models already trained stay as they are",
+    "See and download everything", "Correct the name", "restrict", "object",
+    site.supervisory_authority_url, site.contact_email, site.controller,
+  ]) assert.ok(text.includes(part), `the receipt says: ${part}`);
+  assert.doesNotMatch(text, /\]\(/, "links are written out, not in the page's markup");
+
+  // a mail server that fails does not undo or refuse the consent, and its error is logged without the address
+  const logged = [];
+  t.mock.method(console, "error", (...args) => logged.push(args.join(" ")));
+  const { bea } = { bea: (path, init) => { env.DEV_EMAIL = "bea@example.org"; return worker.fetch(new Request(`http://localhost:8787${path}`, init), env); } };
+  env.sendMail = async () => { throw Object.assign(new Error("550 bea@example.org rejected"), { code: "EENVELOPE" }); };
+  const answer = await bea("/api/consent", { method: "POST", body: JSON.stringify({ agree: true }) });
+  assert.equal(answer.status, 201);
+  await idle();
+  assert.deepEqual(logged, ["a consent receipt could not be sent: EENVELOPE"]);
+  assert.equal((await body(await bea("/api/me"))).consent_current, true);
 });
 
 test("a volunteer records a draft, plays it back, and submits it incomplete only when they confirm", async () => {
