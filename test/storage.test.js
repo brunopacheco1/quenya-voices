@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -24,13 +24,28 @@ test("the key must be 32 bytes", async () => {
 
 test("sealed bytes open with the same key only, and any change is detected", async () => {
   const key = await importKey(KEY);
-  const sealed = await seal(key, new TextEncoder().encode("Elen síla"));
+  const sealed = await seal(key, new TextEncoder().encode("Elen síla"), "object", "a/b");
   assert.equal(sealed.byteLength, OVERHEAD + new TextEncoder().encode("Elen síla").byteLength);
-  assert.equal(new TextDecoder().decode(await unseal(key, sealed)), "Elen síla");
+  assert.equal(new TextDecoder().decode(await unseal(key, sealed, "object", "a/b")), "Elen síla");
   const other = await importKey(Buffer.alloc(32, 4).toString("base64"));
-  await assert.rejects(unseal(other, sealed));
+  await assert.rejects(unseal(other, sealed, "object", "a/b"));
+  await assert.rejects(unseal(key, sealed, "object", "a/c"), /moved from another name/, "sealed for another name");
+  await assert.rejects(unseal(key, sealed, "metadata", "a/b"), "an object is not metadata");
   sealed[sealed.length - 1] ^= 1;
-  await assert.rejects(unseal(key, sealed));
+  await assert.rejects(unseal(key, sealed, "object", "a/b"));
+});
+
+test("an object copied to another name inside the storage does not open", async (t) => {
+  const path = await folder(t);
+  const bucket = new Encrypted(new FileBucket(path), await importKey(KEY));
+  await bucket.put("auth/sessions/aaaa.json", '{"email":"admin@example.org"}', { customMetadata: { seconds: "1" } });
+  // what someone with access to the storage, but without the key, could do
+  for (const part of ["", ".meta"]) {
+    await cp(join(path, part, "auth", "sessions", "aaaa.json"), join(path, part, "auth", "sessions", "bbbb.json"));
+  }
+  assert.equal((await (await bucket.get("auth/sessions/aaaa.json")).json()).email, "admin@example.org");
+  await assert.rejects(bucket.get("auth/sessions/bbbb.json"), /does not open/);
+  await assert.rejects(bucket.list({ prefix: "auth/sessions/bbbb", include: ["customMetadata"] }), /does not open/);
 });
 
 test("what reaches the storage is encrypted, data and metadata", async (t) => {

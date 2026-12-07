@@ -25,4 +25,4 @@ your personal data, use the contact in the site's Privacy Notice.
 
 ## Supported versions
 
-Only the version currently deployed, which is the latest `main`, is supported.
+Only the version currently deployed, which is the latest release, is supported.

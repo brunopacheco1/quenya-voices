@@ -468,8 +468,6 @@ class App {
         $("check-start").disabled = true;
         const sentence = await this.mic.stop();
         const result = checkMicrophone(this.silence, sentence, this.mic.sampleRate, { text: MIC_SENTENCE, settings: this.mic.settings });
-        api("/api/mic-check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(result) })
-          .catch(() => {});
         this.showCheck(result, then);
       }
     };
@@ -895,7 +893,7 @@ function showSignIn() {
     event.preventDefault();
     const email = $("signin-address").value.trim();
     if (await failed(await post("/api/auth/start", { email }))) return;
-    $("signin-sent").textContent = `If ${email} is invited, a 6-digit code is on its way to it. It works for 15 minutes. At most 3 codes are sent an hour: if none arrives, check your spam folder or wait an hour.`;
+    $("signin-sent").textContent = `If ${email} is invited, an 8-digit code is on its way to it. It works for 15 minutes. At most 3 codes are sent an hour and 10 a day: if none arrives, check your spam folder or wait an hour.`;
     $("signin-email").hidden = true;
     $("signin-code").hidden = false;
     $("signin-number").value = "";

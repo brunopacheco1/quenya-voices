@@ -227,6 +227,8 @@ test("review: redo needs reasons, opens only the named lines, and acceptance loc
   assert.deepEqual(redo.redo, ["s01_002"]);
   assert.equal(redo.review.s01_001.status, "good");
   assert.deepEqual((await body(await rev("/api/review"))).waiting, []);
+  assert.equal((await rev(path)).status, 404, "sent back: no longer the reviewers' to hear");
+  assert.equal((await rev(`${path}/takes/s01_002`)).status, 404);
 
   const view = await body(await ana(`/api/recordings/${draft.id}`));
   assert.equal(view.review.s01_002.note, "Stress the first syllable: AIya.");
@@ -246,13 +248,17 @@ test("review: redo needs reasons, opens only the named lines, and acceptance loc
   assert.equal(totals.length, 1);
   assert.equal(totals[0].name, "Ana");
   assert.ok(Math.abs(totals[0].seconds - 6) < 0.5);
+  assert.equal((await rev(path)).status, 404, "decided: no longer the reviewers' to hear");
+  await ana("/api/me/name", { method: "POST", json: { credit_name: "Ana S." } });
+  assert.equal((await body(await rev("/api/review"))).accepted[0].name, "Ana S.", "a corrected name shows at once");
 });
 
 test("my data: rename, export, and delete everything", async () => {
   const { ana, env } = setup();
   const recording = await startRecording(ana, 1, "training-only");
   await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
-  await ana("/api/mic-check", { method: "POST", json: { problems: [], metrics: { roomDb: -70 } } });
+  assert.equal((await ana("/api/mic-check", { method: "POST", json: { problems: [], metrics: { roomDb: -70 } } })).status, 404,
+    "microphone checks stay in the browser");
 
   assert.equal((await body(await ana("/api/me/name", { method: "POST", json: { credit_name: "Ana S." } }))).credit_name, "Ana S.");
   const exported = await ana("/api/me/export");
@@ -261,7 +267,8 @@ test("my data: rename, export, and delete everything", async () => {
   assert.equal(data.email, "ana@example.org");
   assert.equal(data.consent.credit_name, "Ana S.");
   assert.equal(data.recordings[0].takes[0].url, `/api/recordings/${recording.id}/takes/s01_001`);
-  assert.equal(data.mic_checks[0].metrics.roomDb, -70);
+  assert.deepEqual(data.sign_ins, []);
+  assert.equal(data.mic_checks, undefined);
 
   assert.equal((await ana("/api/me", { method: "DELETE", json: {} })).status, 400);
   const deleted = await body(await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } }));
@@ -269,7 +276,47 @@ test("my data: rename, export, and delete everything", async () => {
   const left = [...env.TAKES.objects.keys()];
   assert.equal(left.length, 1);
   assert.match(left[0], /^erasures\/[0-9a-f]{16}\.json$/);
+  const marker = JSON.parse(new TextDecoder().decode(env.TAKES.objects.get(left[0]).bytes));
+  assert.deepEqual(Object.keys(marker), ["volunteer", "erased_at"], "nothing was accepted, so nothing else is kept");
   assert.equal((await body(await ana("/api/me"))).consent, null);
+});
+
+test("erasing after recordings were accepted keeps the proof of consent, without e-mail or name", async () => {
+  const { ana, rev, env } = setup();
+  const accept = async () => {
+    const recording = await startRecording(ana, 1, "Ana Silva");
+    await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+    await ana(`/api/recordings/${recording.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
+    const me = await body(await ana("/api/me"));
+    await rev(`/api/review/${me.volunteer}/${recording.id}`, { method: "POST", json: { decision: "accept" } });
+    return me;
+  };
+  const marker = () => {
+    const [key] = [...env.TAKES.objects.keys()].filter((k) => k.startsWith("erasures/"));
+    return JSON.parse(new TextDecoder().decode(env.TAKES.objects.get(key).bytes));
+  };
+  const me = await accept();
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  assert.deepEqual([...env.TAKES.objects.keys()].filter((k) => !k.startsWith("stats/")), [`erasures/${me.volunteer}.json`]);
+  const first = marker();
+  assert.equal(first.consent.consent_version, site.last_updated);
+  assert.equal(first.consent.licence, "training-only");
+  assert.ok(first.consent.accepted_at && first.consent.statements.length);
+  assert.doesNotMatch(JSON.stringify(first), /ana@example\.org|Ana Silva/);
+
+  // invited again, accepted again, erased again: the first erasure and its proof stay on record
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await accept();
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  const second = marker();
+  assert.ok(second.erased_at > first.erased_at);
+  assert.ok(second.consent.accepted_at > first.erased_at);
+  assert.deepEqual(second.earlier, [{ erased_at: first.erased_at, consent: first.consent }]);
+
+  // an erasure that is run again (it stopped half-way, say) keeps the proof it already had
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  assert.deepEqual(marker().consent, second.consent);
+  assert.deepEqual(marker().earlier, second.earlier);
 });
 
 test("when the terms change, volunteers accept again before recording", async () => {
@@ -321,7 +368,7 @@ test("public totals need no sign-in; the training minimum starts the waiting mon
     accepted_minutes: 0, volunteers: 0, minimum_minutes: 60, minimum_reached_at: null, earliest_training_at: null, training_wait_days: 30,
     targets: site.speech_targets,
   });
-  await env.TAKES.put("accepted/0123456789abcdef/rold000001", "", { customMetadata: { seconds: "3598", name: "" } });
+  await env.TAKES.put("accepted/0123456789abcdef/rold000001", "", { customMetadata: { seconds: "3598" } });
   assert.equal((await stats()).minimum_reached_at, null);
 
   const recording = await startRecording(ana);

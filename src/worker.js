@@ -12,14 +12,14 @@
 //
 // Storage (env.TAKES: Gcore object storage in Luxembourg, every object encrypted by this server; see storage.js):
 //   volunteers/<volunteer>/consent.json                  the statements the volunteer accepted, and when
-//   mic-checks/<volunteer>/<time>.json                   results of each microphone check (deleted after the
-//                                                        time in the Privacy Notice by removeOld below)
 //   recordings/<volunteer>/<recording>/recording.json   session, status (draft/submitted), dates
 //   recordings/<volunteer>/<recording>/<line id>.wav    the latest take of each line (a redo replaces it)
 //   reference/<line id>.wav                              TTS reading of a line for Listen (quenya_tts.volunteers)
 //   queue/<volunteer>/<recording>                        marker: submitted and waiting for a reviewer
 //   accepted/<volunteer>/<recording>                     marker: accepted, with its seconds of speech
-//   erasures/<volunteer>.json                            a volunteer deleted their account: drop their local copies
+//   erasures/<volunteer>.json                            a volunteer deleted their account: drop their local copies.
+//                                                        If recordings of theirs were accepted, it keeps what they
+//                                                        had agreed to and when, without e-mail or name
 //   stats/milestones.json                                when the accepted speech first reached the training minimum
 //   config/invites.json, auth/...                         who is invited, sign-in codes and sessions (auth.js)
 // <volunteer> is a keyed hash of the e-mail (volunteerId), so the e-mail itself appears only inside encrypted
@@ -37,7 +37,6 @@
 //   POST /api/me/name                               change the name to be credited by: {credit_name}
 //   GET  /api/me/export                             all data kept about the volunteer (audio: the takes URLs)
 //   DELETE /api/me                                  {confirm: "delete"}: erase the account and every recording
-//   POST /api/mic-check                             store a microphone check: {problems, metrics}
 //   GET  /api/recordings                            the volunteer's recordings, newest first
 //   POST /api/recordings                            start a recording: {session}; returns the open draft if any
 //   GET  /api/recordings/<recording>                the recording and its takes (with their check codes)
@@ -48,19 +47,21 @@
 //   GET  /api/reference/<line>                      the TTS reading of a line, if there is one
 // Reviewers only:
 //   GET  /api/review                                waiting submissions, oldest first, and accepted totals
-//   GET  /api/review/<volunteer>/<recording>        a submission and its takes
+//   GET  /api/review/<volunteer>/<recording>        a submission waiting for review, and its takes
 //   GET  /api/review/<volunteer>/<recording>/takes/<line>   a take
 //   POST /api/review/<volunteer>/<recording>        {decision: "accept" | "redo", redo: {line: {reason, note}}}
 // Admins only (the e-mails in ADMINS):
 //   GET  /api/admin/invites                         invited e-mails
 //   POST /api/admin/invites                         {email}: invite
 //   DELETE /api/admin/invites                       {email}: remove the invitation
+// For someone who cannot sign in any more, the admin answers a request for their data or its erasure on the server,
+// with admin.js: it calls exportVolunteer and eraseVolunteer below.
 
-import { endSessions, removeExpired, signOut, startSignIn, verifySignIn, volunteerEmail } from "./auth.js";
+import { endSessions, removeExpired, sessionsOf, signOut, startSignIn, verifySignIn, volunteerEmail } from "./auth.js";
 import { pseudonym } from "./storage.js";
 import site from "../site.json" with { type: "json" };
 import { CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentRecord } from "./consent.js";
-import { changeInvite, isInvited, listInvites, validEmail } from "./invites.js";
+import { changeInvite, invitations, isInvited, listInvites, validEmail } from "./invites.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
 import { REASONS, checkReview } from "../public/lib/review.js";
@@ -300,10 +301,14 @@ async function handleReview(request, env, reviewer, rest) {
         submitted_at: recording.submitted_at,
       };
     }));
-    const totals = await acceptedTotals(env);
+    // The names come from the consent records, so a name the volunteer corrected shows at once.
+    const accepted = await Promise.all(Object.values(await acceptedTotals(env)).map(async (entry) => ({
+      ...entry,
+      name: (await readJson(env, `volunteers/${entry.volunteer}/consent.json`))?.credit_name || null,
+    })));
     return json({
       waiting: waiting.filter(Boolean).sort((a, b) => a.submitted_at.localeCompare(b.submitted_at)),
-      accepted: Object.values(totals).sort((a, b) => b.seconds - a.seconds),
+      accepted: accepted.sort((a, b) => b.seconds - a.seconds),
     });
   }
 
@@ -312,7 +317,9 @@ async function handleReview(request, env, reviewer, rest) {
   const [, volunteer, recordingId, , lineId] = match;
   const key = `recordings/${volunteer}/${recordingId}/recording.json`;
   const recording = await readJson(env, key);
-  if (!recording || recording.status === "draft") return error(404, "No such submission.");
+  // Reviewers reach a recording only while it waits for them: not drafts, not lines being recorded again, and
+  // not what is already decided.
+  if (!recording || recording.status !== "submitted") return error(404, "No such submission waiting for review.");
 
   if (lineId && method === "GET") {
     if (!LINE_ID.test(lineId)) return error(404, "Not found.");
@@ -332,7 +339,6 @@ async function handleReview(request, env, reviewer, rest) {
     });
   }
   if (method !== "POST") return error(405, "Method not allowed.");
-  if (recording.status !== "submitted") return error(409, "This submission is not waiting for a review.");
   // Lines already accepted in an earlier round stay accepted; only the rest is reviewed now.
   const reviewable = takes.map((take) => take.id).filter((id) => recording.review?.[id]?.status !== "good");
   const result = checkReview(await requestJson(request), takes.map((take) => take.id), reviewable);
@@ -351,22 +357,21 @@ async function handleReview(request, env, reviewer, rest) {
   await writeJson(env, key, reviewed);
   await env.TAKES.delete(`queue/${volunteer}/${recordingId}`);
   if (accepted) {
-    const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
     const seconds = takes.filter((take) => reviewed.review[take.id]?.status === "good").reduce((sum, take) => sum + take.seconds, 0);
     await env.TAKES.put(`accepted/${volunteer}/${recordingId}`, "", {
-      customMetadata: { seconds: seconds.toFixed(1), session: String(recording.session), name: consent?.credit_name || "" },
+      customMetadata: { seconds: seconds.toFixed(1), session: String(recording.session) },
     });
     await updateMilestones(env);
   }
   return json(reviewed);
 }
 
-// Accepted speech per volunteer, from the accepted/ markers: {volunteer: {recordings, seconds, name}}.
+// Accepted speech per volunteer, from the accepted/ markers: {volunteer: {volunteer, recordings, seconds}}.
 async function acceptedTotals(env) {
   const totals = {};
   for (const marker of await listAll(env, "accepted/", { include: ["customMetadata"] })) {
     const [, volunteer] = marker.key.split("/");
-    totals[volunteer] ??= { volunteer, name: marker.customMetadata?.name || null, recordings: 0, seconds: 0 };
+    totals[volunteer] ??= { volunteer, recordings: 0, seconds: 0 };
     totals[volunteer].recordings += 1;
     totals[volunteer].seconds += Number(marker.customMetadata?.seconds || 0);
   }
@@ -402,6 +407,72 @@ async function updateMilestones(env) {
       training_wait_days: stats.training_wait_days,
     });
   }
+}
+
+// Everything kept about the person with this e-mail address: what My data gives them, and what admin.js gives
+// the admin to answer a request from someone who cannot sign in. The audio itself is at each take's url.
+export async function exportVolunteer(env, email) {
+  const volunteer = await volunteerId(env, email);
+  const recordings = await Promise.all((await recordingsOf(env, volunteer)).map(async (recording) => ({
+    ...forVolunteer(recording),
+    takes: (await takesOf(env, volunteer, recording.id)).map((take) => ({
+      ...take, url: `/api/recordings/${recording.id}/takes/${take.id}`,
+    })),
+  })));
+  return {
+    exported_at: new Date().toISOString(),
+    email,
+    invited_at: (await invitations(env)).find((invite) => invite.email === email)?.invited_at || null,
+    consent: await readJson(env, `volunteers/${volunteer}/consent.json`),
+    recordings,
+    sign_ins: await sessionsOf(env, email),
+  };
+}
+
+// Erases the person with this e-mail address: consent, recordings, reviews, invitation, codes and sessions.
+// Returns how many stored objects were deleted.
+//
+// What stays is erasures/<volunteer>.json, without e-mail or name: the id and the time, so that copies downloaded
+// for training are deleted too (quenya_tts.volunteers). If recordings of theirs were accepted, and so may be in a
+// trained model, it also keeps what they had agreed to and when: the proof of consent the Privacy Notice says is
+// kept for as long as such models are published.
+export async function eraseVolunteer(env, email, now = new Date()) {
+  const volunteer = await volunteerId(env, email);
+  const markerKey = `erasures/${volunteer}.json`;
+  const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
+  const accepted = (await listAll(env, `accepted/${volunteer}/`)).length > 0;
+  const previous = await readJson(env, markerKey);
+  // Erased before, invited again and accepted the terms again: that earlier erasure stays on record. Otherwise an
+  // existing marker is from an erasure that was interrupted, and this one finishes it.
+  const rejoined = Boolean(previous && consent && consent.accepted_at > previous.erased_at);
+  const marker = { volunteer, erased_at: now.toISOString() };
+  if (consent && accepted) {
+    marker.consent = {
+      consent_version: consent.consent_version,
+      licence: consent.licence,
+      accepted_at: consent.accepted_at,
+      statements: consent.statements,
+      earlier: consent.earlier,
+    };
+  } else if (previous?.consent && !rejoined) {
+    marker.consent = previous.consent;
+  }
+  const earlier = [...(previous?.earlier || []),
+    ...(rejoined && previous.consent ? [{ erased_at: previous.erased_at, consent: previous.consent }] : [])];
+  if (earlier.length) marker.earlier = earlier;
+  // The marker first, and the consent before the recordings: if this stops half-way, the training download already
+  // leaves this volunteer out (it needs the consent record), and doing it again finishes the job.
+  await writeJson(env, markerKey, marker);
+  let deleted = 0;
+  for (const prefix of [`volunteers/${volunteer}/`, `queue/${volunteer}/`, `accepted/${volunteer}/`, `recordings/${volunteer}/`]) {
+    const keys = (await listAll(env, prefix)).map((object) => object.key);
+    for (let i = 0; i < keys.length; i += 1000) await env.TAKES.delete(keys.slice(i, i + 1000));
+    deleted += keys.length;
+  }
+  // Removing the invitation also ends every session of this address; their records are deleted too.
+  await changeInvite(env, email, false);
+  await endSessions(env, email);
+  return deleted;
 }
 
 function withCookie(result) {
@@ -484,20 +555,7 @@ async function handleApi(request, env) {
   }
 
   if (path === "/api/me/export" && method === "GET") {
-    const recordings = await Promise.all((await recordingsOf(env, volunteer)).map(async (recording) => ({
-      ...forVolunteer(recording),
-      takes: (await takesOf(env, volunteer, recording.id)).map((take) => ({
-        ...take, url: `/api/recordings/${recording.id}/takes/${take.id}`,
-      })),
-    })));
-    const micChecks = await Promise.all((await listAll(env, `mic-checks/${volunteer}/`)).map((o) => readJson(env, o.key)));
-    return new Response(JSON.stringify({
-      exported_at: new Date().toISOString(),
-      email,
-      consent: await readJson(env, consentKey),
-      recordings,
-      mic_checks: micChecks,
-    }, null, 2), {
+    return new Response(JSON.stringify(await exportVolunteer(env, email), null, 2), {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": 'attachment; filename="quenya-voices-my-data.json"',
@@ -508,25 +566,8 @@ async function handleApi(request, env) {
 
   if (path === "/api/me" && method === "DELETE") {
     if (((await requestJson(request)) || {}).confirm !== "delete") return error(400, "Confirm with the word delete.");
-    for (const prefix of [`volunteers/${volunteer}/`, `recordings/${volunteer}/`, `mic-checks/${volunteer}/`,
-      `queue/${volunteer}/`, `accepted/${volunteer}/`]) {
-      const keys = (await listAll(env, prefix)).map((object) => object.key);
-      for (let i = 0; i < keys.length; i += 1000) await env.TAKES.delete(keys.slice(i, i + 1000));
-    }
-    // No e-mail here: only the id, so copies already downloaded for training can be found and deleted.
-    await writeJson(env, `erasures/${volunteer}.json`, { volunteer, erased_at: new Date().toISOString() });
-    // Removing the invitation also ends every session of this address; their records are deleted too.
-    await changeInvite(env, email, false);
-    await endSessions(env, email);
+    await eraseVolunteer(env, email);
     return withCookie({ ...(await signOut(env, request)), body: { deleted: true, invitation: "removed" } });
-  }
-
-  if (path === "/api/mic-check" && method === "POST") {
-    const result = (await requestJson(request)) || {};
-    const stored = { checked_at: new Date().toISOString(), problems: result.problems, metrics: result.metrics };
-    if (JSON.stringify(stored).length > 20000) return error(413, "Too large.");
-    await writeJson(env, `mic-checks/${volunteer}/${stored.checked_at}.json`, stored);
-    return json({ stored: true }, 201);
   }
 
   if (path === "/api/admin/invites") {
@@ -594,16 +635,22 @@ async function handleApi(request, env) {
   return error(404, "Not found.");
 }
 
-// Deletes what the Privacy Notice says is kept only for a while: microphone checks after
-// mic_check_retention_months, and expired sign-in codes and sessions. server.js runs it every day.
+// Deletes what the Privacy Notice says is kept only for a while: invitations nobody used (no consent given
+// unused_invitation_months after the invitation), and expired sign-in codes and sessions. server.js runs it every
+// day. Returns how many invitations were removed.
 export async function removeOld(env, now = Date.now()) {
   const cutoff = new Date(now);
-  cutoff.setUTCMonth(cutoff.getUTCMonth() - site.mic_check_retention_months);
-  const old = (await listAll(env, "mic-checks/")).map((object) => object.key)
-    .filter((key) => Date.parse(key.split("/").pop().replace(/\.json$/, "")) < cutoff.getTime());
-  for (let i = 0; i < old.length; i += 1000) await env.TAKES.delete(old.slice(i, i + 1000));
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - site.unused_invitation_months);
+  let removed = 0;
+  for (const { email, invited_at: invitedAt } of await invitations(env)) {
+    if (!invitedAt || Date.parse(invitedAt) >= cutoff.getTime()) continue;
+    if (await readJson(env, `volunteers/${await volunteerId(env, email)}/consent.json`)) continue;
+    await changeInvite(env, email, false);
+    await endSessions(env, email);
+    removed += 1;
+  }
   await removeExpired(env, now);
-  return old.length;
+  return removed;
 }
 
 // Browsers keep to HTTPS for a year after their first visit; Caddy (deploy/Caddyfile) sends the same header for
