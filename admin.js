@@ -12,6 +12,13 @@
 //
 // export writes my-data.json and every take, decrypted, into <folder> (which must not exist yet): send it to the
 // person safely and delete it. erase does what Delete my account does.
+//
+// Once, when updating a site that ran release v0.1.0 (see README, "Updating from v0.1.0"):
+//
+//   sudo node --env-file=/etc/quenya-voices.env admin.js upgrade-storage
+//
+// It seals everything stored in the old format again, each object with its own name, and deletes the microphone
+// check results, which the site no longer keeps.
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,7 +28,7 @@ import { validEmail } from "./src/invites.js";
 import { bucketFromEnvironment } from "./src/storage.js";
 import { eraseVolunteer, exportVolunteer, volunteerId } from "./src/worker.js";
 
-const USAGE = "usage: admin.js show <e-mail> | export <e-mail> <folder> | erase <e-mail> --yes";
+const USAGE = "usage: admin.js show <e-mail> | export <e-mail> <folder> | erase <e-mail> --yes | upgrade-storage";
 
 const summary = (data) => `${data.consent ? `accepted the terms on ${data.consent.accepted_at}` : "never accepted the terms"}; `
   + `${data.invited_at ? `invited on ${data.invited_at}` : "no dated invitation"}; `
@@ -30,6 +37,11 @@ const summary = (data) => `${data.consent ? `accepted the terms on ${data.consen
 
 // Runs one command; returns the line to print. env needs STORAGE_KEY and TAKES.
 export async function run(env, [command, address, ...rest]) {
+  if (command === "upgrade-storage") {
+    const { upgraded, current, deleted } = await env.TAKES.upgrade({ drop: ["mic-checks/"] });
+    return `Storage upgraded: ${upgraded} objects sealed again with their names, ${current} already were, `
+      + `${deleted} microphone check results deleted. Now restart the site: sudo systemctl restart quenya-voices`;
+  }
   const email = typeof address === "string" ? address.trim().toLowerCase() : "";
   if (!["show", "export", "erase"].includes(command) || !validEmail(email)) throw new Error(USAGE);
   const data = await exportVolunteer(env, email);

@@ -112,6 +112,21 @@ Updating later: `sudo bash /opt/quenya-voices/deploy/setup.sh voices.pacheco.lu 
 tag and restarts the site; the settings stay. The tag is required: only what you released goes live, not whatever
 was merged last. Logs: `journalctl -u quenya-voices`.
 
+**Updating from v0.1.0** needs one more step, once. That release stored everything in an older format (`QVE1`),
+which the site no longer opens: since then each object is sealed together with its own name, so that one copied
+to another name inside the storage does not open. Right after deploying the newer release:
+
+```
+cd /opt/quenya-voices
+sudo node --env-file=/etc/quenya-voices.env admin.js upgrade-storage
+sudo systemctl restart quenya-voices
+```
+
+It seals every stored object again under the name it has, and deletes the microphone check results, which the
+site no longer keeps. Until it has run, sign-in fails for everyone who used the site before. Run it once only: it
+takes the storage as it is at that moment for good. There is no way back to v0.1.0 afterwards, which cannot read
+the new format.
+
 Security fixes: Ubuntu's and Caddy's install by themselves every day (`unattended-upgrades`). Node.js does not
 come from a package, so run the same command again about once a month, even without a new release: every run
 moves Node.js to the latest release of its major version (`NODE_MAJOR` in `deploy/setup.sh`). Before that major
@@ -181,7 +196,8 @@ npm test               # unit tests of the checks, the reviews, the sign-in, the
 ```
 
 A `.data/` folder written before the storage format `QVE2` (each object sealed with its own name) cannot be read
-any more: delete it. Quenya-TTS's `quenya_tts/volunteers.py` must read and write the same format.
+any more: delete it, or upgrade it once with `node --env-file=.env admin.js upgrade-storage`. Quenya-TTS's
+`quenya_tts/volunteers.py` reads and writes the same format.
 
 Empty `DEV_EMAIL` to try the sign-in itself: the codes are printed in the terminal instead of e-mailed.
 

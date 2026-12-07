@@ -66,6 +66,36 @@ test("what reaches the storage is encrypted, data and metadata", async (t) => {
   assert.equal(await bucket.get("volunteers/0123456789abcdef/consent.json"), null);
 });
 
+test("a storage from release v0.1.0 is upgraded once: sealed again with the names, microphone checks deleted", async (t) => {
+  const path = await folder(t);
+  const key = await importKey(KEY);
+  const inner = new FileBucket(path);
+  const bucket = new Encrypted(inner, key);
+  // sealed the way release v0.1.0 did: "QVE1", no name
+  const sealOld = async (text) => {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text)));
+    return Buffer.concat([Buffer.from("QVE1"), iv, sealed]);
+  };
+  const putOld = async (name, text, meta) => inner.put(name, await sealOld(text),
+    { customMetadata: { sealed: (await sealOld(JSON.stringify(meta))).toString("base64") } });
+  await putOld("volunteers/0123456789abcdef/consent.json", '{"email":"ana@example.org"}', {});
+  await putOld("accepted/0123456789abcdef/r1", "", { seconds: "12.5", name: "Ána" });
+  await putOld("mic-checks/0123456789abcdef/2026-11-30T10:00:00.000Z.json", '{"metrics":{}}', {});
+  await bucket.put("config/invites.json", '{"emails":[]}');
+  await assert.rejects(bucket.get("volunteers/0123456789abcdef/consent.json"), /not an encrypted object/, "the site does not open the old format");
+
+  assert.deepEqual(await bucket.upgrade({ drop: ["mic-checks/"] }), { upgraded: 2, current: 1, deleted: 1 });
+  assert.equal((await (await bucket.get("volunteers/0123456789abcdef/consent.json")).json()).email, "ana@example.org");
+  const marker = await bucket.get("accepted/0123456789abcdef/r1");
+  assert.equal(marker.size, 0);
+  assert.deepEqual(marker.customMetadata, { seconds: "12.5", name: "Ána" });
+  const { objects } = await bucket.list({ prefix: "", include: ["customMetadata"] });
+  assert.deepEqual(objects.map((object) => object.key),
+    ["accepted/0123456789abcdef/r1", "config/invites.json", "volunteers/0123456789abcdef/consent.json"]);
+  assert.deepEqual(await bucket.upgrade({ drop: ["mic-checks/"] }), { upgraded: 0, current: 3, deleted: 0 }, "nothing left to do");
+});
+
 test("the folder bucket refuses keys that leave its folder", async (t) => {
   const bucket = new FileBucket(await folder(t));
   await assert.rejects(bucket.put("../outside", "x"), /bad key/);

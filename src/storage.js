@@ -273,6 +273,57 @@ export class Encrypted {
     })));
     return { ...page, objects };
   }
+
+  // One-time move of a storage written before QVE2 (release v0.1.0: "QVE1", sealed without the name) to QVE2:
+  // every old object is opened the old way and sealed again under the name it has now. Objects under the
+  // prefixes in `drop` are deleted instead (data the site no longer keeps). admin.js runs it; see README.
+  //
+  // It takes the storage as it is at that moment for good: an old object that someone had moved before would
+  // stay moved. So run it once, right after updating from v0.1.0, and never again. The site itself never opens
+  // the old format.
+  async upgrade({ drop = [] } = {}) {
+    const counts = { upgraded: 0, current: 0, deleted: 0 };
+    const keys = [];
+    let cursor;
+    do {
+      const page = await this.inner.list({ cursor });
+      keys.push(...page.objects.map((object) => object.key));
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    for (const key of keys) {
+      if (drop.some((prefix) => key.startsWith(prefix))) {
+        await this.inner.delete(key);
+        counts.deleted += 1;
+        continue;
+      }
+      const object = await this.inner.get(key);
+      if (!object) continue;
+      const body = await openEither(this.key, object.body, "object", key);
+      const sealed = object.customMetadata?.sealed;
+      const meta = sealed ? await openEither(this.key, Buffer.from(sealed, "base64"), "metadata", key) : null;
+      if (!body.old && !meta?.old) {
+        counts.current += 1;
+        continue;
+      }
+      await this.put(key, body.bytes, { customMetadata: meta ? JSON.parse(new TextDecoder().decode(meta.bytes)) : {} });
+      counts.upgraded += 1;
+    }
+    return counts;
+  }
+}
+
+// Opens sealed bytes in the current format or, for Encrypted.upgrade only, in the one before it.
+const OLD_MAGIC = new TextEncoder().encode("QVE1");
+async function openEither(key, bytes, kind, name) {
+  if (bytes.byteLength >= OVERHEAD && OLD_MAGIC.every((byte, i) => bytes[i] === byte)) {
+    const iv = bytes.subarray(4, 16);
+    try {
+      return { old: true, bytes: new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, bytes.subarray(16))) };
+    } catch {
+      throw new Error(`a stored ${kind} in the old format does not open: wrong key, or changed`);
+    }
+  }
+  return { old: false, bytes: await unseal(key, bytes, kind, name) };
 }
 
 // The bucket from the environment: Gcore object storage when STORAGE_ENDPOINT is set, otherwise a local folder
