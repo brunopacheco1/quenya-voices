@@ -111,7 +111,7 @@ test("a mail server failure gives the same answer and logs no address", async (t
   env.sendMail = async () => { throw Object.assign(new Error("550 admin@example.org rejected"), { code: "EENVELOPE" }); };
   const response = await call("/api/auth/start", { json: { email: "admin@example.org" } });
   assert.equal(response.status, 200);
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  await idle();
   assert.equal(logged.length, 1);
   assert.doesNotMatch(logged[0], /@/);
 });
@@ -208,7 +208,7 @@ test("on plain http://localhost the cookie has no __Host- prefix, which browsers
   await idle();
   const response = await local("/api/auth/verify", { email: "admin@example.org", code: lastCode() });
   const setCookie = response.headers.get("Set-Cookie");
-  assert.match(setCookie, /^qv_session=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000$/);
+  assert.match(setCookie, /^qv_session=[\w-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=86400$/);
   assert.equal((await local("/api/me", null, setCookie.split(";")[0])).status, 200);
   // and a cookie under the old name is not taken on HTTPS
   const https = await worker.fetch(new Request(`${SITE}/api/me`, { headers: { Cookie: setCookie.split(";")[0] } }), env);
@@ -234,4 +234,35 @@ test("unused invitations and expired sessions are deleted", async (t) => {
   assert.deepEqual(await keys("auth/sessions/"), []);
   assert.deepEqual(await keys("auth/codes/"), []);
   assert.ok(cookie && call);
+});
+
+test("reviewers and admins stay signed in for a day, volunteers for 30", async (t) => {
+  const { env, call, lastCode } = await setup(t);
+  env.REVIEWERS = "rev@example.org";
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"] }));
+  const now = Date.now();
+  for (const [email, days] of [["ana@example.org", 30], ["admin@example.org", 1], ["rev@example.org", 1]]) {
+    await call("/api/auth/start", { json: { email } });
+    const response = await call("/api/auth/verify", { json: { email, code: lastCode() } });
+    assert.match(response.headers.get("Set-Cookie"), new RegExp(`Max-Age=${days * 86400};`), email);
+  }
+  const sessions = await env.TAKES.list({ prefix: "auth/sessions/" });
+  const lasting = await Promise.all(sessions.objects.map(async (o) => {
+    const record = await (await env.TAKES.get(o.key)).json();
+    return [record.email, Math.round((Date.parse(record.expires_at) - now) / 86400000)];
+  }));
+  assert.deepEqual(lasting.sort(), [["admin@example.org", 1], ["ana@example.org", 30], ["rev@example.org", 1]],
+    "the server ends the session too, not only the cookie");
+});
+
+test("two changes of the invitation list at the same time are both kept", async (t) => {
+  const { env } = await setup(t);
+  const { changeInvite, listInvites } = await import("../src/invites.js");
+  await changeInvite(env, "gone@example.org", true);
+  await Promise.all([
+    changeInvite(env, "gone@example.org", false),
+    changeInvite(env, "new@example.org", true),
+    changeInvite(env, "other@example.org", true),
+  ]);
+  assert.deepEqual(await listInvites(env), ["new@example.org", "other@example.org"], "the removed address does not come back");
 });

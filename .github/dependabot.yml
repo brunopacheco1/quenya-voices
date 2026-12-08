@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-# Dependabot opens pull requests to keep the npm packages and the workflow actions up to date.
+# Dependabot opens pull requests to keep the npm packages, the workflow actions and Node.js itself up to date.
 # Security alerts and security updates are switched on in the repository settings.
 version: 2
 updates:
@@ -21,3 +21,13 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # Node.js: the version in deploy/node.Dockerfile (see there). Only releases of the same major version; a new
+  # major version is a decision, not an update.
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

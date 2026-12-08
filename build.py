@@ -8,14 +8,16 @@ Prepares the site's static files. npm run dev and npm test run this first (packa
 - public/privacy.html, cookies.html, terms.html, stats.html: legal/*.html with the values of site.json filled in.
 
     python3 build.py            # needs only the Python standard library
-    python3 build.py --deploy   # deploy/setup.sh: stops if site.json still lacks a contact e-mail
+    python3 build.py --deploy   # deploy/setup.sh: stops if site.json still lacks a contact e-mail or backup_provider
 
 The script and quenya_g2p come from Quenya-TTS at the commit QUENYA_TTS_REF, downloaded once into
-.cache/. To use a local Quenya-TTS checkout instead (offline, or to try a new script), set QUENYA_TTS_DIR.
+.cache/ and checked against the SHA-256 of each file in QUENYA_TTS_FILES. To use a local Quenya-TTS checkout
+instead (offline, or to try a new script; not checked), set QUENYA_TTS_DIR.
 Changing QUENYA_TTS_REF changes the lines volunteers record: line ids must stay stable once people record.
 """
 
 import csv
+import hashlib
 import json
 import os
 import re
@@ -26,7 +28,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 QUENYA_TTS_REPO = "brunopacheco1/Quenya-TTS"
 QUENYA_TTS_REF = "347c8c36cd0e1905a834322bc90bc876d57b604d"
-QUENYA_TTS_FILES = ["recording/script.tsv", "quenya_g2p/__init__.py", "quenya_g2p/rules.py"]
+# The files this site needs from that commit, each with its SHA-256. build.py runs quenya_g2p (on the server, as
+# root), so it runs only what was checked here: a download that differs is refused. When QUENYA_TTS_REF changes,
+# read the new files, then put their checksums here (sha256sum <file>).
+QUENYA_TTS_FILES = {
+    "recording/script.tsv": "e16f96bab25b3573225b6d68483402578082eee9ea84c10a35714c28751ded7d",
+    "quenya_g2p/__init__.py": "bc6d51bd23a941be24002571e2d8d3c81e2299c27cd3ff5eecf99c3899420827",
+    "quenya_g2p/rules.py": "f28e23ec5cb960915b2f2243aa545c0c6f271c666526254b5e5a254c4212b72d",
+}
 
 
 def quenya_tts():
@@ -35,18 +44,26 @@ def quenya_tts():
     if local:
         return os.path.abspath(os.path.expanduser(local))
     folder = os.path.join(HERE, ".cache", "quenya-tts", QUENYA_TTS_REF)
-    for name in QUENYA_TTS_FILES:
+    for name, expected in QUENYA_TTS_FILES.items():
         target = os.path.join(folder, name)
         if os.path.exists(target):
-            continue
-        url = f"https://raw.githubusercontent.com/{QUENYA_TTS_REPO}/{QUENYA_TTS_REF}/{name}"
-        print(f"downloading {url}")
-        with urllib.request.urlopen(url, timeout=60) as response:
-            data = response.read()
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        with open(target + ".part", "wb") as f:
-            f.write(data)
-        os.replace(target + ".part", target)
+            with open(target, "rb") as f:
+                data = f.read()
+        else:
+            url = f"https://raw.githubusercontent.com/{QUENYA_TTS_REPO}/{QUENYA_TTS_REF}/{name}"
+            print(f"downloading {url}")
+            with urllib.request.urlopen(url, timeout=60) as response:
+                data = response.read()
+        # checked at every build, the copy kept in .cache/ too
+        found = hashlib.sha256(data).hexdigest()
+        if found != expected:
+            sys.exit(f"{name} of Quenya-TTS {QUENYA_TTS_REF} has SHA-256 {found}, not the {expected} in build.py: "
+                     "not used. If QUENYA_TTS_REF changed, update QUENYA_TTS_FILES; otherwise delete .cache/ and try again.")
+        if not os.path.exists(target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target + ".part", "wb") as f:
+                f.write(data)
+            os.replace(target + ".part", target)
     return folder
 
 
@@ -68,6 +85,10 @@ def build_script():
     print(f"{len(rows)} lines -> public/script.tsv")
 
 
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December"]
+
+
 def fill(template, site):
     def value(match):
         key = match.group(1)
@@ -84,6 +105,14 @@ def build_legal(deploy=False):
         if deploy:
             sys.exit("contact_email is empty in site.json: the Privacy Notice needs it before the site goes live.")
         print("WARNING: contact_email is empty in site.json; fill it in before inviting anyone.", file=sys.stderr)
+    if not site.get("backup_provider"):
+        if deploy:
+            sys.exit("backup_provider is empty in site.json: the Privacy Notice must name who keeps the second copy "
+                     "of the storage (see README: Setting it up).")
+        print("WARNING: backup_provider is empty in site.json; fill it in before inviting anyone.", file=sys.stderr)
+    # the date of the legal pages as British English writes it: "7 December 2026"
+    year, month, day = (int(part) for part in site["last_updated"].split("-"))
+    site["last_updated_long"] = f"{day} {MONTHS[month - 1]} {year}"
     for name in sorted(os.listdir(os.path.join(HERE, "legal"))):
         with open(os.path.join(HERE, "legal", name), encoding="utf8") as f:
             page = fill(f.read(), site)

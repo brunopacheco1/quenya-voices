@@ -22,6 +22,7 @@
 //                                                        had agreed to and when, without e-mail or name
 //   stats/milestones.json                                when the accepted speech first reached the training minimum
 //   config/invites.json, auth/...                         who is invited, sign-in codes and sessions (auth.js)
+// A reviewer is named in a recording's history by their own <volunteer> id, never by e-mail address.
 // <volunteer> is a keyed hash of the e-mail (volunteerId), so the e-mail itself appears only inside encrypted
 // objects, and nobody can tell from the names whether a known address takes part.
 //
@@ -36,7 +37,8 @@
 //   POST /api/consent                               accept the terms: {credit_name, agree}; e-mails a receipt
 //   POST /api/me/name                               change the name to be credited by: {credit_name}
 //   GET  /api/me/export                             all data kept about the volunteer (audio: the takes URLs)
-//   DELETE /api/me                                  {confirm: "delete"}: erase the account and every recording
+//   DELETE /api/me                                  {confirm: "delete"}: erase the account and every recording;
+//                                                   e-mails a receipt
 //   GET  /api/recordings                            the volunteer's recordings, newest first
 //   POST /api/recordings                            start a recording: {session}; returns the open draft if any
 //   GET  /api/recordings/<recording>                the recording and its takes (with their check codes)
@@ -57,11 +59,13 @@
 // For someone who cannot sign in any more, the admin answers a request for their data or its erasure on the server,
 // with admin.js: it calls exportVolunteer and eraseVolunteer below.
 
-import { endSessions, removeExpired, sessionsOf, signOut, startSignIn, verifySignIn, volunteerEmail } from "./auth.js";
-import { later } from "./background.js";
+import { codesSentTo, endSessions, removeExpired, sessionsOf, signOut, startSignIn, verifySignIn, volunteerEmail } from "./auth.js";
+import { busy, later, oneAtATime, withRetries } from "./background.js";
 import { pseudonym } from "./storage.js";
 import site from "../site.json" with { type: "json" };
-import { CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentRecord, receiptMail } from "./consent.js";
+import {
+  CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentRecord, erasureMail, receiptMail,
+} from "./consent.js";
 import { changeInvite, invitations, isInvited, listInvites, validEmail } from "./invites.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
@@ -72,6 +76,7 @@ const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 // The server checks again only what is cheap and certain (empty, too long, clipped, silent). The page runs all
 // checks (quality.js) and sends its warning codes.
 const CHECK_CODE = /^[a-z_]{1,20}$/;
+const RECEIPT_RETRY_MS = [60 * 1000, 10 * 60 * 1000];
 const RECORDING_ID = /^r[0-9a-z]{6,20}$/;
 const VOLUNTEER_ID = /^[0-9a-f]{16}$/;
 
@@ -149,15 +154,32 @@ async function listAll(env, prefix, options = {}) {
   return objects;
 }
 
-// Takes of one recording: [{id, checks, seconds}], by line id.
-async function takesOf(env, volunteer, recordingId) {
+// Takes of one recording: [{id, checks, seconds}], by line id. details: also everything else kept with a take
+// (when it was recorded, its sample rate and peak, and the consent it was recorded under), for its owner's copy.
+async function takesOf(env, volunteer, recordingId, { details = false } = {}) {
   const prefix = `recordings/${volunteer}/${recordingId}/`;
   const objects = await listAll(env, prefix, { include: ["customMetadata"] });
-  return objects.filter((object) => object.key.endsWith(".wav")).map((object) => ({
-    id: object.key.slice(prefix.length, -4),
-    checks: object.customMetadata?.checks || "",
-    seconds: Number(object.customMetadata?.seconds || 0),
-  })).sort((a, b) => a.id.localeCompare(b.id));
+  return objects.filter((object) => object.key.endsWith(".wav")).map((object) => {
+    const kept = object.customMetadata || {};
+    return {
+      id: object.key.slice(prefix.length, -4),
+      checks: kept.checks || "",
+      seconds: Number(kept.seconds || 0),
+      ...(details ? {
+        recorded_at: kept.recorded_at || null,
+        sample_rate: Number(kept.sample_rate) || null,
+        peak: kept.peak === undefined ? null : Number(kept.peak),
+        consent_version: kept.consent_version || null,
+        licence: kept.licence || null,
+      } : {}),
+    };
+  }).sort((a, b) => a.id.localeCompare(b.id));
+}
+
+// Deletes a recording with its takes.
+async function deleteRecording(env, volunteer, recordingId) {
+  const objects = await listAll(env, `recordings/${volunteer}/${recordingId}/`);
+  for (let i = 0; i < objects.length; i += 1000) await env.TAKES.delete(objects.slice(i, i + 1000).map((o) => o.key));
 }
 
 async function recordingsOf(env, volunteer) {
@@ -172,9 +194,10 @@ function newRecordingId() {
   return `r${Date.now().toString(36)}${[...random].map((b) => b.toString(36).padStart(2, "0")).join("")}`;
 }
 
+// no-store: a voice must not stay behind in the browser's cache, on a shared computer for example.
 function audio(object) {
   return new Response(object.body, {
-    headers: { "Content-Type": "audio/wav", "Content-Length": String(object.size), "Cache-Control": "private, no-cache" },
+    headers: { "Content-Type": "audio/wav", "Content-Length": String(object.size), "Cache-Control": "no-store" },
   });
 }
 
@@ -232,8 +255,7 @@ async function handleRecording(request, env, volunteer, recordingId, rest) {
 
   if (rest === "" && method === "DELETE") {
     if (recording.status !== "draft") return error(409, "Only drafts can be deleted; submitted recordings stay for the review.");
-    const objects = await listAll(env, `recordings/${volunteer}/${recordingId}/`);
-    for (let i = 0; i < objects.length; i += 1000) await env.TAKES.delete(objects.slice(i, i + 1000).map((o) => o.key));
+    await deleteRecording(env, volunteer, recordingId);
     return json({ deleted: true });
   }
 
@@ -353,7 +375,8 @@ async function handleReview(request, env, reviewer, rest) {
     redo: result.redo,
     redone: [],
     reviewed_at: now,
-    history: [...(recording.history || []), { event: accepted ? "accepted" : "redo_requested", at: now, by: reviewer, lines: accepted ? undefined : result.redo }],
+    // by: the reviewer's id, not their e-mail address, so no address stays in someone else's records
+    history: [...(recording.history || []), { event: accepted ? "accepted" : "redo_requested", at: now, by: await volunteerId(env, reviewer), lines: accepted ? undefined : result.redo }],
   };
   await writeJson(env, key, reviewed);
   await env.TAKES.delete(`queue/${volunteer}/${recordingId}`);
@@ -380,8 +403,22 @@ async function acceptedTotals(env) {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const STATS_MS = 60 * 1000;
 
-async function publicStats(env) {
+// The public totals are kept in memory for a minute: anyone can ask for them without signing in, and each fresh
+// answer costs requests to the storage. An acceptance or an erasure drops the kept answer (forgetStats).
+const keptStats = new WeakMap(); // env.TAKES -> {at, stats}
+const forgetStats = (env) => keptStats.delete(env.TAKES);
+
+async function publicStats(env, now = Date.now()) {
+  const kept = keptStats.get(env.TAKES);
+  if (kept && now - kept.at < STATS_MS) return kept.stats;
+  const stats = await freshStats(env);
+  keptStats.set(env.TAKES, { at: now, stats });
+  return stats;
+}
+
+async function freshStats(env) {
   const totals = Object.values(await acceptedTotals(env));
   const seconds = totals.reduce((sum, entry) => sum + entry.seconds, 0);
   const milestones = (await readJson(env, "stats/milestones.json")) || {};
@@ -400,7 +437,7 @@ async function publicStats(env) {
 // Records the first time the accepted speech reaches the training minimum (the waiting month starts then), with
 // the rules in force, which Quenya-TTS's quenya_tts.volunteers checks before any training.
 async function updateMilestones(env) {
-  const stats = await publicStats(env);
+  const stats = await freshStats(env);
   if (!stats.minimum_reached_at && stats.accepted_minutes >= stats.minimum_minutes) {
     await writeJson(env, "stats/milestones.json", {
       minimum_reached_at: new Date().toISOString(),
@@ -408,6 +445,7 @@ async function updateMilestones(env) {
       training_wait_days: stats.training_wait_days,
     });
   }
+  forgetStats(env);
 }
 
 // Everything kept about the person with this e-mail address: what My data gives them, and what admin.js gives
@@ -416,7 +454,7 @@ export async function exportVolunteer(env, email) {
   const volunteer = await volunteerId(env, email);
   const recordings = await Promise.all((await recordingsOf(env, volunteer)).map(async (recording) => ({
     ...forVolunteer(recording),
-    takes: (await takesOf(env, volunteer, recording.id)).map((take) => ({
+    takes: (await takesOf(env, volunteer, recording.id, { details: true })).map((take) => ({
       ...take, url: `/api/recordings/${recording.id}/takes/${take.id}`,
     })),
   })));
@@ -427,16 +465,22 @@ export async function exportVolunteer(env, email) {
     consent: await readJson(env, `volunteers/${volunteer}/consent.json`),
     recordings,
     sign_ins: await sessionsOf(env, email),
+    sign_in_codes_sent_at: await codesSentTo(env, email),
   };
 }
 
 // Erases the person with this e-mail address: consent, recordings, reviews, invitation, codes and sessions.
-// Returns how many stored objects were deleted.
+// Returns {deleted: how many stored objects were deleted, erased_at, proof_kept: whether the proof of consent
+// stays}: what the receipt of the deletion says (erasureMail). The caller sends it; nothing here keeps the address.
 //
 // What stays is erasures/<volunteer>.json, without e-mail or name: the id and the time, so that copies downloaded
 // for training are deleted too (quenya_tts.volunteers). If recordings of theirs were accepted, and so may be in a
 // trained model, it also keeps what they had agreed to and when: the proof of consent the Privacy Notice says is
 // kept for as long as such models are published.
+//
+// Nothing else of this volunteer may be written while this runs, or it would stay behind: the API runs every
+// change to a volunteer's data, and the erasure itself, one at a time (handleApi). admin.js runs in a process of
+// its own and cannot take part in that; it is for people who cannot sign in, so who are not recording meanwhile.
 export async function eraseVolunteer(env, email, now = new Date()) {
   const volunteer = await volunteerId(env, email);
   const markerKey = `erasures/${volunteer}.json`;
@@ -473,7 +517,8 @@ export async function eraseVolunteer(env, email, now = new Date()) {
   // Removing the invitation also ends every session of this address; their records are deleted too.
   await changeInvite(env, email, false);
   await endSessions(env, email);
-  return deleted;
+  forgetStats(env);
+  return { deleted, erased_at: marker.erased_at, proof_kept: Boolean(marker.consent) };
 }
 
 function withCookie(result) {
@@ -499,6 +544,21 @@ async function handleApi(request, env) {
   const email = await volunteerEmail(request, env);
   if (!email) return error(401, "Not signed in.");
   const volunteer = await volunteerId(env, email);
+  if (["GET", "HEAD"].includes(request.method)) return handleSignedIn(request, env, email, volunteer);
+  // Whatever changes a volunteer's data runs one at a time for that volunteer, the erasure included: so an upload
+  // or a review still under way cannot write something back after "Delete my account" has deleted everything.
+  // A review changes the data of the volunteer under review, not the reviewer's.
+  const reviewed = /^\/api\/review\/([0-9a-f]{16})\//.exec(pathname);
+  const key = `volunteer:${reviewed ? reviewed[1] : volunteer}`;
+  const waited = busy(key);
+  return oneAtATime(key, async () => {
+    // whoever had to wait may have been erased meanwhile
+    if (waited && !(await volunteerEmail(request, env))) return error(401, "Not signed in.");
+    return handleSignedIn(request, env, email, volunteer);
+  });
+}
+
+async function handleSignedIn(request, env, email, volunteer) {
   const path = new URL(request.url).pathname;
   const method = request.method;
   const consentKey = `volunteers/${volunteer}/consent.json`;
@@ -514,6 +574,7 @@ async function handleApi(request, env) {
       consent,
       consent_current: consentCurrent(consent),
       terms: { version: CONSENT_VERSION, intro: INTRO, statements: STATEMENTS },
+      draft_months: site.unused_draft_months,
     });
   }
 
@@ -525,8 +586,9 @@ async function handleApi(request, env) {
     await writeJson(env, consentKey, record);
     // The receipt: what they agreed to, how to withdraw, their other rights. Sent after the answer, so that a
     // slow or failing mail server does not get in the way of the consent, which is stored either way.
+    // It is tried again after a minute and after ten more, for a mail server that is down for a moment.
     const receipt = receiptMail(record, new URL(request.url).origin);
-    later(() => env.sendMail(receipt), "a consent receipt could not be sent");
+    later(() => withRetries(() => env.sendMail(receipt), env.receiptRetryMs || RECEIPT_RETRY_MS), "a consent receipt could not be sent");
     return json(record, 201);
   }
 
@@ -571,8 +633,12 @@ async function handleApi(request, env) {
 
   if (path === "/api/me" && method === "DELETE") {
     if (((await requestJson(request)) || {}).confirm !== "delete") return error(400, "Confirm with the word delete.");
-    await eraseVolunteer(env, email);
-    return withCookie({ ...(await signOut(env, request)), body: { deleted: true, invitation: "removed" } });
+    const erased = await eraseVolunteer(env, email);
+    // The receipt: what was deleted and what is still kept. Sent like the consent receipt, after the answer and
+    // tried again if the mail server is down; the address is held in memory until then, and nowhere after.
+    const receipt = erasureMail(email, erased, { origin: new URL(request.url).origin });
+    later(() => withRetries(() => env.sendMail(receipt), env.receiptRetryMs || RECEIPT_RETRY_MS), "a deletion receipt could not be sent");
+    return withCookie({ ...(await signOut(env, request)), body: { deleted: true, invitation: "removed", receipt: "e-mailed" } });
   }
 
   if (path === "/api/admin/invites") {
@@ -644,17 +710,49 @@ async function handleApi(request, env) {
 // unused_invitation_months after the invitation), and expired sign-in codes and sessions. server.js runs it every
 // day. Returns how many invitations were removed.
 export async function removeOld(env, now = Date.now()) {
-  const cutoff = new Date(now);
-  cutoff.setUTCMonth(cutoff.getUTCMonth() - site.unused_invitation_months);
+  const cutoff = monthsBefore(now, site.unused_invitation_months);
   let removed = 0;
   for (const { email, invited_at: invitedAt } of await invitations(env)) {
-    if (!invitedAt || Date.parse(invitedAt) >= cutoff.getTime()) continue;
+    if (!invitedAt || Date.parse(invitedAt) >= cutoff) continue;
     if (await readJson(env, `volunteers/${await volunteerId(env, email)}/consent.json`)) continue;
     await changeInvite(env, email, false);
     await endSessions(env, email);
     removed += 1;
   }
   await removeExpired(env, now);
+  return removed;
+}
+
+const monthsBefore = (now, months) => {
+  const date = new Date(now);
+  date.setUTCMonth(date.getUTCMonth() - months);
+  return date.getTime();
+};
+
+// Deletes the drafts nobody recorded in for unused_draft_months (site.json), as the Privacy Notice says: a draft
+// was never submitted, so it is of no use to anyone but its volunteer. Only drafts: what was submitted, sent back
+// or accepted stays. server.js runs it every day. Returns how many drafts were deleted.
+export async function removeOldDrafts(env, now = Date.now()) {
+  const cutoff = monthsBefore(now, site.unused_draft_months);
+  const old = (time) => Date.parse(time) < cutoff; // false for a missing time: when in doubt, keep
+  let removed = 0;
+  for (const { key } of await listAll(env, "recordings/")) {
+    if (!key.endsWith("/recording.json")) continue;
+    const [, volunteer, recordingId] = key.split("/");
+    const draft = async () => {
+      const recording = await readJson(env, key);
+      return recording?.status === "draft" && old(recording.created_at);
+    };
+    if (!(await draft())) continue;
+    // not while its volunteer records in it or submits it
+    removed += await oneAtATime(`volunteer:${volunteer}`, async () => {
+      if (!(await draft())) return 0;
+      const takes = await takesOf(env, volunteer, recordingId, { details: true });
+      if (!takes.every((take) => old(take.recorded_at))) return 0;
+      await deleteRecording(env, volunteer, recordingId);
+      return 1;
+    });
+  }
   return removed;
 }
 

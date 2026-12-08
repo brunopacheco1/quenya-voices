@@ -7,6 +7,7 @@
 //
 // Each time a consent is stored, the volunteer gets a receipt by e-mail (receiptMail): what they agreed to and
 // when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
+// When their account is deleted they get a second receipt (erasureMail): what was deleted and what is still kept.
 
 import site from "../site.json" with { type: "json" };
 
@@ -59,11 +60,15 @@ export function cleanName(name) {
   return clean.length > 80 ? undefined : clean;
 }
 
+// A stored time (ISO, UTC) as British English writes it: "8 December 2026 at 14:05 UTC".
+const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+export const whenUtc = (iso) => `${DAY.format(new Date(iso))} at ${iso.slice(11, 16)} UTC`;
+
 // The receipt e-mailed after a consent is stored: {to, subject, text}. origin: the site's address, for the links.
 export function receiptMail(record, origin) {
   const page = (name) => `${origin}/${name}`;
   const plain = (text) => text.replace(/\[([^\]]+)\]\(([a-z-]+\.html)\)/g, (_, label, name) => `${label} (${page(name)})`);
-  const when = `${record.accepted_at.slice(0, 10)} at ${record.accepted_at.slice(11, 16)} UTC`;
+  const when = whenUtc(record.accepted_at);
   const myData = `${origin}/#my-data`;
   return {
     to: record.email,
@@ -93,6 +98,53 @@ export function receiptMail(record, origin) {
       "All of this is free of charge, and we answer within one month.",
       "",
       `The details: ${page("privacy.html")} and ${page("terms.html")}`,
+      "",
+      `${site.controller}, ${site.controller_address} (${site.website}) is responsible for your data.`,
+      `Contact: ${site.contact_email}`,
+    ].join("\n"),
+  };
+}
+
+// The receipt e-mailed when an account is deleted: {to, subject, text}. erased: what eraseVolunteer returned.
+// by: "volunteer" (Delete my account on the site) or "admin" (admin.js, for someone who could not sign in).
+// origin: the site's address, for the link; admin.js has none. It is the last e-mail to that address: the caller
+// holds the address only until this is sent.
+export function erasureMail(email, erased, { origin, by = "volunteer" } = {}) {
+  const how = by === "admin" ? "by us, as you asked" : 'as you asked under "Delete my account"';
+  return {
+    to: email,
+    subject: "Your Quenya Voices account was deleted: receipt",
+    text: [
+      `This is the receipt of your request. On ${whenUtc(erased.erased_at)} the Quenya Voices account of this `
+        + `e-mail address was deleted, ${how}. Keep this e-mail: it is your own proof.`,
+      "",
+      "WHAT WAS DELETED",
+      "- Your consent and the name you were credited by.",
+      "- All your recordings and their reviews.",
+      "- Your invitation and your sign-ins: this address can no longer sign in.",
+      "They are gone from our storage now, and from its second copy within a day. Your recordings are left out "
+        + "of every future training.",
+      "",
+      "WHAT IS STILL KEPT",
+      "- A record that the account was deleted: a scrambled identifier and the time, without your e-mail address "
+        + "or name. With it, the copies of your recordings made for training are deleted too.",
+      ...(erased.proof_kept ? ["- With that record, what you had agreed to and when. A reviewer had accepted "
+        + "recordings of yours, so they may be part of a trained model: we keep this proof of your consent for as "
+        + "long as such a model is published."] : []),
+      "- Models already trained stay as they are.",
+      "- Our mail provider keeps a list of the e-mails it sent you, this one included, for up to one month.",
+      "We have not kept your e-mail address, so this is the last e-mail you get from us.",
+      "",
+      "IF YOU DID NOT ASK FOR THIS",
+      `Write to ${site.contact_email} at once. What was deleted cannot be brought back, but we can look into `
+        + "what happened.",
+      "",
+      "YOUR RIGHTS",
+      `- Ask us anything about your data: write to ${site.contact_email}. It is free of charge, and we answer `
+        + "within one month.",
+      `- Complain to a data protection authority: in ${site.country} the ${site.supervisory_authority} `
+        + `(${site.supervisory_authority_url}), or the one where you live or work.`,
+      ...(origin ? ["", `The details: ${origin}/privacy.html`] : []),
       "",
       `${site.controller}, ${site.controller_address} (${site.website}) is responsible for your data.`,
       `Contact: ${site.contact_email}`,

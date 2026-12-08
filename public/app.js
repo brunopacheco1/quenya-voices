@@ -87,7 +87,9 @@ async function apiJson(path, options) {
   return response.json();
 }
 
-const date = (iso) => new Date(iso).toLocaleDateString();
+// Dates as British English writes them, in the visitor's own time zone: "8 December 2026".
+const date = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+const dateAndTime = (iso) => new Date(iso).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" });
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 function statusText(recording) {
@@ -249,7 +251,7 @@ class App {
         element("td", { textContent: recording.session }),
         element("td", { textContent: status }),
         element("td", { textContent: `${recording.recorded} of ${recording.lines}` }),
-        element("td", { textContent: new Date(recording.created_at).toLocaleDateString() }),
+        element("td", { textContent: date(recording.created_at) }),
         element("td", {}, open));
     }));
     $("recordings").hidden = recordings.length === 0;
@@ -355,7 +357,7 @@ class App {
     $("summary-counts").textContent = `${recorded.length} of ${recording.lines.length} lines recorded`
       + (flagged.length ? `, ${flagged.length} with warnings.` : ".")
       + {
-        draft: "",
+        draft: ` A draft you do not record in for ${this.me.draft_months} months is deleted.`,
         redo: ` ${redone} of the ${recording.redo.length} lines sent back are recorded again. Only those lines can change; submit again when they are done.`,
         submitted: " This submission is locked while it waits for review. To record the session again, start a new recording.",
         accepted: " Thank you! This recording is accepted and locked.",
@@ -634,7 +636,7 @@ class App {
       if (take) {
         const play = element("button", { type: "button", textContent: "Play" });
         play.setAttribute("aria-label", `Play line ${line.id}`);
-        play.onclick = () => this.play(`/api/review/${volunteer}/${id}/takes/${line.id}`);
+        play.onclick = () => this.playFetched(`/api/review/${volunteer}/${id}/takes/${line.id}`);
         takeCell.append(play, element("span", { className: take.checks ? "warning note" : "muted note",
           textContent: `${take.seconds.toFixed(1)} s${take.checks ? ` · ${describeChecks(take.checks)}` : ""}` }));
       } else {
@@ -712,7 +714,7 @@ class App {
     setMessage("");
     const { consent } = this.me;
     $("account-email").textContent = this.me.email;
-    $("account-accepted").textContent = new Date(consent.accepted_at).toLocaleString();
+    $("account-accepted").textContent = dateAndTime(consent.accepted_at);
     $("account-name").value = consent.credit_name || "";
     show("account");
   }
@@ -765,7 +767,7 @@ class App {
     $("who").textContent = "";
     show("signed-out");
     $("signed-out").querySelector("h2").textContent = "Your account was deleted";
-    $("signed-out-text").textContent = "Your consent and all your recordings were deleted. Thank you for your time.";
+    $("signed-out-text").textContent = "Your consent and all your recordings were deleted. We have e-mailed you a receipt. Thank you for your time.";
     $("signin-email").hidden = true;
   }
 
@@ -852,10 +854,18 @@ class App {
     await this.play(this.takeUrls.get(id));
   }
 
+  // Plays audio the server does not let the browser keep (no-store): fetched into memory, and dropped again when
+  // the next one is played.
+  async playFetched(path, hint = "") {
+    const response = await api(path);
+    if (!response.ok) return setMessage(`${await errorText(response)}${hint}`, !hint);
+    if (this.fetchedUrl) URL.revokeObjectURL(this.fetchedUrl);
+    this.fetchedUrl = URL.createObjectURL(await response.blob());
+    await this.play(this.fetchedUrl);
+  }
+
   async listen(id) {
-    const response = await api(`/api/reference/${id}`);
-    if (!response.ok) return setMessage(`${await errorText(response)} Follow the pronunciation notes under "How to read".`);
-    await this.play(URL.createObjectURL(await response.blob()));
+    await this.playFetched(`/api/reference/${id}`, ' Follow the pronunciation notes under "How to read".');
   }
 
   key(event) {

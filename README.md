@@ -11,7 +11,8 @@ with nothing to install. The recordings train open Quenya text-to-speech voices 
 [Quenya-TTS](https://github.com/brunopacheco1/Quenya-TTS).
 
 It runs on Gcore, in Luxembourg: a small Node.js server behind Caddy serves the page and its API, and Gcore's
-object storage keeps the recordings, encrypted by the server before they are stored.
+object storage keeps the recordings, encrypted by the server before they are stored. A second bucket, with
+another provider, holds a copy of those encrypted objects.
 
 ## Want to record?
 
@@ -29,12 +30,15 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
 - **Sign-in by invitation.** Only invited e-mail addresses get in, with a one-time code the site e-mails them.
   Admins invite people on the site's *Invitations* page; removing an invitation signs that person out. An
   invitation whose owner never accepts the terms is removed after `unused_invitation_months` (6, in `site.json`).
+  A sign-in lasts 30 days, and 1 day for reviewers and admins. Before signing in, a visitor can ask for 10 codes
+  and try 20 codes an hour; the site counts that per network address, in memory only (`src/limit.js`).
 - **Consent first.** Recordings are used only to train open voices and are never published; volunteers can
   download their own and publish them themselves. Before recording, volunteers confirm they are 18 or older, that a
   trained model may still sound somewhat like them, and accept the
   [Terms](legal/terms.html) and [Privacy Notice](legal/privacy.html). When those pages change, everyone accepts
   again before recording. Each time, the site e-mails the volunteer a receipt: what they agreed to and when, a
-  link to *My data* to withdraw, and their other rights.
+  link to *My data* to withdraw, and their other rights. Deleting the account e-mails a second receipt: what was
+  deleted and what is still kept.
 - **Microphone check** at each visit. Three seconds of silence and one sentence measure the room noise and the
   voice level. The check also notices a Bluetooth-like microphone that cuts high sounds, and a browser that still
   applies noise suppression. The check stays in the browser: its results are not sent or stored.
@@ -44,7 +48,8 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   that does not fit the text are kept, flagged, and shown. Each take is uploaded as an uncompressed 48 kHz WAV,
   recorded with echo cancellation, noise suppression and automatic gain switched off. Volunteers can play every
   take back, redo it, stop, and go on later. Under each line there is a pronunciation hint in IPA from
-  Quenya-TTS's `quenya_g2p`, and *Listen* plays a computer reading if one was uploaded.
+  Quenya-TTS's `quenya_g2p`, and *Listen* plays a computer reading if one was uploaded. A draft nobody recorded
+  in for `unused_draft_months` (12, in `site.json`) is deleted.
 - **Submissions.** A recording can be submitted complete or not; the page warns about missing lines. A submitted
   recording is locked. Recording the same session again starts a new, separate submission.
 - **Review.** Reviewers (the `REVIEWERS` e-mails) see a queue of submissions. They accept a recording, or send
@@ -73,16 +78,23 @@ Prices from Gcore's pricing pages on 2026-10-18; check them again before relying
 |---|---|---|
 | Virtual machine (1 vCPU, 2 GB, Luxembourg) | about €2–5 a month with its disk and IP | runs the site |
 | Object storage, S3 Standard Luxembourg-2 | €0.04 per GB a month, €0.03 per 10,000 requests, €0.02 per GB downloaded | 48 kHz 16-bit mono WAV is about 345 MB per hour of speech: 30 hours cost about €0.40 a month |
-| Sign-in codes and consent receipts | Brevo free plan: 300 e-mails a day, €0 | a few e-mails per volunteer |
+| Sign-in codes and receipts (consent, deletion) | Brevo free plan: 300 e-mails a day, €0 | a few e-mails per volunteer |
+| Second copy of the storage, S3 Fast Sines-2 | see Gcore's pricing page: S3 Fast has its own price | the same amount of data as the object storage |
 
 ### Setting it up (once)
 
-You need a Gcore account, a Brevo account (free) to send the sign-in codes and consent receipts, and a domain name (for example
+You need a Gcore account, a Brevo account (free) to send the sign-in codes and receipts, and a domain name (for example
 `voices.pacheco.lu`).
 
 1. **Storage**: in Gcore, *Cloud → Object Storage → Create storage*, type S3, location **Luxembourg-2**. Create a
    bucket `quenya-recordings` in it, keep it private, and note the access key and secret key. Leave object
    versioning off: what a volunteer erases must really be gone, and no old copy of an object may come back.
+
+   **Second copy**: create a second storage the same way, location **Sines-2** (Portugal; Gcore's other S3
+   locations in the European Union are all *S3 Fast*, in Sines), with a bucket `quenya-recordings-copy` in it,
+   private and without versioning. Note its own access key and secret key for step 6: the site never gets
+   them. `site.json` names who holds the copy and where (`backup_provider`), because the Privacy Notice tells
+   volunteers: change it there if the copy ever moves.
 2. **Machine**: *Cloud → Virtual Instances → Create*, region **Luxembourg**, Ubuntu 24.04, the smallest shared
    flavor (1 vCPU, 2 GB), a public IP, and your SSH key. In its security group, allow ports 80 and 443 from
    everywhere, and 22 from your own address only.
@@ -91,7 +103,10 @@ You need a Gcore account, a Brevo account (free) to send the sign-in codes and c
    DNS records Brevo shows (a Brevo code, DKIM and DMARC), copying the values from Brevo. Then add the sender
    (for example `noreply@pacheco.lu`), and in *Settings → SMTP & API* create an SMTP key: the login shown there
    and that key go in `SMTP_USER` and `SMTP_PASSWORD` in step 6. Sign Brevo's data processing agreement if your
-   account asks for it.
+   account asks for it. Then, in *Settings → Transactional emails → Retention rules*, keep the logs of all
+   senders for **1 month** (the shortest Brevo offers) and choose **Never store previews**: without a rule,
+   Brevo keeps the list of everyone the site e-mailed for ever, also after they deleted their account. The
+   Privacy Notice promises one month.
 5. **Install**: on the machine,
 
    ```
@@ -102,37 +117,89 @@ You need a Gcore account, a Brevo account (free) to send the sign-in codes and c
    with the release tag to deploy in place of `v1.0.0`. It installs Node.js, Caddy (from Caddy's own package
    repository) and the site, and starts them. Caddy gets the HTTPS certificate by itself.
 6. **Settings**: fill in `/etc/quenya-voices.env` (`sudo nano /etc/quenya-voices.env`; the template explains
-   each line), then `sudo systemctl restart quenya-voices`. Make the encryption key with
+   each line), then `sudo systemctl restart quenya-voices`. Fill in `/etc/quenya-voices-mirror.env` with the
+   second bucket, then try it: `sudo systemctl start quenya-voices-mirror` and
+   `journalctl -u quenya-voices-mirror -n 5` must show a line starting with `second copy:`. Make the encryption key with
    `openssl rand -base64 32` and keep a copy in your password manager: without it nobody can read the recordings,
    not even for training.
-7. **Legal details**: fill in `site.json`, especially `contact_email`, and check the texts in `legal/`. They are a
-   careful draft, not legal advice.
+7. **Legal details**: fill in `site.json`, especially `contact_email` and `backup_provider` (the deploy stops
+   without them), and check the texts in `legal/`. They are a careful draft, not legal advice.
 
 Updating later: `sudo bash /opt/quenya-voices/deploy/setup.sh voices.pacheco.lu v1.2.0` deploys that release
 tag and restarts the site; the settings stay. The tag is required: only what you released goes live, not whatever
 was merged last. Logs: `journalctl -u quenya-voices`.
 
-Security fixes: Ubuntu's and Caddy's install by themselves every day (`unattended-upgrades`). Node.js does not
-come from a package, so run the same command again about once a month, even without a new release: every run
-moves Node.js to the latest release of its major version (`NODE_MAJOR` in `deploy/setup.sh`). Before that major
-version reaches its end of life (https://nodejs.org/en/about/previous-releases), raise `NODE_MAJOR`, and the
-versions in `.github/workflows/test.yml` with it.
+Security fixes: Ubuntu's and Caddy's install by themselves every day (`unattended-upgrades`). Node.js and the
+npm packages change only with a release. The Node.js version is named in `deploy/node.Dockerfile` (the site does
+not run in Docker; that file is how Dependabot can follow Node.js). Every week Dependabot opens pull requests for
+new releases of Node.js, of the npm packages and of the workflow actions; the tests run on exactly that Node.js
+version. Merge them, release, and deploy: `deploy/install-node.sh` then installs that version, and only a
+download that the Node.js release keys signed. So a security fix reaches the server only after those three
+steps: do not let a Dependabot pull request for Node.js wait. Before the major version reaches its end of life
+(https://nodejs.org/en/about/previous-releases), change it in `deploy/node.Dockerfile` yourself, and the
+versions in `.github/workflows/test.yml` (its jobs are named after them, so the checks that `main` requires
+change too) and `package.json` if needed.
 
 Protect what gets deployed: on GitHub, give `main` a ruleset (no force pushes or deletions, changes only through
 pull requests whose tests pass) and protect the `v*` tags the same way, so that a release cannot be moved.
 
 The machine keeps no data of its own (everything is in the object storage), so it needs no backups: a new machine
-with the same settings is the same site. Unused invitations (see above) and expired sign-in codes and sessions
-are deleted every day.
+with the same settings is the same site. Unused invitations and old drafts (see above) and expired sign-in
+codes and sessions are deleted every day.
 
-The other side of that: the object storage holds the only copy. If the bucket or `STORAGE_KEY` is lost, so are
-the recordings and the consent records. A second copy would have to follow the same rule as the training
-folder below (erased volunteers must disappear from it too), which is why there is none by default.
+#### The second copy
+
+Every night `mirror.js` brings the second bucket up to date (`quenya-voices-mirror.timer`; `src/mirror.js` says
+exactly how). It copies the objects as they are stored, encrypted, and never has `STORAGE_KEY`.
+
+- What a volunteer who deleted their account had leaves the copy at the next run: within a day.
+- Anything else that disappears from the storage (a deleted draft) stays in the copy for `backup_keep_days` (7,
+  in `site.json`) and is then deleted there too. Those days are the time you have to notice a fault.
+- If the storage is suddenly empty, the run stops and changes nothing.
+- If a run fails, or many objects disappear at once, the admins get an e-mail. Nobody is told if the machine
+  itself is off: look at `systemctl list-timers quenya-voices-mirror.timer` now and then.
+
+To see what a run would do, without changing anything:
+
+```
+cd /opt/quenya-voices
+sudo node --env-file=/etc/quenya-voices.env --env-file=/etc/quenya-voices-mirror.env mirror.js check
+```
+
+**Bringing the storage back** after a loss: create the bucket again if it is gone, with the same settings, then
+
+```
+sudo systemctl stop quenya-voices-mirror.timer
+sudo node --env-file=/etc/quenya-voices.env --env-file=/etc/quenya-voices-mirror.env mirror.js restore --check
+sudo node --env-file=/etc/quenya-voices.env --env-file=/etc/quenya-voices-mirror.env mirror.js restore
+sudo systemctl restart quenya-voices && sudo systemctl start quenya-voices-mirror.timer
+```
+
+It copies back what the copy has and the storage lacks, and overwrites nothing. If only part was lost, add
+`--lost-at 2026-12-07T10:00:00Z` (when it happened): what volunteers had deleted before then is left out.
+Everyone signs in again afterwards (sign-ins are not copied). Try a restore once, into an empty test bucket,
+before you need it.
+
+What the copy cannot do:
+
+- It is as old as its last run: what was recorded since is lost, and an account deleted since comes back with
+  a restore. Volunteers who asked for erasure by e-mail in those hours must be erased again (`admin.js erase`);
+  one who used *Delete my account* in those hours cannot be known.
+- An object overwritten with something wrong is copied like any change: there are no old versions, on purpose.
+- It does not replace the copy of `STORAGE_KEY` in your password manager: without that key the storage and its
+  copy are both unreadable.
+- It is with the same provider, in another country: it covers a fault, a mistake or a break-in on the storage,
+  not the loss of the Gcore account itself. That was judged unlikely; only a copy with another provider would
+  cover it (another endpoint in `/etc/quenya-voices-mirror.env`, another name in `site.json`).
+- Someone who becomes root on the machine can read the keys of both.
+
+Caddy keeps no list of requests, and its own errors about a request (which would name the visitor's address)
+are kept out of its log too (`deploy/Caddyfile`): look for problems in `journalctl -u quenya-voices`.
 
 ### Running it
 
 - **Invite**: *Invitations* on the site (admins), then send the invitation text it shows. The site itself
-  only sends sign-in codes and consent receipts.
+  only sends sign-in codes and the receipts of consent and of deletion.
 - **A request from someone who cannot sign in** (their invitation was removed, or they lost their mailbox): once
   you are sure the request comes from that person, answer it on the server with `admin.js`:
 
@@ -143,7 +210,9 @@ folder below (erased volunteers must disappear from it too), which is why there 
   sudo node --env-file=/etc/quenya-voices.env admin.js erase  ana@example.org --yes     # what Delete my account does
   ```
 
-  `export` writes the recordings decrypted: send the folder to the person safely, then delete it. This is a
+  `export` writes the recordings decrypted: send the folder to the person safely, then delete it. `erase`
+  e-mails the person the same receipt as *Delete my account*; add `--no-receipt` when they no longer have that
+  mailbox (whoever reads it now must not learn from the site that they took part), and answer them yourself. This is a
   command on the server, not a page of the site, so that a stolen admin sign-in cannot read or erase anybody.
 
 The commands with `python -m quenya_tts` run in a [Quenya-TTS](https://github.com/brunopacheco1/Quenya-TTS)
@@ -152,10 +221,13 @@ checkout, inside its `.venv`.
 - **Listen button**: generate and upload computer readings, one session at a time, on a machine with the reader:
   `python -m quenya_tts.volunteers references --session 1 -o ~/references --upload`. This needs the storage
   settings below.
-- **Training data**: the storage settings from `/etc/quenya-voices.env`, then:
+- **Training data**: copy the five storage settings from `/etc/quenya-voices.env` (`STORAGE_ENDPOINT`,
+  `STORAGE_REGION`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_KEY`) into a file only you can
+  read, for example `~/.quenya-voices-storage.env` (`chmod 600`), on an encrypted disk. Do not type them after
+  `export` in the terminal: the shell would keep the key in its history. Then:
 
   ```
-  export STORAGE_ENDPOINT=... STORAGE_REGION=... STORAGE_ACCESS_KEY_ID=... STORAGE_SECRET_ACCESS_KEY=... STORAGE_KEY=...
+  set -a; . ~/.quenya-voices-storage.env; set +a
   python -m quenya_tts.volunteers download -o ~/volunteers --for-training
   ```
 
@@ -186,15 +258,18 @@ any more: delete it. Quenya-TTS's `quenya_tts/volunteers.py` must read and write
 Empty `DEV_EMAIL` to try the sign-in itself: the codes are printed in the terminal instead of e-mailed.
 
 Layout: `public/` is the page (`app.js`; `lib/` is shared with the server: script parsing, WAV encoding, quality
-checks, review rules, ZIP). `server.js` serves it and the API, and `admin.js` answers data requests on the server; `src/` holds the API (`worker.js`), sign-in
-(`auth.js`, `invites.js`, `mail.js`), storage and encryption (`storage.js`) and the consent text (`consent.js`).
-`deploy/` has the machine's setup. `legal/` holds the legal pages and the progress page. `build.py` writes `public/script.tsv`
+checks, review rules, ZIP). `server.js` serves it and the API, `admin.js` answers data requests on the server, and
+`mirror.js` keeps the second copy of the storage (`src/mirror.js`); `src/` holds the API (`worker.js`), sign-in
+(`auth.js`, `invites.js`, `mail.js`), the limits per visitor (`limit.js`), storage and encryption (`storage.js`)
+and the consent text (`consent.js`). `deploy/` has the machine's setup. `legal/` holds the legal pages and the progress page. `build.py` writes `public/script.tsv`
 (with IPA) and the filled-in legal pages.
 
 #### The recording script
 
 The lines come from Quenya-TTS (`recording/script.tsv`), and the IPA hints from its `quenya_g2p`. `build.py`
-downloads both from the commit named in `QUENYA_TTS_REF` and keeps them in `.cache/`. To build from a local
+downloads both from the commit named in `QUENYA_TTS_REF`, checks each file against its SHA-256 in
+`QUENYA_TTS_FILES` (it runs `quenya_g2p`, also on the server), and keeps them in `.cache/`. A new
+`QUENYA_TTS_REF` needs the new checksums. To build from a local
 Quenya-TTS checkout instead, set `QUENYA_TTS_DIR=/path/to/Quenya-TTS`. Update `QUENYA_TTS_REF` with care: once
 volunteers have recorded, a line id must keep meaning the same text.
 

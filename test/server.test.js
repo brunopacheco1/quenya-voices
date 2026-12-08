@@ -10,6 +10,7 @@ import { test } from "node:test";
 
 import { run } from "../admin.js";
 import { handler } from "../server.js";
+import { idle } from "../src/background.js";
 import { Encrypted, FileBucket, importKey } from "../src/storage.js";
 import { encodeWav } from "../public/lib/audio.js";
 import { RATE, take } from "./signals.js";
@@ -91,9 +92,84 @@ test("admin.js: the admin exports and erases the data of someone who cannot sign
 
   assert.match(await run(env, ["erase", "ana@example.org"]), /Nothing was erased/);
   assert.equal((await call("/api/recordings")).status, 200);
-  assert.match(await run(env, ["erase", "ana@example.org", "--yes"]), /erased \(3 stored objects deleted/);
+  const mails = [];
+  env.sendMail = async (mail) => { mails.push(mail); };
+  assert.match(await run(env, ["erase", "ana@example.org", "--yes"]),
+    /erased \(3 stored objects deleted.*A receipt was e-mailed to them\.$/);
+  assert.equal(mails.length, 1);
+  assert.equal(mails[0].to, "ana@example.org");
+  assert.match(mails[0].text, /was deleted, by us, as you asked\./);
+  assert.doesNotMatch(mails[0].text, /privacy\.html|proof of your consent/, "no site address on the server, and nothing was accepted");
   assert.deepEqual((await (await call("/api/recordings")).json()).recordings, []);
   const left = (await env.TAKES.list({ prefix: "" })).objects.map((object) => object.key);
   assert.equal(left.length, 1);
   assert.match(left[0], /^erasures\//);
+
+  // someone who no longer has the mailbox gets no e-mail there; a mail server that is down does not stop the erasure
+  await call("/api/consent", { method: "POST", json: { agree: true } });
+  assert.match(await run(env, ["erase", "ana@example.org", "--yes", "--no-receipt"]), /erased .*No receipt was sent: tell them yourself\.$/);
+  assert.equal(mails.filter((mail) => /deleted/.test(mail.subject)).length, 1, "no second receipt of a deletion");
+  await call("/api/consent", { method: "POST", json: { agree: true } });
+  env.sendMail = async () => { throw Object.assign(new Error("550 ana@example.org rejected"), { code: "EENVELOPE" }); };
+  const failed = await run(env, ["erase", "ana@example.org", "--yes"]);
+  assert.match(failed, /erased .*The receipt could not be e-mailed \(EENVELOPE\): tell them yourself\.$/);
+  assert.doesNotMatch(failed, /550|rejected/, "the mail server's message, which may hold the address, is not shown");
+});
+
+test("a visitor can ask for 10 sign-in codes an hour, whatever the address; then the server says to wait", async (t) => {
+  const { env, call } = await setup(t);
+  let asked = 0;
+  const get = env.TAKES.get.bind(env.TAKES);
+  env.TAKES.get = (...args) => { asked += 1; return get(...args); };
+  for (let i = 0; i < 10; i++) {
+    assert.equal((await call("/api/auth/start", { method: "POST", json: { email: `someone${i}@example.org` } })).status, 200);
+  }
+  await idle(); // what those requests still do after their answers
+  const before = asked;
+  const refused = await call("/api/auth/start", { method: "POST", json: { email: "ana@example.org" } });
+  assert.equal(refused.status, 429);
+  assert.match((await refused.json()).error, /Too many requests/);
+  assert.ok(Number(refused.headers.get("Retry-After")) > 3000);
+  assert.equal(asked, before, "nothing is looked up for a request over the limit");
+  assert.equal((await call("/api/auth/verify", { method: "POST", json: { email: "ana@example.org", code: "12345678" } })).status, 400,
+    "trying codes has its own count");
+  assert.equal((await call("/privacy.html")).status, 200, "pages are not counted");
+});
+
+test("a visitor who keeps being refused is stopped before the storage is asked", async (t) => {
+  const { env, call } = await setup(t);
+  let asked = 0;
+  const get = env.TAKES.get.bind(env.TAKES);
+  env.TAKES.get = (...args) => { asked += 1; return get(...args); };
+  const stranger = { headers: { Cookie: "qv_session=made-up" } };
+  for (let i = 0; i < 120; i++) assert.equal((await call("/api/me", stranger)).status, 401);
+  assert.equal(asked, 120, "each made-up session is looked up once");
+  assert.equal((await call("/api/me", stranger)).status, 429);
+  assert.equal((await call("/api/public/stats")).status, 429);
+  assert.equal(asked, 120);
+});
+
+test("the limits count per visitor: the address Caddy passes on, an IPv6 household as one", async () => {
+  const { Limiter, visitorOf } = await import("../src/limit.js");
+  assert.equal(visitorOf("203.0.113.7"), "203.0.113.7");
+  assert.equal(visitorOf("::ffff:203.0.113.7"), "203.0.113.7");
+  assert.equal(visitorOf("2001:db8:1:2:aaaa:bbbb:cccc:dddd"), visitorOf("2001:0db8:1:2::1"));
+  assert.notEqual(visitorOf("2001:db8:1:2::1"), visitorOf("2001:db8:1:3::1"));
+  const limiter = new Limiter({ start: [2, 1000] });
+  const now = 5000;
+  assert.equal(limiter.over("start", "203.0.113.7", now), null);
+  limiter.count("start", "203.0.113.7", now);
+  limiter.count("start", "203.0.113.7", now);
+  assert.deepEqual(limiter.over("start", "203.0.113.7", now + 400), { seconds: 1 });
+  assert.equal(limiter.over("start", "203.0.113.8", now), null, "someone else is not held back");
+  assert.equal(limiter.over("start", "203.0.113.7", now + 1000), null, "and the count ends");
+  assert.ok(![...limiter.counts.keys()].some((name) => name.includes("203.0.113")), "no address is kept, only a keyed hash");
+  limiter.over("start", "203.0.113.9", now + 120000);
+  assert.equal(limiter.counts.size, 1, "old counts are dropped");
+});
+
+test("a broken path is not found, rather than an error of the server", async () => {
+  const { serveStatic } = await import("../server.js");
+  assert.equal((await serveStatic(new Request("https://voices.example.org/%E0%A4%A"))).status, 404);
+  assert.equal((await serveStatic(new Request("https://voices.example.org/..%2f..%2fpackage.json"))).status, 404);
 });

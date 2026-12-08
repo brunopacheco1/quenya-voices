@@ -3,7 +3,7 @@
 SPDX-FileCopyrightText: 2026 Bruno Pacheco (https://bruno.pacheco.lu)
 SPDX-License-Identifier: Apache-2.0
 -->
-<html lang="en">
+<html lang="en-GB">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,7 +14,7 @@ SPDX-License-Identifier: Apache-2.0
   <header class="top">
     <p><a href="./">Quenya Voices</a></p>
     <h1>Privacy Notice</h1>
-    <p class="muted">Last updated {{last_updated}}</p>
+    <p class="muted">Last updated {{last_updated_long}} (version {{last_updated}})</p>
   </header>
   <main class="legal">
     <p>Quenya Voices is a website where invited volunteers record themselves reading Quenya, to build an open
@@ -31,15 +31,18 @@ SPDX-License-Identifier: Apache-2.0
         <thead><tr><th scope="col">Data</th><th scope="col">Why</th><th scope="col">Legal basis</th><th scope="col">How long</th></tr></thead>
         <tbody>
           <tr><td>Your e-mail address, and the date you were invited</td><td>To invite you, let you sign in, send
-            you the receipt of your consent, and contact you about your recordings. It is never published and
+            you the receipts of your consent and of the deletion of your account, and contact you about your
+            recordings. It is never published and
             reviewers do not see it.</td><td>Your consent
             (GDPR art. 6(1)(a)); before you accept, our legitimate interest in sending the invitation you asked for
             (art. 6(1)(f)).</td>
             <td>Until you delete your account or ask us to. If you never accept the terms, your invitation and
               address are deleted {{unused_invitation_months}} months after the invitation.</td></tr>
           <tr><td>Your voice recordings</td><td>To review them and train open speech models. Never published.</td>
-            <td>Your consent (art. 6(1)(a)).</td><td>Drafts: until you delete them. Submitted and accepted recordings:
-            until you withdraw your consent.</td></tr>
+            <td>Your consent (art. 6(1)(a)).</td><td>Drafts: until you delete them, and at the latest
+            {{unused_draft_months}} months after you last recorded in them; the second copy of the storage keeps
+            a deleted draft for {{backup_keep_days}} more days, in case it was deleted by a fault. Submitted and
+            accepted recordings: until you withdraw your consent.</td></tr>
           <tr><td>The name you want to be credited by (optional), and the date and wording of your consent</td>
             <td>To credit you, and show that you agreed.</td><td>Your consent (art. 6(1)(a)); keeping proof of it is a
             legal obligation (art. 6(1)(c), art. 7(1)).</td><td>As long as we keep your recordings, and the proof of
@@ -50,8 +53,14 @@ SPDX-License-Identifier: Apache-2.0
             the codes and session keys are kept)</td><td>To let you sign in, and limit how many codes are sent.</td>
             <td>Legitimate interest in keeping the site secure (art. 6(1)(f)).</td>
             <td>A code works for 15 minutes; the record of when codes were sent to you is deleted within two days.
-              Sessions: until you sign out, or 30 days. Both are deleted at once when your invitation is removed or
-              you delete your account.</td></tr>
+              Sessions: until you sign out, or 30 days (1 day for reviewers and admins). Both are deleted at once
+              when your invitation is removed or you delete your account.</td></tr>
+          <tr><td>A count of the requests from your network address (IP address) before you are signed in: how
+            many sign-in codes were asked for, how many codes were tried, and how many requests were refused. The
+            address itself is not kept, only a scrambled form of it.</td><td>To stop anyone from flooding the site
+            or guessing sign-in codes.</td><td>Legitimate interest in keeping the site secure (art. 6(1)(f)).</td>
+            <td>One hour at most, in the server's memory only: never written down, and gone when the server
+              restarts.</td></tr>
           <tr><td>A record that you deleted your account: a scrambled identifier made from your e-mail address with
             a secret key, and the date. If a reviewer had accepted recordings of yours, also the date and wording
             of the consent you had given. No e-mail address, name or recording.</td><td>To delete the copies of
@@ -87,15 +96,22 @@ SPDX-License-Identifier: Apache-2.0
         it goes into Gcore's storage, so what is stored there cannot be read without the site's key. The site
         itself runs on a Gcore machine and keeps that key there: the encryption protects what is stored, not
         against Gcore as the host of the site, for which we rely on its data processing agreement.</li>
-      <li><b>{{mail_provider}}</b> sends our e-mails, as our processor: your sign-in codes, and the receipt of
-        your consent. It receives your e-mail address, the codes, and what that receipt says (the date and wording
-        of your consent, and the name you want to be credited by), nothing else. Its data processing agreement allows some of its subprocessors to
-        be outside the European Union (for example in the United States), under the safeguards that agreement sets out.</li>
+      <li><b>{{backup_provider}}</b> keeps a second copy of that storage in the European Union, as our processor,
+        so that a fault does not lose your recordings. The copy holds the same encrypted files and nothing else;
+        the key that opens them is never sent there.</li>
+      <li><b>{{mail_provider}}</b> sends our e-mails, as our processor: your sign-in codes, the receipt of
+        your consent, and the receipt of the deletion of your account. It receives your e-mail address, the codes,
+        and what those receipts say (the date and wording of your consent and the name you want to be credited by;
+        the date of the deletion and what is still kept), nothing else. It keeps a list of the e-mails
+        it sent you for us (not their text) for one month, the shortest time it offers, and then deletes it: so
+        after you delete your account, that list still names your address for up to a month. Its data processing
+        agreement allows some of its subprocessors to be outside the European Union (for example in the United
+        States), under the safeguards that agreement sets out.</li>
       <li><b>Reviewers</b> hear your submitted recordings while they wait for review, and see the name you want
         to be credited by, but not your e-mail address. For now the only reviewer is {{controller}}, who also
         runs the site and, to invite people, sees the e-mail addresses of everyone invited. If other reviewers
-        join, this notice will say so before they start. The reviewer's own e-mail address is kept with each
-        decision they make, and is never shown to you.</li>
+        join, this notice will say so before they start. Each decision keeps a scrambled identifier of the
+        reviewer who made it, not their e-mail address, and it is never shown to you.</li>
       <li><b>Gcore</b> also provides the GPU machine that trains the model. For each training, accepted recordings are copied over HTTPS to a
         machine created for that training alone, in one of Gcore's data centres in the European Union, and deleted
         with it, disk included, when the training ends (at the latest after a few hours). Each training copies the recordings
@@ -107,26 +123,30 @@ SPDX-License-Identifier: Apache-2.0
     <h2>How we protect it</h2>
     <p>Inside the storage, your files are named with a scrambled identifier made with a secret key, so even
       someone who knows your e-mail address cannot tell from the storage whether you take part.</p>
-    <p>Your recordings and details stay in the European Union (only the sign-in e-mails and the receipt of your
-      consent go through {{mail_provider}}, as above) and are encrypted in transit (the site and every copy for training use
+    <p>Your recordings and details stay in the European Union (only the sign-in e-mails and the receipts of your
+      consent and of the deletion of your account go through {{mail_provider}}, as above) and are encrypted in transit (the site and every copy for training use
       HTTPS only) and at rest: the site encrypts every recording and every detail about you (AES-256) before storing
-      it, with a key that only the site and the training have. Copies for training are temporary and deleted with
-      the training machine. The site keeps no visitor logs. Only you, the reviewers (your submitted recordings) and
-      the person running the training (accepted recordings) can reach your recordings.</p>
+      it, with a key that only the site and the training have. The second copy of the storage holds only those
+      encrypted files. Copies for training are temporary and deleted with the training machine. The site keeps no visitor logs: no list of who asked for what, and no network
+      addresses (only the short-lived count in the table above). Only you, the reviewers (your submitted
+      recordings) and {{controller}}, who runs the site and the training and holds the key, can reach your
+      recordings.</p>
     <p>The microphone check before recording runs in your browser only: its results are not sent to the site or
       kept.</p>
 
     <h2>Your rights</h2>
     <p>When you accept the terms, we e-mail you a receipt: what you agreed to and when, how to withdraw, and the
-      rights below.</p>
+      rights below. When your account is deleted, we e-mail you a second receipt: what was deleted and when, and
+      what is still kept. It is the last e-mail we send you.</p>
     <p>You can, at any time and free of charge:</p>
     <ul>
       <li><b>see and download</b> all your data at any time: <i>My data</i> on the site gives you all of it, and you can download
         your recordings (access and portability, art. 15 and 20);</li>
       <li><b>correct</b> the name you are credited by: <i>My data</i> (rectification, art. 16);</li>
       <li><b>withdraw your consent and have your data erased</b>, at any time: <i>My data</i> → <i>Delete my
-        account</i>, or by writing to us (art. 7(3) and 17). We then delete your data from our storage and our
-        backups and leave it out of every future training and release. Erasure cannot reach what was already done
+        account</i>, or by writing to us (art. 7(3) and 17). We then delete your data from our storage at once and
+        from its second copy within a day, and leave it out of every future training and release; the mail
+        provider's list of the e-mails it sent you is gone within a month. Erasure cannot reach what was already done
         with your consent before: models already trained on your recordings stay as they are;</li>
       <li><b>restrict or object</b> to processing, by writing to us (art. 18 and 21).</li>
     </ul>
