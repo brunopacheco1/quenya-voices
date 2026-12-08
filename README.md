@@ -136,8 +136,9 @@ new releases of Node.js, of the npm packages and of the workflow actions; the te
 version. Merge them, release, and deploy: `deploy/install-node.sh` then installs that version, and only a
 download that the Node.js release keys signed. So a security fix reaches the server only after those three
 steps: do not let a Dependabot pull request for Node.js wait. Before the major version reaches its end of life
-(https://nodejs.org/en/about/previous-releases), change it in `deploy/node.Dockerfile` yourself, and the oldest
-version in `.github/workflows/test.yml` and `package.json` if needed.
+(https://nodejs.org/en/about/previous-releases), change it in `deploy/node.Dockerfile` yourself, and the
+versions in `.github/workflows/test.yml` (its jobs are named after them, so the checks that `main` requires
+change too) and `package.json` if needed.
 
 Protect what gets deployed: on GitHub, give `main` a ruleset (no force pushes or deletions, changes only through
 pull requests whose tests pass) and protect the `v*` tags the same way, so that a release cannot be moved.

@@ -28,8 +28,11 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        # the version the server runs (deploy/node.Dockerfile), and the oldest one package.json allows
-        node: [server, 22]
+        # The major version the server runs, and the oldest one package.json allows. The names of these jobs,
+        # "test (24)" and "test (22)", are checks that main requires: change both places together.
+        node: [24, 22]
+    env:
+      SERVER_MAJOR: "24"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,9 +41,14 @@ jobs:
         id: node
         env:
           WANTED: ${{ matrix.node }}
+        # The job of the server's major version runs exactly the release named in deploy/node.Dockerfile.
         run: |
-          if [ "$WANTED" = "server" ]; then WANTED=$(sed -n 's/^FROM node:\([0-9][0-9.]*\)$/\1/p' deploy/node.Dockerfile); fi
-          test -n "$WANTED"
+          PIN=$(sed -n 's/^FROM node:\([0-9][0-9.]*\)$/\1/p' deploy/node.Dockerfile)
+          if [ "${PIN%%.*}" != "$SERVER_MAJOR" ]; then
+            echo "deploy/node.Dockerfile names Node.js '$PIN', not a release of $SERVER_MAJOR: change the versions in this file too."
+            exit 1
+          fi
+          if [ "$WANTED" = "$SERVER_MAJOR" ]; then WANTED=$PIN; fi
           echo "version=$WANTED" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
