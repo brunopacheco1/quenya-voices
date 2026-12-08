@@ -114,10 +114,12 @@ export class S3Bucket {
     const params = new URLSearchParams({ "list-type": "2", prefix });
     if (cursor) params.set("continuation-token", cursor);
     const xml = await (await this.request(`${this.base}?${params}`)).text();
-    const keys = xmlValues(xml, "Key").map(xmlText);
-    const sizes = xmlValues(xml, "Size").map(Number);
     const truncated = xmlValues(xml, "IsTruncated")[0] === "true";
-    const objects = keys.map((key, i) => ({ key, size: sizes[i] }));
+    // etag: the storage's checksum of the object as stored, which changes whenever the object is written again
+    const objects = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map(([, entry]) => {
+      const etag = xmlValues(entry, "ETag").map(xmlText)[0]?.replace(/"/g, "");
+      return { key: xmlText(xmlValues(entry, "Key")[0]), size: Number(xmlValues(entry, "Size")[0]), ...(etag ? { etag } : {}) };
+    });
     if (include.includes("customMetadata")) {
       await mapLimited(objects, 16, async (object) => { object.customMetadata = await this.head(object.key); });
     }
@@ -275,17 +277,25 @@ export class Encrypted {
   }
 }
 
+// A bucket as it is, without the encryption, from the settings that start with `name`: an S3 bucket when
+// <name>_ENDPOINT is set, a local folder when <name>_DIR is, otherwise null. STORAGE is the site's storage,
+// MIRROR its second copy (mirror.js), which copies the objects as they are stored: encrypted.
+export function rawBucketFromEnvironment(env, name = "STORAGE") {
+  if (env[`${name}_ENDPOINT`]) {
+    return new S3Bucket({
+      endpoint: env[`${name}_ENDPOINT`],
+      region: env[`${name}_REGION`],
+      bucket: env[`${name}_BUCKET`] || "quenya-recordings",
+      accessKeyId: env[`${name}_ACCESS_KEY_ID`],
+      secretAccessKey: env[`${name}_SECRET_ACCESS_KEY`],
+    });
+  }
+  return env[`${name}_DIR`] ? new FileBucket(env[`${name}_DIR`]) : null;
+}
+
 // The bucket from the environment: Gcore object storage when STORAGE_ENDPOINT is set, otherwise a local folder
 // (STORAGE_DIR, default .data/). Always encrypted with STORAGE_KEY.
 export async function bucketFromEnvironment(env) {
-  const inner = env.STORAGE_ENDPOINT
-    ? new S3Bucket({
-      endpoint: env.STORAGE_ENDPOINT,
-      region: env.STORAGE_REGION,
-      bucket: env.STORAGE_BUCKET || "quenya-recordings",
-      accessKeyId: env.STORAGE_ACCESS_KEY_ID,
-      secretAccessKey: env.STORAGE_SECRET_ACCESS_KEY,
-    })
-    : new FileBucket(env.STORAGE_DIR || ".data");
+  const inner = rawBucketFromEnvironment(env) || new FileBucket(".data");
   return new Encrypted(inner, await importKey(env.STORAGE_KEY));
 }

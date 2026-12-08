@@ -8,14 +8,13 @@
 # The version is a release tag: only what was released goes live, never whatever was merged last. (A branch
 # name works too, for a test machine.)
 # Then fill in /etc/quenya-voices.env and run: sudo systemctl restart quenya-voices
-# Running it again is safe: it updates the code, Node.js and Caddy, and keeps the settings. Run it again with the
-# current version about once a month even without a new release: that is how Node.js gets its security fixes.
+# Running it again is safe: it updates the code, Node.js and Caddy, and keeps the settings. Node.js is the
+# version the release names (deploy/node.Dockerfile): it changes with a release, like everything else.
 set -euo pipefail
 
 USAGE="usage: setup.sh <site address, e.g. voices.pacheco.lu> <version, e.g. v1.0.0>"
 DOMAIN="${1:?$USAGE}"
 REF="${2:?$USAGE}"
-NODE_MAJOR=24
 APP=/opt/quenya-voices
 
 export DEBIAN_FRONTEND=noninteractive
@@ -44,23 +43,6 @@ cat > /etc/apt/apt.conf.d/52quenya-voices-caddy <<'CONF'
 Unattended-Upgrade::Origins-Pattern { "origin=cloudsmith/caddy/stable"; };
 CONF
 
-# Node.js from nodejs.org, checked against its published SHA-256: the latest release of NODE_MAJOR, at every run.
-tmp=$(mktemp -d)
-base="https://nodejs.org/dist/latest-v${NODE_MAJOR}.x"
-curl -fsSL "$base/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"
-file=$(grep -o "node-v[0-9.]*-linux-x64.tar.xz" "$tmp/SHASUMS256.txt" | head -1)
-latest=${file#node-}
-latest=${latest%-linux-x64.tar.xz}
-if [ "$(/usr/local/bin/node --version 2>/dev/null || true)" != "$latest" ]; then
-    curl -fsSL "$base/$file" -o "$tmp/$file"
-    (cd "$tmp" && grep " $file\$" SHASUMS256.txt | sha256sum -c -)
-    # nothing of the release before may stay behind
-    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/include/node
-    tar -xJf "$tmp/$file" -C /usr/local --strip-components=1
-    echo "Node.js $latest installed"
-fi
-rm -rf "$tmp"
-
 id quenya &>/dev/null || useradd --system --home-dir "$APP" --shell /usr/sbin/nologin quenya
 if [ -d "$APP/.git" ]; then
     git -C "$APP" fetch -q --tags --force origin
@@ -74,6 +56,8 @@ else
 fi
 echo "Deploying $REF ($(git -C "$APP" rev-parse --short HEAD))"
 cd "$APP"
+# Node.js from nodejs.org, its signature and checksum checked: the version this release names.
+bash deploy/install-node.sh
 # --ignore-scripts: no package runs code of its own while installing, as root
 npm ci --omit=dev --no-audit --no-fund --ignore-scripts
 python3 build.py --deploy
@@ -84,8 +68,20 @@ if [ ! -f /etc/quenya-voices.env ]; then
     install -m 640 -o root -g quenya deploy/quenya-voices.env.example /etc/quenya-voices.env
     echo "Fill in /etc/quenya-voices.env, then: sudo systemctl restart quenya-voices"
 fi
-install -m 644 deploy/quenya-voices.service /etc/systemd/system/quenya-voices.service
-sed "s/SITE_DOMAIN/$DOMAIN/" deploy/Caddyfile > /etc/caddy/Caddyfile
+if [ ! -f /etc/quenya-voices-mirror.env ]; then
+    install -m 600 -o root -g root deploy/quenya-voices-mirror.env.example /etc/quenya-voices-mirror.env
+    echo "Fill in /etc/quenya-voices-mirror.env too: without it there is no second copy of the storage."
+fi
+install -m 644 deploy/quenya-voices.service deploy/quenya-voices-mirror.service deploy/quenya-voices-mirror.timer \
+    /etc/systemd/system/
+# The new Caddyfile replaces the one in use only if Caddy can read it: a mistake in it stops here, with the site
+# still running on the old one.
+sed "s/SITE_DOMAIN/$DOMAIN/" deploy/Caddyfile > /etc/caddy/Caddyfile.new
+if ! caddy adapt --adapter caddyfile --config /etc/caddy/Caddyfile.new > /dev/null; then
+    echo "Caddy cannot read the new Caddyfile (/etc/caddy/Caddyfile.new). Nothing was restarted." >&2
+    exit 1
+fi
+mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
 
 ufw allow OpenSSH > /dev/null
 ufw allow http > /dev/null
@@ -94,5 +90,6 @@ ufw --force enable > /dev/null
 
 systemctl daemon-reload
 systemctl enable -q quenya-voices caddy
+systemctl enable -q --now quenya-voices-mirror.timer
 systemctl restart quenya-voices caddy
 echo "Done: https://$DOMAIN (DNS must point to this machine for the certificate)."

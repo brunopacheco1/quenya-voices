@@ -6,6 +6,8 @@
 // invited. An invitation nobody used is removed after a while (removeOld in worker.js), which is why the time of
 // each invitation is kept.
 
+import { oneAtATime } from "./background.js";
+
 const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
 const KEY = "config/invites.json";
 
@@ -30,23 +32,31 @@ export async function invitations(env) {
   return emails.map((email) => ({ email, invited_at: times[email] || null }));
 }
 
-export async function isInvited(env, email) {
+// Reviewers and admins: the addresses in REVIEWERS and ADMINS.
+export function isPrivileged(env, email) {
   const target = email.trim().toLowerCase();
-  return listed(env.ADMINS).includes(target) || listed(env.REVIEWERS).includes(target)
-    || (await listInvites(env)).includes(target);
+  return listed(env.ADMINS).includes(target) || listed(env.REVIEWERS).includes(target);
 }
 
-// Adds (add = true) or removes an e-mail; returns the new list.
-export async function changeInvite(env, email, add, now = Date.now()) {
+export async function isInvited(env, email) {
   const target = email.trim().toLowerCase();
-  const { emails: current, invited_at: times } = await read(env);
-  const others = current.filter((entry) => entry !== target);
-  const emails = (add ? [...others, target] : others).sort();
-  if (emails.join() !== current.join()) {
-    const invitedAt = Object.fromEntries(emails
-      .map((entry) => [entry, entry === target ? new Date(now).toISOString() : times[entry]])
-      .filter(([, time]) => time));
-    await env.TAKES.put(KEY, JSON.stringify({ emails, invited_at: invitedAt }));
-  }
-  return emails;
+  return isPrivileged(env, target) || (await listInvites(env)).includes(target);
+}
+
+// Adds (add = true) or removes an e-mail; returns the new list. One change at a time: the list is read, changed
+// and written back, so two changes at once would lose one (and bring a removed address back).
+export function changeInvite(env, email, add, now = Date.now()) {
+  const target = email.trim().toLowerCase();
+  return oneAtATime("invitations", async () => {
+    const { emails: current, invited_at: times } = await read(env);
+    const others = current.filter((entry) => entry !== target);
+    const emails = (add ? [...others, target] : others).sort();
+    if (emails.join() !== current.join()) {
+      const invitedAt = Object.fromEntries(emails
+        .map((entry) => [entry, entry === target ? new Date(now).toISOString() : times[entry]])
+        .filter(([, time]) => time));
+      await env.TAKES.put(KEY, JSON.stringify({ emails, invited_at: invitedAt }));
+    }
+    return emails;
+  });
 }

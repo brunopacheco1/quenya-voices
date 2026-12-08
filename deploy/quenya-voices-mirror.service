@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Bruno Pacheco (https://bruno.pacheco.lu)
+# SPDX-License-Identifier: Apache-2.0
+
+# Brings the second copy of the storage up to date (mirror.js). Started every day by quenya-voices-mirror.timer.
+# How the last run went: systemctl status quenya-voices-mirror, or journalctl -u quenya-voices-mirror
+[Unit]
+Description=Quenya Voices: second copy of the storage
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# A user of its own, made for each run: the site (user quenya) cannot read the settings of the copy, so someone
+# who breaks into the site cannot delete the copy with them.
+DynamicUser=yes
+WorkingDirectory=/opt/quenya-voices
+EnvironmentFile=/etc/quenya-voices.env
+EnvironmentFile=/etc/quenya-voices-mirror.env
+Environment=NODE_ENV=production
+# Objects are copied encrypted, as they are stored: this never needs the key that opens them.
+UnsetEnvironment=STORAGE_KEY
+ExecStart=/usr/local/bin/node mirror.js run
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=

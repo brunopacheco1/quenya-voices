@@ -7,15 +7,21 @@
 //    a day at most). The answer is the same whether it is invited, rate-limited or not, and it leaves before any
 //    of that is looked up, so neither the answer nor the time it takes tells strangers who takes part.
 // 2. POST /api/auth/verify {email, code}: a right code (within 15 minutes, at most 5 tries) starts a session: a
-//    random token in an HttpOnly, Secure, SameSite=Lax cookie, valid for 30 days. A wrong try costs the same
-//    work (one read, one write) whether a code is waiting for that address or not, again for the timing.
+//    random token in an HttpOnly, Secure, SameSite=Lax cookie, valid for 30 days (1 day for reviewers and
+//    admins). A wrong try costs the same work (one read, one write) whether a code is waiting for that address
+//    or not, again for the timing.
 // 3. POST /api/auth/signout ends it.
 // With 8 digits, 5 tries a code and 10 codes a day, guessing for a whole year gets in about once in 5,000 times.
 // Every request checks the session and that the address is still invited, so removing an invitation (or erasing
 // an account) signs that person out everywhere; both also delete that person's codes and sessions (endSessions).
 //
 // Codes and tries are counted in storage, which has no atomic updates, so this server handles the sign-in requests
-// of one address one at a time (oneAtATime). That holds because it runs as a single process (deploy/).
+// of one address one at a time (oneAtATime in background.js). That holds because it runs as a single process
+// (deploy/).
+//
+// What this cannot stop: someone who knows an invited address can use up its codes (3 an hour, 10 a day) or the
+// 5 tries of a waiting code, and so keep its owner out for a while. The limits per visitor in limit.js make that
+// slower; the limits per address stay, because they are what keeps guessing hopeless.
 //
 // Storage (encrypted, like everything else):
 //   auth/codes/<keyed e-mail hash>.json   {code_hash, expires_at, attempts, sent: [times]}
@@ -23,8 +29,8 @@
 //   auth/decoy.json                       written by wrong tries when no code is waiting (see above); means nothing
 // Only hashes of the codes and tokens are stored.
 
-import { idle, later } from "./background.js";
-import { isInvited, validEmail } from "./invites.js";
+import { idle, later, oneAtATime } from "./background.js";
+import { isInvited, isPrivileged, validEmail } from "./invites.js";
 import { pseudonym } from "./storage.js";
 
 // On HTTPS the cookie's name starts with __Host-: browsers then only accept it from this very site, over HTTPS,
@@ -38,6 +44,9 @@ const MAX_ATTEMPTS = 5;
 const CODES_PER_HOUR = 3;
 const CODES_PER_DAY = 10;
 const SESSION_DAYS = 30;
+// Reviewers hear every recording that waits for review, and admins decide who gets in: their sign-in ends sooner,
+// so a browser left signed in, or a stolen cookie, is of use for a day at most.
+const PRIVILEGED_SESSION_DAYS = 1;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const DECOY_KEY = "auth/decoy.json";
@@ -47,19 +56,6 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// Runs fn after every earlier call with the same key has finished.
-const queues = new Map();
-async function oneAtATime(key, fn) {
-  const run = (queues.get(key) || Promise.resolve()).then(fn, fn);
-  const done = run.then(() => {}, () => {});
-  queues.set(key, done);
-  try {
-    return await run;
-  } finally {
-    if (queues.get(key) === done) queues.delete(key);
-  }
 }
 
 const codeKey = async (env, email) => `auth/codes/${await pseudonym(env, `sign-in code:${email}`)}.json`;
@@ -186,12 +182,13 @@ export async function verifySignIn(env, form, request, now = Date.now()) {
   if (!right) return wrong;
   if (!(await isInvited(env, email))) return wrong;
   const token = randomToken();
+  const days = isPrivileged(env, email) ? PRIVILEGED_SESSION_DAYS : SESSION_DAYS;
   await writeJson(env, `auth/sessions/${await sha256(token)}.json`, {
     email,
     created_at: new Date(now).toISOString(),
-    expires_at: new Date(now + SESSION_DAYS * 24 * HOUR_MS).toISOString(),
+    expires_at: new Date(now + days * DAY_MS).toISOString(),
   });
-  return { status: 200, body: { signed_in: true }, cookie: sessionCookie(token, request, SESSION_DAYS * 24 * 3600) };
+  return { status: 200, body: { signed_in: true }, cookie: sessionCookie(token, request, days * 24 * 3600) };
 }
 
 export async function signOut(env, request) {
@@ -214,6 +211,12 @@ async function sessionRecords(env, email) {
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return found;
+}
+
+// When sign-in codes were e-mailed to an address in the last day (older times are not kept), for its owner's copy
+// of their data.
+export async function codesSentTo(env, email) {
+  return (await readJson(env, await codeKey(env, normalize(email))))?.sent || [];
 }
 
 // When an address signed in and until when each sign-in lasts, for its owner's copy of their data.

@@ -27,6 +27,9 @@ test("refuses reviews without the minimum details", () => {
   assert.match(checkReview({ decision: "redo", redo: {} }, recorded).error, /at least one/);
   assert.match(checkReview({ decision: "accept", redo: { s01_001: { reason: "noise", note } } }, recorded).error, /cannot/);
   assert.match(checkReview({ decision: "redo", redo: { s01_001: { reason: "boring", note } } }, recorded).error, /reason/);
+  for (const reason of ["constructor", "toString", "__proto__", 7, null]) {
+    assert.match(checkReview({ decision: "redo", redo: { s01_001: { reason, note } } }, recorded).error, /reason/, `only the listed reasons: ${reason}`);
+  }
   assert.match(checkReview({ decision: "redo", redo: { s01_001: { reason: "noise", note: "noise" } } }, recorded).error, /what to change/);
   assert.match(checkReview({ decision: "redo", redo: { s01_009: { reason: "noise", note } } }, recorded).error, /no recording/);
   assert.match(checkReview({ decision: "redo", redo: { s01_001: { reason: "noise", note } } }, recorded, ["s01_002"]).error, /earlier/);

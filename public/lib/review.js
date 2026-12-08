@@ -38,7 +38,7 @@ export function checkReview(form, recordedIds, reviewableIds = recordedIds) {
     if (!reviewable.has(id)) return { error: `Line ${id} was already accepted in an earlier review.` };
     const { reason } = redo[id] || {};
     const note = typeof redo[id]?.note === "string" ? redo[id].note.trim().replace(/\s+/g, " ") : "";
-    if (!REASONS[reason]) return { error: `Line ${id}: choose a reason.` };
+    if (typeof reason !== "string" || !Object.hasOwn(REASONS, reason)) return { error: `Line ${id}: choose a reason.` };
     if (note.length < MIN_NOTE_LENGTH) return { error: `Line ${id}: say in a few words what to change (at least ${MIN_NOTE_LENGTH} characters).` };
     if (note.length > 500) return { error: `Line ${id}: the note is too long (500 characters at most).` };
     lines[id] = { status: "redo", reason, note };

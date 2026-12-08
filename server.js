@@ -11,8 +11,9 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import worker, { removeOld } from "./src/worker.js";
+import worker, { removeOld, removeOldDrafts } from "./src/worker.js";
 import { volunteerEmail } from "./src/auth.js";
+import { Limiter } from "./src/limit.js";
 import { bucketFromEnvironment } from "./src/storage.js";
 import { mailerFromEnvironment } from "./src/mail.js";
 
@@ -36,7 +37,12 @@ export const CSP = "default-src 'self'; media-src 'self' blob:; img-src 'self' d
 
 // Static files from public/, as a fetch-style handler (the API reads script.tsv through it too).
 export async function serveStatic(request) {
-  let path = decodeURIComponent(new URL(request.url).pathname);
+  let path;
+  try {
+    path = decodeURIComponent(new URL(request.url).pathname);
+  } catch {
+    return new Response("Not found", { status: 404 }); // not a path at all: a broken %-code
+  }
   if (path.endsWith("/")) path += "index.html";
   const file = normalize(join(PUBLIC, path));
   if (!file.startsWith(PUBLIC) || file.split(sep).some((part) => part.startsWith(".") && part.length > 1)) {
@@ -127,11 +133,41 @@ export async function makeEnv(environment = process.env) {
   };
 }
 
+// The visitor's network address: Caddy puts it last in X-Forwarded-For (what a visitor sends in that header
+// themselves comes before it, or is dropped). Without Caddy (npm run dev), the address of the connection.
+function addressOf(req) {
+  const forwarded = [req.headers["x-forwarded-for"]].flat().join(",").split(",").map((part) => part.trim()).filter(Boolean);
+  return forwarded.at(-1) || req.socket?.remoteAddress || "";
+}
+
+const LIMITED = { "/api/auth/start": "start", "/api/auth/verify": "verify" };
+
 // Answers one request of Node's HTTP server.
 export function handler(env) {
+  const limiter = new Limiter();
   return async (req, res) => {
     try {
-      await send(res, await worker.fetch(await toRequest(req, env), env));
+      // Before anything is read or looked up: has this visitor asked too often? (limit.js)
+      const path = String(req.url).split("?")[0];
+      const address = addressOf(req);
+      const kind = req.method === "POST" ? LIMITED[path] : undefined;
+      const over = path.startsWith("/api/") && ((kind && limiter.over(kind, address)) || limiter.over("refused", address));
+      if (over) {
+        req.resume();
+        res.writeHead(429, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Retry-After": String(over.seconds) })
+          .end(JSON.stringify({ error: `Too many requests. Try again in ${Math.ceil(over.seconds / 60)} minutes.` }));
+        return;
+      }
+      if (kind) limiter.count(kind, address);
+      let response;
+      try {
+        response = await worker.fetch(await toRequest(req, env), env);
+      } catch (err) {
+        if (err.status === 401) limiter.count("refused", address);
+        throw err;
+      }
+      if (response.status === 401) limiter.count("refused", address);
+      await send(res, response);
     } catch (err) {
       if (!err.status) console.error(err);
       // in the API's own form ({error}), so the page shows the sign-in again after a 401
@@ -148,6 +184,7 @@ async function main() {
   createServer(handler(env)).listen(port, host, () => console.log(`Quenya Voices on http://${host}:${port}`));
 
   const tidy = () => removeOld(env).then((n) => n && console.log(`removed ${n} unused invitations`))
+    .then(() => removeOldDrafts(env)).then((n) => n && console.log(`removed ${n} drafts nobody recorded in for a long time`))
     .catch((err) => console.error("daily clean-up failed:", err));
   tidy();
   setInterval(tidy, DAY_MS).unref();

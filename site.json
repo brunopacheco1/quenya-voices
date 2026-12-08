@@ -1,5 +1,5 @@
 {
-  "_comment": "Who runs the site, shown in the Privacy Notice, Cookie Policy and Terms. build.py fills them in. Check every value before the first deploy. mail_provider: the company whose mail server sends the sign-in codes, with its country (for example \"Brevo (Sendinblue SAS, France)\"). speech_targets: the goals shown on the Progress page, as rough guides (how good a voice gets also depends on how Quenya-TTS trains); the first one must be minimum_training_minutes.",
+  "_comment": "Who runs the site, shown in the Privacy Notice, Cookie Policy and Terms. build.py fills them in. Check every value before the first deploy. mail_provider: the company whose mail server sends the sign-in codes, with its country (for example \"Brevo (Sendinblue SAS, France)\"). backup_provider: the company that keeps the second copy of the storage, with where (for example \"Scaleway (Scaleway SAS, Paris, France)\"); backup_keep_days: how long the second copy keeps what was deleted from the storage, except deleted accounts, which leave it within a day. speech_targets: the goals shown on the Progress page, as rough guides (how good a voice gets also depends on how Quenya-TTS trains); the first one must be minimum_training_minutes.",
   "controller": "Bruno Pacheco",
   "controller_address": "Luxembourg",
   "website": "https://bruno.pacheco.lu",
@@ -13,6 +13,9 @@
   "minimum_training_minutes": 60,
   "training_wait_days": 30,
   "unused_invitation_months": 6,
+  "unused_draft_months": 12,
+  "backup_provider": "Gcore (in Sines, Portugal)",
+  "backup_keep_days": 7,
   "speech_targets": [
     {
       "minutes": 60,
