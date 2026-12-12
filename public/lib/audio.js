@@ -38,22 +38,27 @@ export function encodeWav(wave, sampleRate) {
   return buffer;
 }
 
+// A real WAV file has a handful of chunks before its audio. A file made of thousands of empty ones must not keep
+// the server busy: only this many are looked at.
+const MAX_CHUNKS = 32;
+
 // Returns {format, channels, sampleRate, bitsPerSample, dataOffset, dataBytes} of a RIFF/WAVE file, or null.
 export function readWavHeader(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const ascii = (offset) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
-  if (bytes.byteLength < 44 || ascii(0) !== "RIFF" || ascii(8) !== "WAVE") return null;
+  const is = (offset, text) => [0, 1, 2, 3].every((i) => bytes[offset + i] === text.charCodeAt(i));
+  if (bytes.byteLength < 44 || !is(0, "RIFF") || !is(8, "WAVE")) return null;
   let header = null;
-  for (let offset = 12; offset + 8 <= bytes.byteLength;) {
+  let offset = 12;
+  for (let chunk = 0; chunk < MAX_CHUNKS && offset + 8 <= bytes.byteLength; chunk++) {
     const size = view.getUint32(offset + 4, true);
-    if (ascii(offset) === "fmt " && size >= 16) {
+    if (is(offset, "fmt ") && size >= 16 && offset + 24 <= bytes.byteLength) {
       header = {
         format: view.getUint16(offset + 8, true),
         channels: view.getUint16(offset + 10, true),
         sampleRate: view.getUint32(offset + 12, true),
         bitsPerSample: view.getUint16(offset + 22, true),
       };
-    } else if (ascii(offset) === "data") {
+    } else if (is(offset, "data")) {
       return header && { ...header, dataOffset: offset + 8, dataBytes: Math.min(size, bytes.byteLength - offset - 8) };
     }
     offset += 8 + size + (size % 2);

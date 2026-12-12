@@ -17,8 +17,8 @@ SPDX-License-Identifier: Apache-2.0
     <h1>Progress</h1>
   </header>
   <main class="legal">
-    <p>Volunteers record themselves reading Quenya, to build an open collection of recordings and an open
-      text-to-speech voice for Quenya. Only recordings a reviewer accepted count here.</p>
+    <p>Volunteers record themselves reading Quenya, to build an open text-to-speech voice for Quenya. The
+      recordings themselves are never published. Only recordings a reviewer accepted count here.</p>
     <div class="line">
       <p class="big"><span id="minutes">…</span> minutes of accepted speech</p>
       <progress id="progress" max="{{minimum_training_minutes}}" value="0" aria-labelledby="next"></progress>
@@ -32,10 +32,16 @@ SPDX-License-Identifier: Apache-2.0
     <ol id="targets" class="targets"></ol>
     <h2>How the recordings are used</h2>
     <p>Training starts only when the accepted recordings reach {{minimum_training_minutes}} minutes, and the first
-      training waits {{training_wait_days}} days after that, so every volunteer has time to check their data or ask
-      for erasure. Only recordings whose volunteers consented to training are used, and a volunteer who asks for
-      erasure is left out of every training after that.</p>
-    <p>Want to take part? Volunteers are invited; see <a href="{{volunteers_issue_url}}">Volunteer voices</a>.</p>
+      training waits {{training_wait_days}} days after that. A recording is used only once it has been accepted
+      for {{recording_wait_days}} days, so every volunteer has time to check their data or ask for erasure. Only
+      recordings whose volunteers consented to training are used, and a volunteer who asks for erasure is left out
+      of every training prepared after that.</p>
+    <p>What is published is audio made with the trained voice: only when the recordings of at least
+      {{minimum_volunteers}} volunteers trained it, none of whom gave more than {{maximum_share_percent}}% of the
+      speech, and after a check that it does not sound like any of them. The trained model itself is published only
+      if every volunteer in it agreed to that as well.</p>
+    <p>Want to take part? Volunteers are invited; see <a href="{{volunteers_issue_url}}">Volunteer voices</a>, or
+      write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
   </main>
   <footer class="legal-links"><a href="privacy.html">Privacy Notice</a> · <a href="cookies.html">Cookie Policy</a> ·
     <a href="terms.html">Terms and Conditions</a> · <a href="stats.html">Progress</a></footer>

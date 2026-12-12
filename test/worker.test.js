@@ -6,6 +6,8 @@ import { test } from "node:test";
 
 import worker from "../src/worker.js";
 import { idle } from "../src/background.js";
+import { STATEMENTS, erasureNotice, oneMonthAfter } from "../src/consent.js";
+import { changeInvite } from "../src/invites.js";
 import site from "../site.json" with { type: "json" };
 import { encodeWav } from "../public/lib/audio.js";
 import { RATE, take } from "./signals.js";
@@ -69,7 +71,7 @@ const goodTake = () => encodeWav(take([[0.4, "silence"], [1, "speech"], [0.6, "s
 const body = async (response) => response.json();
 
 async function startRecording(call, session = 1, creditName = undefined) {
-  await call("/api/consent", { method: "POST", json: { credit_name: creditName, agree: true } });
+  await call("/api/consent", { method: "POST", json: { credit_name: creditName, accepted: { own_voice: true, training: true, terms: true } } });
   return body(await call("/api/recordings", { method: "POST", json: { session } }));
 }
 
@@ -84,7 +86,7 @@ test("plain HTTP is sent to HTTPS, and API answers ask browsers to stay on HTTPS
 
 test("requests that change something are refused from other sites", async () => {
   const { env, ana } = setup();
-  await ana("/api/consent", { method: "POST", json: { agree: true } });
+  await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
   const from = (origin) => worker.fetch(new Request("http://localhost:8787/api/recordings", {
     method: "POST", headers: { "Content-Type": "text/plain", ...(origin ? { Origin: origin } : {}) }, body: '{"session":1}',
   }), env);
@@ -125,11 +127,11 @@ test("consent is needed before recording, given once, and always for training on
   assert.equal(me.terms.licences, undefined, "no sharing choice");
   assert.equal((await ana("/api/recordings", { method: "POST", json: { session: 1 } })).status, 403);
   assert.equal((await ana("/api/consent", { method: "POST", json: { credit_name: "Ana" } })).status, 400, "must agree");
-  const consent = await ana("/api/consent", { method: "POST", json: { licence: "CC-BY-4.0", credit_name: " Ana  Silva ", agree: true } });
+  const consent = await ana("/api/consent", { method: "POST", json: { licence: "CC-BY-4.0", credit_name: " Ana  Silva ", accepted: { own_voice: true, training: true, terms: true } } });
   const record = await body(consent);
   assert.equal(record.credit_name, "Ana Silva");
   assert.equal(record.licence, "training-only", "a requested open licence is ignored");
-  assert.equal((await ana("/api/consent", { method: "POST", json: { agree: true } })).status, 409);
+  assert.equal((await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } })).status, 409);
   me = await body(await ana("/api/me"));
   assert.equal(me.consent_current, true);
 });
@@ -140,7 +142,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
   await idle();
   assert.equal(env.mails.length, 0, "no consent, no receipt");
 
-  const record = await body(await ana("/api/consent", { method: "POST", json: { credit_name: "Ana Silva", agree: true } }));
+  const record = await body(await ana("/api/consent", { method: "POST", json: { credit_name: "Ana Silva", accepted: { own_voice: true, training: true, terms: true } } }));
   await idle();
   assert.equal(env.mails.length, 1);
   const { to, subject, text } = env.mails[0];
@@ -152,7 +154,9 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
     `version ${site.last_updated}`, "Name to credit you by: Ana Silva",
     "I am 18 or older, and the voice I record is my own.",
     "Terms (http://localhost:8787/terms.html)", "Privacy Notice (http://localhost:8787/privacy.html)",
-    'http://localhost:8787/#my-data (sign in, then "Delete my account")', "Models already trained stay as they are",
+    'http://localhost:8787/#my-data (sign in, then "Delete my account")', "we stop offering it within one month",
+    "WHAT WE TOLD YOU", "I consent to my submitted recordings being used to train speech models for Quenya",
+    "a voiceprint", "WHAT YOU DID NOT AGREE TO", "Optional: I also consent to the trained models themselves being published",
     "See and download everything", "Correct the name", "restrict", "object",
     site.supervisory_authority_url, site.contact_email, site.controller,
   ]) assert.ok(text.includes(part), `the receipt says: ${part}`);
@@ -165,7 +169,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
   let tries = 0;
   env.receiptRetryMs = [1, 1]; // on the site: after a minute, and after ten more
   env.sendMail = async () => { tries += 1; throw Object.assign(new Error("550 bea@example.org rejected"), { code: "EENVELOPE" }); };
-  const answer = await bea("/api/consent", { method: "POST", body: JSON.stringify({ agree: true }) });
+  const answer = await bea("/api/consent", { method: "POST", body: JSON.stringify({ accepted: { own_voice: true, training: true, terms: true } }) });
   assert.equal(answer.status, 201);
   await idle();
   assert.equal(tries, 3, "tried again twice");
@@ -177,7 +181,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
   let down = true;
   env.sendMail = async (mail) => { if (down) { down = false; throw new Error("down"); } env.mails.push(mail); };
   env.DEV_EMAIL = "cai@example.org";
-  await worker.fetch(new Request("http://localhost:8787/api/consent", { method: "POST", body: JSON.stringify({ agree: true }) }), env);
+  await worker.fetch(new Request("http://localhost:8787/api/consent", { method: "POST", body: JSON.stringify({ accepted: { own_voice: true, training: true, terms: true } }) }), env);
   await idle();
   assert.equal(env.mails.length, 1);
   assert.equal(env.mails[0].to, "cai@example.org");
@@ -285,6 +289,9 @@ test("review: redo needs reasons, opens only the named lines, and acceptance loc
   const view = await body(await ana(`/api/recordings/${draft.id}`));
   assert.equal(view.review.s01_002.note, "Stress the first syllable: AIya.");
   assert.ok(view.history.every((event) => event.by === undefined), "reviewers stay anonymous");
+  const listed = (await body(await ana("/api/recordings"))).recordings[0];
+  assert.ok(listed.history.length > 0 && listed.history.every((event) => event.by === undefined), "in the list of recordings too");
+  assert.equal((await body(await ana("/api/recordings", { method: "POST", json: { session: 1 } }))).id !== draft.id, true);
   const kept = JSON.parse(new TextDecoder().decode(env.TAKES.objects.get(`recordings/${me.volunteer}/${draft.id}/recording.json`).bytes));
   const reviewer = (await body(await rev("/api/me"))).volunteer;
   assert.equal(kept.history.at(-1).by, reviewer, "the reviewer is kept by id");
@@ -343,12 +350,16 @@ test("my data: rename, export, and delete everything", async () => {
   assert.equal(env.mails.length, 1, "one receipt of the deletion");
   const { to, subject, text } = env.mails[0];
   assert.equal(to, "ana@example.org");
-  assert.match(subject, /deleted: receipt/);
+  assert.equal(subject, "Quenya Voices: your receipt", "the subject does not say what the e-mail is about");
   assert.match(text, /On \d{1,2} [A-Z][a-z]+ \d{4} at \d\d:\d\d UTC the Quenya Voices account of this e-mail address was deleted, as you asked under "Delete my account"/);
   for (const part of [
-    "All your recordings and their reviews", "this address can no longer sign in", "from its second copy within a day",
-    "a scrambled identifier and the time, without your e-mail address or name", "Models already trained stay as they are",
-    "for up to one month", "this is the last e-mail you get from us", "IF YOU DID NOT ASK FOR THIS",
+    "Your consent ended, and its record was deleted.", "The name you were credited by.", "Your recording and its reviews.",
+    "this address can no longer sign in", "from its second copy at the next nightly run",
+    "a scrambled identifier, the time and the reason, without your e-mail address or name",
+    "Nothing of it is used in a training prepared from now on",
+    `It is deleted after ${site.erasure_marker_days} days, and from the second copy of the storage within ${site.backup_keep_days} days after that.`,
+    `for up to ${site.request_email_months} months after our answer`,
+    "for up to one month", "this is the last e-mail it sends you", "IF YOU DID NOT ASK FOR THIS",
     "http://localhost:8787/privacy.html", site.supervisory_authority_url, site.contact_email, site.controller,
   ]) assert.ok(text.includes(part), `the receipt says: ${part}`);
   assert.doesNotMatch(text, /proof of your consent|Ana S\./, "nothing was accepted, so no proof of consent is kept; no name");
@@ -356,7 +367,8 @@ test("my data: rename, export, and delete everything", async () => {
   assert.equal(left.length, 1);
   assert.match(left[0], /^erasures\/[0-9a-f]{16}\.json$/);
   const marker = JSON.parse(new TextDecoder().decode(env.TAKES.objects.get(left[0]).bytes));
-  assert.deepEqual(Object.keys(marker), ["volunteer", "erased_at"], "nothing was accepted, so nothing else is kept");
+  assert.deepEqual(Object.keys(marker), ["volunteer", "erased_at", "reason"], "nothing was accepted, so nothing else is kept");
+  assert.equal(marker.reason, "withdrawn");
   assert.equal((await body(await ana("/api/me"))).consent, null);
 });
 
@@ -393,7 +405,8 @@ test("erasing after recordings were accepted keeps the proof of consent, without
   const me = await accept();
   await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
   await idle();
-  assert.match(env.mails.at(-1).subject, /deleted: receipt/);
+  assert.match(env.mails.at(-1).text, /Your consent ended, and its record was deleted \(a proof of it is kept, see below\)/);
+  assert.match(env.mails.at(-1).text, /we stop offering it within one month/, "what happens to a published model");
   assert.match(env.mails.at(-1).text, /A reviewer had accepted recordings of yours.*we keep this proof of your consent/,
     "the receipt of the deletion says that the proof of consent stays");
   assert.deepEqual([...env.TAKES.objects.keys()].filter((k) => !k.startsWith("stats/")), [`erasures/${me.volunteer}.json`]);
@@ -410,7 +423,7 @@ test("erasing after recordings were accepted keeps the proof of consent, without
   const second = marker();
   assert.ok(second.erased_at > first.erased_at);
   assert.ok(second.consent.accepted_at > first.erased_at);
-  assert.deepEqual(second.earlier, [{ erased_at: first.erased_at, consent: first.consent }]);
+  assert.deepEqual(second.earlier, [{ erased_at: first.erased_at, reason: "withdrawn", consent: first.consent }]);
 
   // an erasure that is run again (it stopped half-way, say) keeps the proof it already had
   await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
@@ -426,7 +439,7 @@ test("when the terms change, volunteers accept again before recording", async ()
   await env.TAKES.put(key, JSON.stringify({ ...old, consent_version: "2000-01-01" }));
   assert.equal((await body(await ana("/api/me"))).consent_current, false);
   assert.equal((await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 403);
-  const renewed = await body(await ana("/api/consent", { method: "POST", json: { agree: true } }));
+  const renewed = await body(await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } }));
   assert.equal(renewed.earlier[0].consent_version, "2000-01-01");
   assert.equal((await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 201);
 });
@@ -439,7 +452,7 @@ test("an earlier consent to publish under CC BY must be renewed for training onl
   await env.TAKES.put(key, JSON.stringify({ ...old, licence: "CC-BY-4.0" }));
   assert.equal((await body(await ana("/api/me"))).consent_current, false);
   assert.equal((await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 403);
-  const renewed = await body(await ana("/api/consent", { method: "POST", json: { agree: true } }));
+  const renewed = await body(await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } }));
   assert.equal(renewed.licence, "training-only");
   assert.equal(renewed.earlier[0].licence, "CC-BY-4.0");
   assert.equal((await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 201);
@@ -583,4 +596,1460 @@ test("the public totals are kept for a minute, so asking for them again costs th
   assert.ok(first > 0);
   for (let i = 0; i < 20; i++) assert.equal((await stats()).status, 200);
   assert.equal(asked, first);
+});
+
+// ---- what the review of December 2026 added ----
+
+const stored = (env, key) => JSON.parse(new TextDecoder().decode(env.TAKES.objects.get(key).bytes));
+const DAY = 24 * 3600 * 1000;
+const all = { own_voice: true, training: true, terms: true };
+
+// A recording of one line by `call`, accepted by `rev`; returns the volunteer's id.
+async function acceptedRecording(call, rev, name = undefined) {
+  const recording = await startRecording(call, 1, name);
+  await call(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+  await call(`/api/recordings/${recording.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
+  const { volunteer } = await body(await call("/api/me"));
+  assert.equal((await rev(`/api/review/${volunteer}/${recording.id}`, { method: "POST", json: { decision: "accept" } })).status, 200);
+  return volunteer;
+}
+
+test("the consent is four statements, each ticked by itself; publishing the models is a choice of its own", async () => {
+  const { ana, bea, env } = setup();
+  assert.deepEqual(STATEMENTS.map(({ id, required }) => [id, required]),
+    [["own_voice", true], ["training", true], ["terms", true], ["models", false]]);
+  assert.match(STATEMENTS[1].text, /voiceprint/, "the comparison of voices is named in what is ticked");
+  assert.match(STATEMENTS[3].text, /cannot be recalled/);
+  for (const accepted of [undefined, {}, { own_voice: true, training: true }, { ...all, terms: "yes" }, { models: true }]) {
+    const refused = await ana("/api/consent", { method: "POST", json: { accepted } });
+    assert.equal(refused.status, 400);
+    assert.equal((await body(refused)).error, "Tick the first three statements to go on.");
+  }
+  assert.equal((await ana("/api/consent", { method: "POST", json: { agree: true } })).status, 400, "one box for everything is not a consent");
+  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: true } })).status, 403, "not before the terms");
+
+  const record = await body(await ana("/api/consent", { method: "POST", json: { accepted: all } }));
+  assert.deepEqual(record.accepted, { ...all, models: false }, "what was not ticked is not agreed");
+  assert.deepEqual(record.statements.map(({ id, agreed }) => [id, agreed]),
+    [["own_voice", true], ["training", true], ["terms", true], ["models", false]]);
+  assert.deepEqual(record.statements.map(({ text }) => text), STATEMENTS.map(({ text }) => text), "the wording shown is kept");
+  await idle();
+  assert.match(env.mails.at(-1).text, /WHAT YOU DID NOT AGREE TO\n- Optional: I also consent to the trained models/);
+
+  // given later, and taken back, without touching anything else
+  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: "yes" } })).status, 400);
+  const given = await body(await ana("/api/me/models", { method: "POST", json: { models: true } }));
+  assert.equal(given.accepted.models, true);
+  assert.equal(given.statements.find(({ id }) => id === "models").agreed, true);
+  assert.equal(given.accepted_at, record.accepted_at, "the consent itself keeps its time");
+  assert.ok(given.models_changed_at >= record.accepted_at);
+  await idle();
+  assert.equal(env.mails.at(-1).subject, "Quenya Voices: your receipt");
+  assert.match(env.mails.at(-1).text, /you changed your choice about the publication of the trained models/);
+  assert.doesNotMatch(env.mails.at(-1).text, /WHAT YOU DID NOT AGREE TO/);
+  const back = await body(await ana("/api/me/models", { method: "POST", json: { models: false } }));
+  assert.equal(back.accepted.models, false);
+  assert.equal((await body(await ana("/api/me"))).consent.accepted.models, false);
+  assert.equal((await body(await ana("/api/me"))).consent_current, true);
+
+  // ticked at once
+  const both = await body(await bea("/api/consent", { method: "POST", json: { accepted: { ...all, models: true } } }));
+  assert.equal(both.accepted.models, true);
+});
+
+test("a recording is not reviewed once its volunteer's consent is gone", async () => {
+  const { ana, rev, env } = setup();
+  const recording = await startRecording(ana);
+  await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+  await ana(`/api/recordings/${recording.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
+  const { volunteer } = await body(await ana("/api/me"));
+  await env.TAKES.delete(`volunteers/${volunteer}/consent.json`);
+  const decision = await rev(`/api/review/${volunteer}/${recording.id}`, { method: "POST", json: { decision: "accept" } });
+  assert.equal(decision.status, 409);
+  assert.match((await body(decision)).error, /no consent on record/);
+  assert.equal([...env.TAKES.objects.keys()].filter((key) => key.startsWith("accepted/")).length, 0);
+});
+
+test("ending an invitation: the admin says what happens to the data, and the person is told", async () => {
+  const { ana, bea, rev, env } = setup();
+  env.ADMINS = "ana@example.org";
+  const cid = (path, init = {}) => {
+    env.DEV_EMAIL = "cid@example.org";
+    if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
+    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+  };
+  for (const email of ["bea@example.org", "cid@example.org", "dan@example.org"]) {
+    await ana("/api/admin/invites", { method: "POST", json: { email } });
+  }
+  const end = (email, data) => ana("/api/admin/invites", { method: "DELETE", json: { email, data } });
+
+  // someone who never accepted the terms has nothing but the invitation
+  assert.deepEqual((await body(await end("dan@example.org"))).invites, ["bea@example.org", "cid@example.org"]);
+
+  // someone who accepted them: nothing happens until the admin has chosen
+  await startRecording(bea, 1, "Bea");
+  const cidId = await acceptedRecording(cid, rev, "Cid");
+  await idle();
+  env.mails.length = 0;
+  const undecided = await end("bea@example.org");
+  assert.equal(undecided.status, 409);
+  assert.equal((await body(undecided)).has_data, true);
+  assert.equal((await end("bea@example.org", "maybe")).status, 409);
+  assert.deepEqual((await body(await ana("/api/admin/invites"))).invites, ["bea@example.org", "cid@example.org"]);
+  await idle();
+  assert.equal(env.mails.length, 0);
+
+  // keep: the data stays, and the person learns that they can no longer sign in, and how to use their rights
+  assert.deepEqual(await body(await end("bea@example.org", "keep")), { invites: ["cid@example.org"] });
+  await idle();
+  assert.equal(env.mails.length, 1);
+  assert.equal(env.mails[0].to, "bea@example.org");
+  assert.equal(env.mails[0].subject, "Quenya Voices: about your account");
+  for (const part of ["can no longer sign in", "kept as before", "to withdraw your consent, or to have everything deleted",
+    site.contact_email, site.supervisory_authority_url]) assert.ok(env.mails[0].text.includes(part), `the notice says: ${part}`);
+  assert.equal((await body(await bea("/api/me"))).consent.credit_name, "Bea", "nothing was deleted");
+
+  // erase: what Delete my account does, with a receipt that says why; the admins learn what is left to do
+  env.mails.length = 0;
+  assert.deepEqual(await body(await end("cid@example.org", "erase")), { invites: [], erased: true });
+  await idle();
+  const receipt = env.mails.find((mail) => mail.to === "cid@example.org");
+  assert.match(receipt.text, /was deleted, by us, because your invitation was ended\./);
+  assert.match(receipt.text, /IF YOU THINK THIS WAS A MISTAKE/);
+  assert.match(receipt.text, /it stays published, because you did not withdraw your consent.*write to .* we then do so within one month/);
+  assert.doesNotMatch(receipt.text, /IF YOU DID NOT ASK FOR THIS|Your consent ended/);
+  const marker = stored(env, `erasures/${cidId}.json`);
+  assert.equal(marker.reason, "ended");
+  assert.ok(marker.consent, "recordings had been accepted: the proof of consent stays");
+  const notice = env.mails.find((mail) => mail.to === "ana@example.org");
+  assert.equal(notice.subject, "Quenya Voices: an account with accepted recordings was deleted");
+  assert.match(notice.text, /an admin ended the invitation and chose to erase the data/);
+  assert.match(notice.text, /may stay: this person did not withdraw their consent/);
+  assert.ok(![...env.TAKES.objects.keys()].some((key) => key.includes(cidId) && !key.startsWith("erasures/")));
+});
+
+test("after a withdrawal with accepted recordings, the admins learn by when a published model must go", async () => {
+  const { ana, bea, rev, env } = setup();
+  env.ADMINS = "boss@example.org, second@example.org";
+  const anaId = await acceptedRecording(ana, rev, "Ana Silva");
+  await startRecording(bea, 1, "Bea"); // nothing of hers was accepted
+  await idle();
+  env.mails.length = 0;
+  await bea("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await idle();
+  assert.deepEqual(env.mails.map((mail) => mail.to), ["bea@example.org"], "nothing accepted: nothing for the admins to do");
+
+  env.mails.length = 0;
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await idle();
+  assert.deepEqual(env.mails.map((mail) => mail.to).sort(), ["ana@example.org", "boss@example.org", "second@example.org"]);
+  const notice = env.mails.find((mail) => mail.to === "boss@example.org");
+  const erasedAt = stored(env, `erasures/${anaId}.json`).erased_at;
+  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    .format(oneMonthAfter(erasedAt));
+  assert.match(notice.text, /its owner asked for it, which withdraws their consent/);
+  assert.ok(notice.text.includes(`stop offering it by ${day}`), `one month after the deletion: ${day}`);
+  // one month is never more than a calendar month
+  for (const [from, to] of [["2026-12-12T10:00:00.000Z", "2027-01-12"], ["2027-01-31T23:00:00.000Z", "2027-02-28"],
+    ["2028-01-30T00:00:00.000Z", "2028-02-29"], ["2027-03-31T12:00:00.000Z", "2027-04-30"]]) {
+    assert.equal(oneMonthAfter(from).toISOString().slice(0, 10), to);
+  }
+  assert.match(erasureNotice({ notify: true, reason: "withdrawn", erased_at: "2027-01-31T23:00:00.000Z" }).text, /by 28 February 2027/);
+  assert.equal(erasureNotice({ notify: false, proof_kept: true, reason: "withdrawn", erased_at: erasedAt }), null);
+  assert.match(notice.text, /Train the next voice without these recordings/);
+  assert.doesNotMatch(`${notice.subject} ${notice.text}`, new RegExp(`ana@example|Ana Silva|${anaId}`), "it names nobody");
+});
+
+test("an erasure that stopped half-way is finished by the daily clean-up; records nobody needs are deleted", async () => {
+  const { ana, bea, rev, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  env.ADMINS = "boss@example.org";
+  const boss = (path, init = {}) => {
+    env.DEV_EMAIL = "boss@example.org";
+    if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
+    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+  };
+  await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
+  await boss("/api/admin/invites", { method: "POST", json: { email: "bea@example.org" } });
+  const anaId = await acceptedRecording(ana, rev);
+  const draft = await body(await ana("/api/recordings", { method: "POST", json: { session: 2 } }));
+  await ana(`/api/recordings/${draft.id}/takes/s02_001`, { method: "PUT", body: goodTake() });
+  await ana(`/api/recordings/${draft.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
+  const beaId = await acceptedRecording(bea, rev);
+  assert.deepEqual(await finishErasures(env), { finished: 0, markers: 0 }, "nothing to do");
+
+  // ana's erasure stops right after its first steps: the marker is written and the consent is gone
+  const erasedAt = new Date().toISOString();
+  await env.TAKES.put(`erasures/${anaId}.json`, JSON.stringify({ volunteer: anaId, erased_at: erasedAt, reason: "withdrawn" }));
+  await env.TAKES.delete(`volunteers/${anaId}/consent.json`);
+  const of = (id) => [...env.TAKES.objects.keys()].filter((key) => key.includes(id)).sort();
+  assert.ok(of(anaId).length > 4, "recordings, a queue marker and an accepted marker are still there");
+  // someone who can write to the storage plants markers: one under another volunteer's name, one that is no marker
+  await env.TAKES.put(`erasures/${beaId}.json`, JSON.stringify({ volunteer: anaId, erased_at: erasedAt }));
+  await env.TAKES.put("erasures/not-a-marker.json", JSON.stringify({ volunteer: "x" }));
+  const beaBefore = of(beaId);
+
+  let rewritten = 0;
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.put = (key, ...rest) => { if (key === `erasures/${anaId}.json`) rewritten += 1; return put(key, ...rest); };
+  assert.deepEqual(await finishErasures(env), { finished: 1, markers: 0 });
+  assert.deepEqual(of(anaId), [`erasures/${anaId}.json`], "all of it is gone");
+  assert.equal(rewritten, 0, "the record is not written again: its mark keeps the time of the erasure itself");
+  assert.equal(stored(env, `erasures/${anaId}.json`).erased_at, erasedAt);
+  assert.deepEqual((await body(await boss("/api/admin/invites"))).invites, ["bea@example.org"], "the invitation ended too");
+  assert.deepEqual(of(beaId), beaBefore, "a marker under another name deletes nothing");
+  assert.deepEqual(await finishErasures(env), { finished: 0, markers: 0 }, "done once");
+
+  // the month of a sign-in that arrived while the account was being deleted goes too
+  await env.TAKES.put(`volunteers/${anaId}/seen.json`, JSON.stringify({ month: "2026-12" }));
+  assert.deepEqual(await finishErasures(env), { finished: 1, markers: 0 });
+  assert.deepEqual(of(anaId), [`erasures/${anaId}.json`]);
+
+  // invited again after the erasure: that invitation is not touched, nor the sign-in that follows it
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
+  await env.TAKES.put(`volunteers/${anaId}/seen.json`, JSON.stringify({ month: "2026-12" }));
+  assert.deepEqual(await finishErasures(env), { finished: 0, markers: 0 });
+  assert.deepEqual((await body(await boss("/api/admin/invites"))).invites, ["ana@example.org", "bea@example.org"]);
+  await env.TAKES.delete(`volunteers/${anaId}/seen.json`);
+
+  // a record without a proof of consent is only needed until the second copy has followed
+  assert.equal(site.erasure_marker_days, 30);
+  assert.deepEqual(await finishErasures(env, Date.parse(erasedAt) + 29 * DAY), { finished: 0, markers: 0 });
+  assert.deepEqual(await finishErasures(env, Date.parse(erasedAt) + 30 * DAY), { finished: 0, markers: 1 });
+  assert.deepEqual(of(anaId), []);
+  // one with a proof of consent stays
+  await bea("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await idle();
+  assert.ok(stored(env, `erasures/${beaId}.json`).consent);
+  assert.deepEqual(await finishErasures(env, Date.now() + 400 * DAY), { finished: 0, markers: 0 });
+  assert.deepEqual(of(beaId), [`erasures/${beaId}.json`]);
+});
+
+test("accounts nobody uses are warned, then erased; signing in takes the warning back", async (t) => {
+  const { ana, bea, rev, env } = setup();
+  const { removeInactive } = await import("../src/worker.js");
+  const { noteSignIn } = await import("../src/auth.js");
+  env.receiptRetryMs = [1, 1];
+  assert.equal(site.inactive_account_months, 36);
+  assert.equal(site.inactive_warning_days, 30);
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org", "bea@example.org"],
+    invited_at: { "ana@example.org": new Date().toISOString(), "bea@example.org": new Date().toISOString() } }));
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  await startRecording(bea, 1, "Bea");
+  const beaId = (await body(await bea("/api/me"))).volunteer;
+  await idle();
+  env.mails.length = 0;
+  const now = Date.now();
+  const years = (n) => now + n * 365 * DAY;
+
+  assert.deepEqual(await removeInactive(env, years(2.9)), { warned: 0, erased: 0 }, "not yet");
+  // bea signs in two years on: her time starts again at the end of that month
+  await noteSignIn(env, "bea@example.org", years(2));
+  assert.deepEqual(await removeInactive(env, years(3.1)), { warned: 1, erased: 0 });
+  assert.equal(env.mails.length, 1);
+  assert.equal(env.mails[0].to, "ana@example.org");
+  assert.equal(env.mails[0].subject, "Quenya Voices: do you want to keep your account?");
+  for (const part of [`Sign in at ${site.site_url} before `, "we delete your account, your recordings and their reviews", site.contact_email]) {
+    assert.ok(env.mails[0].text.includes(part), `the warning says: ${part}`);
+  }
+  assert.ok(stored(env, `volunteers/${anaId}/seen.json`).warned_at);
+  assert.deepEqual(await removeInactive(env, years(3.1) + 29 * DAY), { warned: 0, erased: 0 }, "one warning, and 30 days to answer it");
+  assert.equal(env.mails.length, 1);
+
+  // warned and silent for 30 days: erased like any other account
+  assert.deepEqual(await removeInactive(env, years(3.1) + 30 * DAY), { warned: 0, erased: 1 });
+  await idle();
+  assert.deepEqual([...env.TAKES.objects.keys()].filter((key) => key.includes(anaId)), [`erasures/${anaId}.json`]);
+  assert.equal(stored(env, `erasures/${anaId}.json`).reason, "inactive");
+  assert.ok(stored(env, `erasures/${anaId}.json`).consent, "her recording had been accepted: the proof stays");
+  assert.equal(env.mails.at(-1).to, "ana@example.org");
+  assert.match(env.mails.at(-1).text, /was deleted, because nobody signed in for 36 months/);
+
+  // a mail server that is down: the warning does not count as sent, and is tried again the next day; the run
+  // fails, so that the daily clean-up tells the admins
+  const logged = [];
+  t.mock.method(console, "error", (...args) => logged.push(args.join(" ")));
+  const send = env.sendMail;
+  env.sendMail = async () => { throw Object.assign(new Error("550 bea@example.org rejected"), { code: "EENVELOPE" }); };
+  await assert.rejects(removeInactive(env, years(5.2)), { code: "EENVELOPE" });
+  assert.deepEqual(logged, ["an unused account could not be handled: EENVELOPE"], "the error's code, no address");
+  assert.equal(stored(env, `volunteers/${beaId}/seen.json`).warned_at, undefined);
+  env.sendMail = send;
+
+  // bea is warned, signs in, and keeps her account
+  assert.deepEqual(await removeInactive(env, years(5.2) + DAY), { warned: 1, erased: 0 });
+  await noteSignIn(env, "bea@example.org", years(5.2) + 5 * DAY);
+  assert.deepEqual(stored(env, `volunteers/${beaId}/seen.json`), { month: new Date(years(5.2) + 5 * DAY).toISOString().slice(0, 7) });
+  assert.deepEqual(await removeInactive(env, years(5.2) + 40 * DAY), { warned: 0, erased: 0 });
+  assert.equal((await body(await bea("/api/me"))).consent.credit_name, "Bea");
+});
+
+test("the receipt of an account deleted for lack of use says so, and that a published model stays", async () => {
+  const { ana, rev, env } = setup();
+  const { removeInactive } = await import("../src/worker.js");
+  env.ADMINS = "boss@example.org";
+  await acceptedRecording(ana, rev, "Ana");
+  await idle();
+  const now = Date.now();
+  await removeInactive(env, now + 1200 * DAY);
+  env.mails.length = 0;
+  assert.deepEqual(await removeInactive(env, now + 1231 * DAY), { warned: 0, erased: 1 });
+  await idle();
+  const receipt = env.mails.find((mail) => mail.to === "ana@example.org");
+  assert.match(receipt.text, /was deleted, because nobody signed in for 36 months and after the warning we sent you\./);
+  assert.match(receipt.text, /it stays published, because you did not withdraw your consent/);
+  assert.ok(receipt.text.includes(`${site.site_url}/privacy.html`), "the site's own address: no request carries one here");
+  const notice = env.mails.find((mail) => mail.to === "boss@example.org");
+  assert.match(notice.text, /nobody had signed in for 36 months, and the warning went unanswered/);
+});
+
+test("a recording sent back that nobody records in for a year is deleted, like a draft", async () => {
+  const { ana, bea, rev, env } = setup();
+  const { removeOldDrafts } = await import("../src/worker.js");
+  assert.equal(site.unused_redo_months, 12);
+  const sendBack = async (call) => {
+    const recording = await startRecording(call);
+    await call(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+    await call(`/api/recordings/${recording.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
+    const { volunteer } = await body(await call("/api/me"));
+    const answer = await rev(`/api/review/${volunteer}/${recording.id}`, { method: "POST",
+      json: { decision: "redo", redo: { s01_001: { reason: "noise", note: "A door closes at the end." } } } });
+    assert.equal((await body(answer)).status, "redo");
+    return { volunteer, id: recording.id };
+  };
+  const left = await sendBack(ana);
+  const redone = await sendBack(bea);
+  const month = 31 * DAY;
+  assert.equal(await removeOldDrafts(env, Date.now() + 11 * month), 0, "not yet");
+  // bea records her line again eleven months on (the time of a take is when it was stored)
+  const key = `recordings/${redone.volunteer}/${redone.id}/s01_001.wav`;
+  const take = env.TAKES.objects.get(key);
+  take.customMetadata = { ...take.customMetadata, recorded_at: new Date(Date.now() + 11 * month).toISOString() };
+  assert.equal(await removeOldDrafts(env, Date.now() + 13 * month), 1);
+  assert.deepEqual((await body(await ana("/api/recordings"))).recordings, []);
+  assert.equal((await body(await bea("/api/recordings"))).recordings[0].status, "redo", "the one that was worked on stays");
+  assert.ok(![...env.TAKES.objects.keys()].some((name) => name.includes(left.id)));
+});
+
+test("the rules the training must keep are written to the storage, once", async () => {
+  const { env } = setup();
+  const { writeRules } = await import("../src/worker.js");
+  const rules = await writeRules(env);
+  assert.deepEqual(rules, {
+    consent_minimum_version: site.consent_minimum_version,
+    recording_wait_days: site.recording_wait_days,
+    minimum_volunteers: site.minimum_volunteers,
+    maximum_share_percent: site.maximum_share_percent,
+  });
+  assert.deepEqual(stored(env, "stats/rules.json"), rules);
+  assert.ok(rules.recording_wait_days >= 30 && rules.minimum_volunteers >= 5 && rules.maximum_share_percent <= 50);
+  let puts = 0;
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.put = (...args) => { puts += 1; return put(...args); };
+  await writeRules(env);
+  assert.equal(puts, 0, "unchanged rules are not written again");
+});
+
+test("an accepted recording says when it was accepted: the training waits from then", async () => {
+  const { ana, rev, env } = setup();
+  const volunteer = await acceptedRecording(ana, rev);
+  const key = [...env.TAKES.objects.keys()].find((name) => name.startsWith(`recordings/${volunteer}/`) && name.endsWith("recording.json"));
+  const recording = stored(env, key);
+  assert.equal(recording.status, "accepted");
+  assert.ok(Date.now() - Date.parse(recording.reviewed_at) < 60000);
+  assert.deepEqual(stored(env, `volunteers/${volunteer}/consent.json`).accepted, { ...all, models: false });
+});
+
+test("recording ids are random: they say nothing about when a recording was started", async () => {
+  const { ana } = setup();
+  await ana("/api/consent", { method: "POST", json: { accepted: all } });
+  const ids = [];
+  for (const session of [1, 2]) ids.push((await body(await ana("/api/recordings", { method: "POST", json: { session } }))).id);
+  for (const id of ids) assert.match(id, /^r[0-9a-z]{18}$/);
+  assert.notEqual(ids[0].slice(0, 9), ids[1].slice(0, 9), "no shared prefix made from the time");
+});
+
+// ---- what the second review of December 2026 added ----
+
+test("a withdrawal that comes after the site's own deletion is recorded as one, from then", async () => {
+  const { ana, rev, env } = setup();
+  const { eraseVolunteer } = await import("../src/worker.js");
+  const { erasureMail } = await import("../src/consent.js");
+  env.ADMINS = "boss@example.org";
+  const boss = (path, init = {}) => {
+    env.DEV_EMAIL = "boss@example.org";
+    if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
+    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+  };
+  await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  await boss("/api/admin/invites", { method: "DELETE", json: { email: "ana@example.org", data: "erase" } });
+  await idle();
+  const ended = stored(env, `erasures/${anaId}.json`);
+  assert.equal(ended.reason, "ended");
+  assert.equal(ended.withdrawn_at, undefined);
+
+  // she writes and asks: the admin erases her with admin.js, which is a withdrawal
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  const asked = await eraseVolunteer(env, "ana@example.org");
+  const marker = stored(env, `erasures/${anaId}.json`);
+  assert.equal(marker.reason, "withdrawn");
+  assert.equal(marker.erased_at, ended.erased_at, "the data went when it went");
+  assert.ok(marker.withdrawn_at > ended.erased_at, "the month for a published model runs from the withdrawal");
+  assert.deepEqual(marker.consent, ended.consent, "the proof of consent stays");
+  assert.deepEqual([asked.reason, asked.withdrawn_at, asked.notify, asked.proof_kept, asked.deleted], ["withdrawn", marker.withdrawn_at, true, true, 0]);
+  const notice = erasureNotice(asked);
+  assert.match(notice.text, /the site had deleted it on .*its owner has now asked for the deletion, which withdraws their consent/);
+  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    .format(oneMonthAfter(marker.withdrawn_at));
+  assert.ok(notice.text.includes(`stop offering it by ${day}`));
+  const receipt = erasureMail("ana@example.org", asked, { by: "admin" }).text;
+  assert.match(receipt, /you withdrew your consent and asked us to delete what we keep about you\. The Quenya Voices account of this e-mail address had already been deleted on/);
+  assert.match(receipt, /we stop offering it within one month/);
+  assert.doesNotMatch(receipt, /because you did not withdraw/);
+
+  // asked once more: nothing changes, and nobody is told again
+  const again = await eraseVolunteer(env, "ana@example.org");
+  assert.deepEqual([again.reason, again.withdrawn_at, again.notify], ["withdrawn", marker.withdrawn_at, false]);
+  assert.equal(erasureNotice(again), null);
+  assert.deepEqual(stored(env, `erasures/${anaId}.json`), marker);
+});
+
+test("the consent to publishing models can be taken back under older terms, and the admins are told", async () => {
+  const { ana, bea, rev, env } = setup();
+  env.ADMINS = "boss@example.org";
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  assert.equal((await body(await ana("/api/me/models", { method: "POST", json: { models: true } }))).accepted.models, true);
+  await bea("/api/consent", { method: "POST", json: { accepted: { ...all, models: true } } }); // nothing of hers was accepted
+  await idle();
+  env.mails.length = 0;
+
+  // the terms change: both consents are of an older version now
+  for (const key of [...env.TAKES.objects.keys()].filter((name) => name.endsWith("consent.json"))) {
+    await env.TAKES.put(key, JSON.stringify({ ...stored(env, key), consent_version: "2000-01-01" }));
+  }
+  assert.equal((await body(await ana("/api/me"))).consent_current, false);
+  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: true } })).status, 403, "giving it is for the terms as they are now");
+  const taken = await ana("/api/me/models", { method: "POST", json: { models: false } });
+  assert.equal(taken.status, 200, "taking it back never depends on accepting anything new");
+  const record = await body(taken);
+  assert.equal(record.accepted.models, false);
+  assert.equal(record.consent_version, "2000-01-01", "nothing else changed");
+  assert.ok(record.models_withdrawn_at);
+  await idle();
+  assert.deepEqual(env.mails.map((mail) => mail.to).sort(), ["ana@example.org", "boss@example.org"]);
+  const notice = env.mails.find((mail) => mail.to === "boss@example.org");
+  assert.equal(notice.subject, "Quenya Voices: a consent to publishing the models was taken back");
+  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    .format(oneMonthAfter(record.models_withdrawn_at));
+  assert.ok(notice.text.includes(`stop offering it by ${day}`));
+  assert.doesNotMatch(`${notice.subject} ${notice.text}`, new RegExp(`ana@example|Ana|${anaId}`), "it names nobody");
+
+  // taken back twice: nothing changes, and nobody is told anything
+  env.mails.length = 0;
+  const twice = await body(await ana("/api/me/models", { method: "POST", json: { models: false } }));
+  assert.deepEqual(twice, record);
+  await idle();
+  assert.deepEqual(env.mails, []);
+
+  // nothing of bea's was accepted: no model can have learned from her, so there is nothing for the admins to do
+  env.mails.length = 0;
+  await bea("/api/me/models", { method: "POST", json: { models: false } });
+  await idle();
+  assert.deepEqual(env.mails.map((mail) => mail.to), ["bea@example.org"]);
+
+  // given again under the current terms: the withdrawal is over
+  await env.TAKES.put(`volunteers/${anaId}/consent.json`, JSON.stringify({ ...stored(env, `volunteers/${anaId}/consent.json`), consent_version: site.last_updated }));
+  const given = await body(await ana("/api/me/models", { method: "POST", json: { models: true } }));
+  assert.equal(given.accepted.models, true);
+  assert.equal(given.models_withdrawn_at, undefined);
+});
+
+test("once the record of a deletion is written nothing stops it: what the storage refuses is finished by the daily clean-up", async (t) => {
+  const { ana, rev, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  env.ADMINS = "boss@example.org";
+  env.receiptRetryMs = [1, 1];
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": "2026-12-01T00:00:00.000Z" } }));
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  const waiting = await body(await ana("/api/recordings", { method: "POST", json: { session: 2 } }));
+  await ana(`/api/recordings/${waiting.id}/takes/s02_001`, { method: "PUT", body: goodTake() });
+  await ana(`/api/recordings/${waiting.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
+  const draft = await body(await ana("/api/recordings", { method: "POST", json: { session: 1 } }));
+  await idle();
+  env.mails.length = 0;
+
+  // the storage refuses every deletion, and the new invitation list
+  const logged = [];
+  t.mock.method(console, "error", (...args) => logged.push(args.join(" ")));
+  const remove = env.TAKES.delete.bind(env.TAKES);
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.delete = async () => { throw new Error("storage: DELETE failed with HTTP 503"); };
+  env.TAKES.put = async (key, ...rest) => {
+    if (key === "config/invites.json") throw new Error("storage: PUT failed with HTTP 503");
+    return put(key, ...rest);
+  };
+  const answer = await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  assert.equal(answer.status, 200, "its record is written, so the deletion is promised");
+  assert.deepEqual(await body(answer), { deleted: true, invitation: "ended", receipt: "e-mailed", pending: true },
+    "ended, not removed: her address is still on the list, and counts for nothing");
+  env.TAKES.delete = remove;
+  env.TAKES.put = put;
+  await idle();
+  assert.deepEqual(logged, [
+    "an erasure could not be finished at once: storage: PUT failed with HTTP 503",
+    "an erasure could not be finished at once: storage: DELETE failed with HTTP 503",
+    "an erasure could not be finished at once: storage: DELETE failed with HTTP 503",
+  ], "the invitation, the sign-ins and the data: each was tried; nothing logged names her");
+  const marker = stored(env, `erasures/${anaId}.json`);
+  assert.ok(marker.consent, "the proof was taken before anything was deleted");
+  assert.ok(env.TAKES.objects.has(`volunteers/${anaId}/consent.json`), "her consent record is still in the storage");
+  // she and the admins were told at once, and her receipt says where it stands
+  const first = env.mails.find((mail) => mail.to === "ana@example.org").text;
+  assert.match(first, /was deleted, as you asked under "Delete my account"\. Keep this e-mail/);
+  assert.match(first, /Our storage did not answer for part of it\. What is left there is deleted as soon as it answers again \(the site tries every day\), and leaves the second copy of the storage at the latest 7 days after that\./);
+  assert.doesNotMatch(first, /All of it is gone|so this is the last e-mail/);
+  assert.match(first, /Once that is done, the site has not kept your e-mail address\. It may then send you one more e-mail to say so; that would be its last\./,
+    "her address is still on the invitation list until the clean-up takes it off");
+  const told = env.mails.filter((mail) => mail.to === "boss@example.org");
+  assert.equal(told.length, 1);
+  assert.match(told[0].text, /its owner asked for it, which withdraws their consent\.\n/);
+
+  // her consent is over, although its record is still there: nothing more is recorded, submitted or accepted
+  const me = await body(await ana("/api/me"));
+  assert.deepEqual([me.consent, me.consent_current], [null, false]);
+  assert.equal((await ana("/api/recordings", { method: "POST", json: { session: 2 } })).status, 403);
+  assert.equal((await ana(`/api/recordings/${draft.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 403);
+  assert.equal((await ana(`/api/recordings/${draft.id}/submit`, { method: "POST", json: { incomplete_ok: true } })).status, 403);
+  assert.equal((await ana("/api/me/name", { method: "POST", json: { credit_name: "Ana again" } })).status, 403);
+  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: true } })).status, 403);
+  // what is left of hers is only waiting to be deleted: reviewers neither see nor hear it any more
+  assert.equal((await rev(`/api/review/${anaId}/${waiting.id}`, { method: "POST", json: { decision: "accept" } })).status, 404);
+  assert.equal((await rev(`/api/review/${anaId}/${waiting.id}`)).status, 404);
+  assert.equal((await rev(`/api/review/${anaId}/${waiting.id}/takes/s02_001`)).status, 404);
+  const queue = await body(await rev("/api/review"));
+  assert.deepEqual(queue.waiting, []);
+  assert.deepEqual(queue.accepted.map((entry) => entry.name), [null], "nor her name");
+  assert.equal((await body(await ana("/api/me/export"))).consent.email, "ana@example.org", "her own copy still shows what is stored");
+  // a take that arrived from elsewhere after the record (admin.js works in a process of its own) is not hers to keep
+  const late = { ...stored(env, `recordings/${anaId}/${draft.id}/recording.json`), id: "r0late0late0", created_at: new Date(Date.now() + 1000).toISOString() };
+  await env.TAKES.put(`recordings/${anaId}/${late.id}/recording.json`, JSON.stringify(late));
+
+  env.mails.length = 0;
+  assert.deepEqual(await finishErasures(env, Date.now() + 3600 * 1000), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual([...env.TAKES.objects.keys()].filter((key) => key.includes(anaId)), [`erasures/${anaId}.json`]);
+  assert.deepEqual(stored(env, "config/invites.json").emails, []);
+  assert.deepEqual(stored(env, `erasures/${anaId}.json`), marker, "the record is as it was");
+  const second = env.mails.find((mail) => mail.to === "ana@example.org").text;
+  assert.match(second, /was deleted, as you asked\. It could not all be deleted at that moment: the site finished on \d{1,2} [A-Z][a-z]+ \d{4}\. Keep this e-mail/);
+  assert.match(second, /Your recordings and their reviews, if any were still there\./);
+  assert.match(second, /All of it is gone from our storage now, and from its second copy at the next nightly run\./);
+  assert.match(second, /we stop offering it within one month/);
+  const again = env.mails.filter((mail) => mail.to === "boss@example.org");
+  assert.equal(again.length, 1, "the admins are told again, in case the first e-mail never left");
+  assert.match(again[0].text, /The site finished this deletion on \d{1,2} [A-Z][a-z]+ \d{4}: it could not be finished at once\. If you were told of it before, this is the same one\./);
+  assert.deepEqual(await finishErasures(env), { finished: 0, markers: 0 }, "done once");
+});
+
+test("a reviewer who deleted their own account keeps signing in; the record of it still runs out", async () => {
+  const { rev, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  const { noteSignIn } = await import("../src/auth.js");
+  await rev("/api/consent", { method: "POST", json: { accepted: all } });
+  const { volunteer } = await body(await rev("/api/me"));
+  const deleted = await body(await rev("/api/me", { method: "DELETE", json: { confirm: "delete" } }));
+  assert.equal(deleted.deleted, true);
+  await idle();
+  const receipt = env.mails.at(-1).text;
+  assert.match(receipt, /named in the site's settings as a reviewer or admin, so it can still sign in/);
+  assert.match(receipt, /Your address stays in the site's settings/);
+  assert.doesNotMatch(receipt, /can no longer sign in|last e-mail/);
+
+  // they sign in again every day: that is no erasure to finish
+  const erasedAt = Date.parse(stored(env, `erasures/${volunteer}.json`).erased_at);
+  for (const day of [1, 2, 3]) {
+    await noteSignIn(env, "rev@example.org", erasedAt + day * DAY);
+    assert.deepEqual(await finishErasures(env, erasedAt + day * DAY), { finished: 0, markers: 0 });
+    assert.ok(env.TAKES.objects.has(`volunteers/${volunteer}/seen.json`), "the month of their sign-in is theirs to keep");
+  }
+  assert.deepEqual(await finishErasures(env, erasedAt + 30 * DAY), { finished: 0, markers: 1 });
+  assert.ok(!env.TAKES.objects.has(`erasures/${volunteer}.json`));
+});
+
+test("a record without a proof of consent runs out also when its volunteer came back", async () => {
+  const { ana, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  await startRecording(ana);
+  const { volunteer } = await body(await ana("/api/me"));
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  const erasedAt = Date.parse(stored(env, `erasures/${volunteer}.json`).erased_at);
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  const recording = await startRecording(ana); // invited again, accepted again, records again
+  assert.deepEqual(await finishErasures(env, erasedAt + 5 * DAY), { finished: 0, markers: 0 });
+  assert.equal((await body(await ana("/api/recordings"))).recordings[0].id, recording.id, "what she recorded since is not touched");
+  assert.deepEqual(await finishErasures(env, erasedAt + 30 * DAY), { finished: 0, markers: 1 });
+  assert.ok(!env.TAKES.objects.has(`erasures/${volunteer}.json`));
+  assert.equal((await body(await ana("/api/recordings"))).recordings.length, 1);
+});
+
+test("a proof of consent from an earlier time counts as kept in the receipt", async () => {
+  const { ana, rev, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  await startRecording(ana); // back, with nothing accepted this time
+  await idle();
+  env.mails.length = 0;
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await idle();
+  const marker = stored(env, `erasures/${anaId}.json`);
+  assert.equal(marker.consent, undefined);
+  assert.equal(marker.earlier.length, 1);
+  const receipt = env.mails.at(-1).text;
+  assert.doesNotMatch(receipt, /It is deleted after 30 days/, "the record holds an earlier proof, so it stays");
+  assert.match(receipt, /we stop offering it within one month/);
+  assert.match(receipt, /we keep this proof of your consent/);
+  assert.deepEqual(await finishErasures(env, Date.now() + 400 * DAY), { finished: 0, markers: 0 });
+  assert.ok(env.TAKES.objects.has(`erasures/${anaId}.json`));
+});
+
+test("someone whose invitation was ended and whose data was kept is asked by e-mail, and can answer by e-mail", async () => {
+  const { ana, env } = setup();
+  const { removeInactive } = await import("../src/worker.js");
+  const { run } = await import("../admin.js");
+  await startRecording(ana, 1, "Ana"); // not invited (any more): she cannot sign in
+  const { volunteer } = await body(await ana("/api/me"));
+  await idle();
+  env.mails.length = 0;
+  const now = Date.now();
+  assert.deepEqual(await removeInactive(env, now + 1200 * DAY), { warned: 1, erased: 0 });
+  const warning = env.mails[0].text;
+  assert.match(warning, /TO KEEP YOUR RECORDINGS IN USE\nYour invitation was ended, so you cannot sign in\. Write to .* before /);
+  assert.doesNotMatch(warning, /Sign in at/);
+
+  // she answers; the admin notes it, which counts like a sign-in
+  const realNow = Date.now;
+  Date.now = () => now + 1210 * DAY;
+  try {
+    assert.match(await run(env, ["keep", "ana@example.org"]), /^ana@example\.org: noted, like a sign-in this month/);
+    assert.match(await run(env, ["keep", "nobody@example.org"]), /there is nothing to keep/);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(stored(env, `volunteers/${volunteer}/seen.json`).warned_at, undefined);
+  assert.deepEqual(await removeInactive(env, now + 1240 * DAY), { warned: 0, erased: 0 });
+  assert.ok(env.TAKES.objects.has(`volunteers/${volunteer}/consent.json`));
+  const exported = await body(await ana("/api/me/export"));
+  assert.equal(exported.unused_account_warning_sent_at, null);
+});
+
+test("nobody decides on their own recording when another reviewer can", async () => {
+  const { rev, env } = setup(); // REVIEWERS: rev and another
+  const recording = await startRecording(rev);
+  await rev(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+  await rev(`/api/recordings/${recording.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
+  const { volunteer } = await body(await rev("/api/me"));
+  const own = await rev(`/api/review/${volunteer}/${recording.id}`, { method: "POST", json: { decision: "accept" } });
+  assert.equal(own.status, 403);
+  assert.match((await body(own)).error, /your own recording: another reviewer decides/);
+  const other = (path, init = {}) => {
+    env.DEV_EMAIL = "other@example.org";
+    if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
+    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+  };
+  assert.equal((await other(`/api/review/${volunteer}/${recording.id}`, { method: "POST", json: { decision: "accept" } })).status, 200);
+
+  // a site with one reviewer, the person who runs it, lets them try it out with their own voice
+  const single = setup();
+  single.env.REVIEWERS = "rev@example.org";
+  const second = await startRecording(single.rev);
+  await single.rev(`/api/recordings/${second.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+  await single.rev(`/api/recordings/${second.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
+  const id = (await body(await single.rev("/api/me"))).volunteer;
+  assert.equal((await single.rev(`/api/review/${id}/${second.id}`, { method: "POST", json: { decision: "accept" } })).status, 200);
+});
+
+test("every record of a deleted account carries the site's mark", async () => {
+  const { ana, env } = setup();
+  const { erasureMarkKey, erasureMarkTime } = await import("../src/storage.js");
+  await startRecording(ana);
+  const { volunteer } = await body(await ana("/api/me"));
+  const before = Date.now();
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  const { plainMetadata } = env.TAKES.objects.get(`erasures/${volunteer}.json`);
+  const at = await erasureMarkTime(await erasureMarkKey(env), volunteer, plainMetadata.erased);
+  assert.ok(at >= before && at <= Date.now(), "the mark says when the record was written, and is the site's");
+  assert.equal(await erasureMarkTime(await erasureMarkKey(env), "0".repeat(16), plainMetadata.erased), null, "it is for this volunteer only");
+});
+
+// ---- what the third review of December 2026 added ----
+
+const asUser = (env, email) => (path, init = {}) => {
+  env.DEV_EMAIL = email;
+  if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
+  return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+};
+const pause = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+
+test("someone the site had deleted comes back and then withdraws: the earlier deletion becomes a withdrawal too", async () => {
+  const { ana, rev, env } = setup();
+  env.ADMINS = "boss@example.org";
+  const boss = asUser(env, "boss@example.org");
+  await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  await boss("/api/admin/invites", { method: "DELETE", json: { email: "ana@example.org", data: "erase" } });
+  await idle();
+  const ended = stored(env, `erasures/${anaId}.json`);
+  assert.equal(ended.reason, "ended");
+
+  // invited again, she accepts the terms, records nothing that is accepted, and deletes her account
+  await pause();
+  await startRecording(ana, 1, "Ana");
+  await idle();
+  env.mails.length = 0;
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await idle();
+  const marker = stored(env, `erasures/${anaId}.json`);
+  assert.equal(marker.reason, "withdrawn");
+  assert.equal(marker.consent, undefined, "nothing was accepted this time");
+  assert.equal(marker.earlier.length, 1);
+  assert.equal(marker.earlier[0].reason, "withdrawn", "what the site had deleted before is withdrawn from now");
+  assert.equal(marker.earlier[0].withdrawn_at, marker.erased_at);
+  assert.equal(marker.earlier[0].erased_at, ended.erased_at);
+  assert.deepEqual(marker.earlier[0].consent, ended.consent);
+  // the receipt promises a month, and now someone is told to keep the promise
+  assert.match(env.mails.find((mail) => mail.to === "ana@example.org").text, /we stop offering it within one month/);
+  const notice = env.mails.find((mail) => mail.to === "boss@example.org");
+  assert.ok(notice, "the admins are told");
+  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    .format(oneMonthAfter(marker.erased_at));
+  assert.ok(notice.text.includes(`stop offering it by ${day}`));
+});
+
+test("a consent to publishing models that was taken back stays on record through new terms and a later deletion", async () => {
+  const { ana, rev, env } = setup();
+  const { erasureMail } = await import("../src/consent.js");
+  env.ADMINS = "boss@example.org";
+  const boss = asUser(env, "boss@example.org");
+  await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  await ana("/api/me/models", { method: "POST", json: { models: true } });
+  const consentKey = `volunteers/${anaId}/consent.json`;
+  const older = () => env.TAKES.put(consentKey, JSON.stringify({ ...stored(env, consentKey), consent_version: "2000-01-01" }));
+
+  // the terms change, and she accepts them without the box she had ticked before: that takes it back, from now
+  await older();
+  await idle();
+  env.mails.length = 0;
+  const renewed = await body(await ana("/api/consent", { method: "POST", json: { accepted: all } }));
+  assert.equal(renewed.accepted.models, false);
+  assert.ok(renewed.models_withdrawn_at, "the time it was taken back is on record");
+  await idle();
+  assert.equal(env.mails.find((mail) => mail.to === "boss@example.org").subject, "Quenya Voices: a consent to publishing the models was taken back");
+
+  // the terms change again: the time stays with the new record, until she gives the consent again
+  await older();
+  const again = await body(await ana("/api/consent", { method: "POST", json: { accepted: all } }));
+  assert.equal(again.models_withdrawn_at, renewed.models_withdrawn_at);
+
+  // the site deletes her account for another reason: the month for the model file still runs
+  await idle();
+  env.mails.length = 0;
+  await boss("/api/admin/invites", { method: "DELETE", json: { email: "ana@example.org", data: "erase" } });
+  await idle();
+  const marker = stored(env, `erasures/${anaId}.json`);
+  assert.equal(marker.reason, "ended");
+  assert.equal(marker.consent.models_withdrawn_at, renewed.models_withdrawn_at, "the proof keeps it");
+  const receipt = env.mails.find((mail) => mail.to === "ana@example.org").text;
+  assert.match(receipt, /You had taken back your consent to the publication of the models on .*we stop offering it within one month of that day/);
+  assert.doesNotMatch(receipt, /because you did not withdraw/);
+  const notice = env.mails.find((mail) => mail.to === "boss@example.org").text;
+  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    .format(oneMonthAfter(renewed.models_withdrawn_at));
+  assert.ok(notice.includes(`must still go by ${day}`));
+  assert.doesNotMatch(notice, /may stay/);
+  // and a receipt never says "it stays published" to someone who had taken that consent back
+  const text = erasureMail("x@example.org", { erased_at: marker.erased_at, proof_kept: true, models_withdrawn_at: renewed.models_withdrawn_at }, { by: "inactive" }).text;
+  assert.doesNotMatch(text, /stays published/);
+});
+
+test("deleting again what was deleted before: a note without a proof gets a new date, the receipt says what went when", async () => {
+  const { ana, rev, env } = setup();
+  const { eraseVolunteer, finishErasures } = await import("../src/worker.js");
+  const { erasureMail } = await import("../src/consent.js");
+  // ana never accepts the terms and deletes her account; a month later she is invited again and does it again
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": "2026-11-01T00:00:00.000Z" } }));
+  const first = await eraseVolunteer(env, "ana@example.org", { now: new Date("2026-11-13T09:00:00.000Z") });
+  const { volunteer } = await body(await ana("/api/me"));
+  assert.equal(first.erased_at, "2026-11-13T09:00:00.000Z");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": "2026-12-10T00:00:00.000Z" } }));
+  await env.TAKES.put(`volunteers/${volunteer}/seen.json`, JSON.stringify({ month: "2026-12" }));
+  const second = await eraseVolunteer(env, "ana@example.org", { now: new Date("2026-12-12T09:00:00.000Z") });
+  assert.equal(second.erased_at, "2026-12-12T09:00:00.000Z", "a new deletion: the note is kept its 30 days from now");
+  assert.equal(stored(env, `erasures/${volunteer}.json`).erased_at, "2026-12-12T09:00:00.000Z");
+  assert.match(erasureMail("ana@example.org", second).text, /^This is a receipt\. On 12 December 2026 at 09:00 UTC/);
+  assert.deepEqual(await finishErasures(env, Date.parse("2026-12-13T09:00:00.000Z")), { finished: 0, markers: 0 }, "not deleted a day later");
+  // asked once more with nothing left: nothing changes
+  const third = await eraseVolunteer(env, "ana@example.org", { now: new Date("2026-12-20T09:00:00.000Z") });
+  assert.deepEqual([third.erased_at, third.deleted_at, third.deleted], ["2026-12-12T09:00:00.000Z", "2026-12-12T09:00:00.000Z", 0]);
+
+  // with a proof, the record keeps the time of the first deletion, and the receipt says the recordings went then
+  const { bea } = { bea: asUser(env, "bea@example.org") };
+  const beaId = await acceptedRecording(bea, rev, "Bea");
+  const gone = await eraseVolunteer(env, "bea@example.org", { now: new Date(Date.now() + 1000) });
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["bea@example.org"], invited_at: { "bea@example.org": new Date(Date.now() + 2000).toISOString() } }));
+  const later = await eraseVolunteer(env, "bea@example.org", { now: new Date(Date.now() + 86400000) });
+  assert.equal(later.erased_at, gone.erased_at);
+  assert.equal(stored(env, `erasures/${beaId}.json`).erased_at, gone.erased_at);
+  assert.notEqual(later.deleted_at, gone.erased_at, "the receipt is dated when this deletion happened");
+  const receipt = erasureMail("bea@example.org", later).text;
+  assert.match(receipt, /- Your recordings had already been deleted on \d{1,2} [A-Z][a-z]+ \d{4}\./);
+  assert.match(receipt, /- The record of your consent had already been deleted on \d{1,2} [A-Z][a-z]+ \d{4} \(a proof of it is kept, see below\)\./);
+  assert.doesNotMatch(receipt, /You had no recordings|Your consent ended/);
+  assert.match(receipt, /A reviewer had accepted recordings of yours/);
+  // the record says when it was last written, because that is now later than the deletion it stands for
+  assert.equal(stored(env, `erasures/${beaId}.json`).written_at, later.deleted_at);
+});
+
+test("the daily clean-up never touches what a volunteer recorded since they came back, with or without their consent record", async () => {
+  const { ana, rev, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await pause();
+  // she is invited again, accepts again, and a new recording of hers is accepted
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": new Date().toISOString() } }));
+  await pause();
+  const newId = await acceptedRecording(ana, rev, "Ana");
+  assert.equal(newId, anaId);
+  const of = () => [...env.TAKES.objects.keys()].filter((key) => key.includes(anaId) && !key.startsWith("erasures/")).sort();
+  const before = of();
+  assert.ok(before.some((key) => key.startsWith("accepted/")) && before.some((key) => key.endsWith(".wav")));
+  assert.deepEqual(await finishErasures(env), { finished: 0, markers: 0 });
+  assert.deepEqual(of(), before);
+
+  // her consent record goes missing (a fault, or someone who can write to the storage): her recordings stay
+  const record = env.TAKES.objects.get(`erasures/${anaId}.json`);
+  await env.TAKES.delete(`volunteers/${anaId}/consent.json`);
+  let rewritten = 0;
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.put = (key, ...rest) => { if (key.startsWith("erasures/")) rewritten += 1; return put(key, ...rest); };
+  assert.deepEqual(await finishErasures(env), { finished: 0, markers: 0 });
+  assert.deepEqual(of(), before.filter((key) => !key.endsWith("consent.json")), "nothing but the consent is gone, and that was not our doing");
+  assert.equal(rewritten, 0);
+  assert.equal(env.TAKES.objects.get(`erasures/${anaId}.json`), record, "the record and its mark are as they were");
+  env.TAKES.put = put;
+
+  // an old consent put back in its place (from before the erasure) is deleted; the recordings still stay
+  const erasedAt = stored(env, `erasures/${anaId}.json`).erased_at;
+  await env.TAKES.put(`volunteers/${anaId}/consent.json`, JSON.stringify({ email: "ana@example.org", accepted_at: new Date(Date.parse(erasedAt) - 1000).toISOString() }));
+  assert.deepEqual(await finishErasures(env), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual(of(), before.filter((key) => !key.endsWith("consent.json")));
+});
+
+test("someone who is invited again after a deletion that stopped half-way starts from nothing", async () => {
+  const { ana, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": "2026-11-01T00:00:00.000Z" } }));
+  const old = await startRecording(ana);
+  await ana(`/api/recordings/${old.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+  const { volunteer } = await body(await ana("/api/me"));
+  // her erasure stops after its record: the consent, the draft and the invitation are still there (the server
+  // stopped at that moment, say)
+  await pause();
+  const erasedAt = new Date().toISOString();
+  await env.TAKES.put(`erasures/${volunteer}.json`, JSON.stringify({ volunteer, erased_at: erasedAt, reason: "withdrawn" }));
+  // takes whose recording.json went with the part that was deleted
+  await env.TAKES.put(`recordings/${volunteer}/r0orphan0old/s01_001.wav`, goodTake(), { customMetadata: { recorded_at: new Date(Date.parse(erasedAt) - 1000).toISOString() } });
+  await pause();
+  // an admin invites her again before the clean-up has run. The page shows her the terms, because her consent is over
+  await changeInvite(env, "ana@example.org", true);
+  assert.equal((await body(await ana("/api/me"))).consent, null);
+  assert.equal((await body(await ana("/api/recordings"))).recordings.length, 1, "what is not deleted yet is still hers to see");
+  await pause();
+  const fresh = await startRecording(ana, 1);
+  assert.notEqual(fresh.id, old.id, "the draft from before the deletion is not handed back to record into");
+  await ana(`/api/recordings/${fresh.id}/takes/s01_002`, { method: "PUT", body: goodTake() });
+  const consent = stored(env, `volunteers/${volunteer}/consent.json`);
+  assert.ok(consent.accepted_at > erasedAt);
+  assert.deepEqual(consent.earlier, [], "the new consent carries nothing of the one that was deleted");
+  const hers = () => [...env.TAKES.objects.keys()].filter((key) => key.startsWith(`recordings/${volunteer}/`)).sort();
+  assert.deepEqual(hers(), [`recordings/${volunteer}/${fresh.id}/recording.json`, `recordings/${volunteer}/${fresh.id}/s01_002.wav`],
+    "accepting again deleted what the deletion still owed, before the new consent was written");
+  await idle();
+  env.mails.length = 0;
+  assert.deepEqual(await finishErasures(env), { finished: 0, markers: 0 }, "nothing is left for the clean-up");
+  await idle();
+  assert.deepEqual(hers().length, 2, "what she made since stays");
+  assert.deepEqual(stored(env, "config/invites.json").emails, ["ana@example.org"], "her new invitation stays");
+  assert.equal((await body(await ana("/api/me"))).consent_current, true);
+  assert.deepEqual(env.mails, [], "no receipt of a deletion to someone who is back");
+
+  // takes without their recording.json are dated by themselves: the old one goes, hers of today stays
+  await env.TAKES.put(`recordings/${volunteer}/r0orphan0old/s01_001.wav`, goodTake(), { customMetadata: { recorded_at: new Date(Date.parse(erasedAt) - 1000).toISOString() } });
+  await env.TAKES.delete(`recordings/${volunteer}/${fresh.id}/recording.json`);
+  assert.deepEqual(await finishErasures(env), { finished: 1, markers: 0 });
+  assert.deepEqual(hers(), [`recordings/${volunteer}/${fresh.id}/s01_002.wav`]);
+});
+
+test("a finished erasure of someone who never accepted the terms does not speak of a consent", async () => {
+  const { ana, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  env.receiptRetryMs = [1, 1];
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": "2026-11-01T00:00:00.000Z" } }));
+  const { volunteer } = await body(await ana("/api/me"));
+  await env.TAKES.put(`erasures/${volunteer}.json`, JSON.stringify({ volunteer, erased_at: new Date().toISOString(), reason: "withdrawn" }));
+  assert.deepEqual(await finishErasures(env), { finished: 1, markers: 0 });
+  await idle();
+  const receipt = env.mails.at(-1);
+  assert.equal(receipt.to, "ana@example.org");
+  assert.doesNotMatch(receipt.text, /Your consent ended|The record of your consent/);
+  assert.match(receipt.text, /Your invitation and your sign-ins/);
+});
+
+test("a warning about an unused account that is long past is sent again, not acted on", async () => {
+  const { ana, env } = setup();
+  const { removeInactive } = await import("../src/worker.js");
+  await startRecording(ana, 1, "Ana");
+  const { volunteer } = await body(await ana("/api/me"));
+  await idle();
+  env.mails.length = 0;
+  const now = Date.now() + 1200 * DAY;
+  // a record of a warning from long ago is in the storage (the site was off, or someone put an old record back)
+  await env.TAKES.put(`volunteers/${volunteer}/seen.json`, JSON.stringify({ month: "2026-12", warned_at: new Date(now - 200 * DAY).toISOString() }));
+  assert.deepEqual(await removeInactive(env, now), { warned: 1, erased: 0 }, "she is told again first");
+  assert.ok(env.TAKES.objects.has(`volunteers/${volunteer}/consent.json`));
+  assert.deepEqual(await removeInactive(env, now + 29 * DAY), { warned: 0, erased: 0 });
+  assert.deepEqual(await removeInactive(env, now + 30 * DAY), { warned: 0, erased: 1 });
+});
+
+// ---- what the third independent check of December 2026 added ----
+
+test("a later deletion under a newer invitation is finished too, and the admins hear of the withdrawal whatever fails", async (t) => {
+  const { ana, rev, env } = setup();
+  const { eraseVolunteer, finishErasures } = await import("../src/worker.js");
+  env.ADMINS = "boss@example.org";
+  env.receiptRetryMs = [1, 1];
+  // an admin ends ana's invitation and erases her data, of which a recording had been accepted
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  const first = await eraseVolunteer(env, "ana@example.org", { reason: "ended" });
+  await pause();
+  // she is invited again and signs in, but does not accept the terms. Then she deletes her account herself
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": new Date().toISOString() } }));
+  await env.TAKES.put(`volunteers/${anaId}/seen.json`, JSON.stringify({ month: "2026-12" }));
+  await pause();
+  await idle();
+  env.mails.length = 0;
+  t.mock.method(console, "error", () => {});
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.put = async (key, ...rest) => {
+    if (key === "config/invites.json") throw new Error("storage: PUT failed with HTTP 503");
+    return put(key, ...rest);
+  };
+  const answer = await body(await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } }));
+  env.TAKES.put = put;
+  await idle();
+  assert.equal(answer.pending, true, "the invitation could not be ended");
+  const marker = stored(env, `erasures/${anaId}.json`);
+  assert.equal(marker.erased_at, first.erased_at, "the record keeps the time of the deletion: the training counts from it");
+  assert.equal(marker.reason, "withdrawn");
+  assert.ok(marker.withdrawn_at > first.erased_at);
+  assert.equal(marker.written_at, marker.withdrawn_at, "and says when it was last written");
+  const told = env.mails.filter((mail) => mail.to === "boss@example.org");
+  assert.equal(told.length, 1, "the admins are told at once, before anything else can fail");
+  assert.match(told[0].text, /the site had deleted it on \d{1,2} [A-Z][a-z]+ \d{4}; its owner has now asked for the deletion, which withdraws their consent/);
+
+  // her invitation is newer than the first deletion but older than this one: the clean-up ends it
+  env.mails.length = 0;
+  assert.deepEqual(await finishErasures(env, Date.now() + 1000), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual(stored(env, "config/invites.json").emails, []);
+  const receipt = env.mails.find((mail) => mail.to === "ana@example.org").text;
+  assert.match(receipt, /you withdrew your consent and asked us to delete what we keep about you\. The Quenya Voices account of this e-mail address had already been deleted on \d{1,2} [A-Z][a-z]+ \d{4}; what was still there went on \d{1,2} [A-Z][a-z]+ \d{4}\. Keep this e-mail/);
+  assert.match(receipt, /- The record of your consent had already been deleted on \d{1,2} [A-Z][a-z]+ \d{4} \(a proof of it is kept, see below\)\./);
+  assert.match(receipt, /we stop offering it within one month/);
+  assert.equal(env.mails.filter((mail) => mail.to === "boss@example.org").length, 1, "and the admins once more");
+  assert.deepEqual(await finishErasures(env, Date.now() + 2000), { finished: 0, markers: 0 });
+});
+
+test("someone who came back and leaves again: the receipt tells their two times here apart, and the admins are told", async () => {
+  const { ana, rev, env } = setup();
+  const { eraseVolunteer } = await import("../src/worker.js");
+  env.ADMINS = "boss@example.org";
+  const anaId = await acceptedRecording(ana, rev, "Ana");
+  const first = await eraseVolunteer(env, "ana@example.org", { reason: "ended" });
+  await pause();
+  await ana("/api/consent", { method: "POST", json: { accepted: all } }); // back: she accepts again and records nothing
+  await pause();
+  await idle();
+  env.mails.length = 0;
+  assert.equal((await body(await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } }))).deleted, true);
+  await idle();
+  const marker = stored(env, `erasures/${anaId}.json`);
+  assert.equal(marker.consent, undefined, "nothing was accepted this time");
+  assert.deepEqual(marker.earlier.map((entry) => [entry.erased_at, entry.reason, entry.withdrawn_at]), [[first.erased_at, "withdrawn", marker.erased_at]]);
+  const receipt = env.mails.find((mail) => mail.to === "ana@example.org").text;
+  assert.match(receipt, /- Your consent ended, and its record was deleted\.\n/, "the proof that is kept is not of this consent");
+  assert.match(receipt, /- No recordings from this time\. Those of your earlier time here had been deleted on \d{1,2} [A-Z][a-z]+ \d{4}\./);
+  assert.doesNotMatch(receipt, /You had no recordings/);
+  assert.match(receipt, /- With that record, what you had agreed to in your earlier time here, and when\. A reviewer had accepted recordings of yours then, so they may be part of a trained model/);
+  assert.match(receipt, /we stop offering it within one month/);
+  const told = env.mails.filter((mail) => mail.to === "boss@example.org");
+  assert.equal(told.length, 1, "what the site had deleted before is withdrawn from now: the admins have a month");
+  assert.match(told[0].text, /its owner asked for it, which withdraws their consent/);
+});
+
+test("the admins' notice of a withdrawal keeps the earlier date of a models consent that was taken back", async () => {
+  const { erasureNotice } = await import("../src/consent.js");
+  const erased = { notify: true, reason: "withdrawn", erased_at: "2026-12-19T10:00:00.000Z", withdrawn_at: "2026-12-22T10:00:00.000Z" };
+  const text = erasureNotice({ ...erased, models_withdrawn_at: "2026-12-12T10:00:00.000Z" }).text;
+  assert.match(text, /stop offering it by 22 January 2027/);
+  assert.match(text, /A model file must go earlier, by 12 January 2027: this person had taken back their consent to the publication of the models on 12 December 2026\./);
+  assert.doesNotMatch(erasureNotice(erased).text, /must go earlier/);
+  assert.doesNotMatch(erasureNotice({ ...erased, models_withdrawn_at: "2026-12-22T10:00:00.000Z" }).text, /must go earlier/, "the same day: one date");
+});
+
+test("a deletion finished long after it began: the receipt says the second copy takes its week", async (t) => {
+  const { ana, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": "2026-11-01T00:00:00.000Z" } }));
+  const recording = await startRecording(ana);
+  await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+  const { volunteer } = await body(await ana("/api/me"));
+  await idle();
+  env.mails.length = 0;
+  // the server stopped right after it had written the record, and the clean-up did not run for ten days
+  await pause();
+  const erasedAt = new Date().toISOString();
+  await env.TAKES.put(`erasures/${volunteer}.json`, JSON.stringify({ volunteer, erased_at: erasedAt, reason: "withdrawn" }));
+  t.mock.method(console, "error", () => {});
+  assert.deepEqual(await finishErasures(env, Date.parse(erasedAt) + 10 * DAY), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual([...env.TAKES.objects.keys()].filter((key) => key.includes(volunteer)), [`erasures/${volunteer}.json`]);
+  assert.equal(env.mails.length, 1);
+  assert.match(env.mails[0].text, /It could not all be deleted at that moment: the site finished on /);
+  assert.match(env.mails[0].text, /All of it is gone from our storage now, and from its second copy within 7 days\./);
+  assert.match(env.mails[0].text, /- Your consent ended, and its record was deleted\.\n/);
+});
+
+test("a reviewer's own deletion that the storage refused is finished too, and they are told", async (t) => {
+  const { rev, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  env.receiptRetryMs = [1, 1];
+  const recording = await startRecording(rev);
+  await rev(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+  const { volunteer } = await body(await rev("/api/me"));
+  await idle();
+  env.mails.length = 0;
+  t.mock.method(console, "error", () => {});
+  const remove = env.TAKES.delete.bind(env.TAKES);
+  env.TAKES.delete = async () => { throw new Error("storage: DELETE failed with HTTP 503"); };
+  assert.equal((await body(await rev("/api/me", { method: "DELETE", json: { confirm: "delete" } }))).pending, true);
+  env.TAKES.delete = remove;
+  await idle();
+  // A session from before the deletion is still in the storage (it refused to delete it). They are named in
+  // the settings, so they sign in again: that is a new session. Their old consent does not count any more.
+  const erasedAt = Date.parse(stored(env, `erasures/${volunteer}.json`).erased_at);
+  await env.TAKES.put("auth/sessions/old.json", JSON.stringify({ email: "rev@example.org", created_at: new Date(erasedAt - 1000).toISOString(), expires_at: new Date(erasedAt + DAY).toISOString() }));
+  await pause();
+  await env.TAKES.put("auth/sessions/new.json", JSON.stringify({ email: "rev@example.org", created_at: new Date().toISOString(), expires_at: new Date(Date.now() + DAY).toISOString() }));
+  assert.equal((await body(await rev("/api/me"))).consent, null);
+  assert.equal((await rev(`/api/recordings/${recording.id}/takes/s01_002`, { method: "PUT", body: goodTake() })).status, 403);
+  env.mails.length = 0;
+  assert.deepEqual(await finishErasures(env, Date.now() + 1000), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual([...env.TAKES.objects.keys()].filter((key) => key.includes(volunteer)), [`erasures/${volunteer}.json`]);
+  assert.ok(!env.TAKES.objects.has("auth/sessions/old.json"), "the sign-in from before ended, as the deletion promised");
+  assert.ok(env.TAKES.objects.has("auth/sessions/new.json"), "the one they started since is theirs");
+  assert.equal(env.mails.length, 1);
+  assert.equal(env.mails[0].to, "rev@example.org");
+  assert.match(env.mails[0].text, /the site finished on /);
+  assert.match(env.mails[0].text, /named in the site's settings as a reviewer or admin, so it can still sign in/);
+  assert.deepEqual(await finishErasures(env, Date.now() + 2000), { finished: 0, markers: 0 });
+});
+
+test("the notice of a deletion reaches each admin: one whose mail fails is tried again, the others get it once", async (t) => {
+  const { ana, rev, env } = setup();
+  env.ADMINS = "boss@example.org, chief@example.org";
+  env.receiptRetryMs = [1, 1];
+  await acceptedRecording(ana, rev, "Ana");
+  await idle();
+  env.mails.length = 0;
+  t.mock.method(console, "error", () => {});
+  let refused = 0;
+  const send = env.sendMail;
+  env.sendMail = async (mail) => {
+    if (mail.to === "chief@example.org" && refused < 2) { refused += 1; throw Object.assign(new Error("421 try later"), { code: "ECONNECTION" }); }
+    return send(mail);
+  };
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await idle();
+  const notices = env.mails.filter((mail) => mail.subject === "Quenya Voices: an account with accepted recordings was deleted");
+  assert.deepEqual(notices.map((mail) => mail.to).sort(), ["boss@example.org", "chief@example.org"]);
+  assert.equal(refused, 2);
+});
+
+// ---- what the fourth independent check of December 2026 added ----
+
+test("the invitation a deletion was made under always goes; what is newer than the deletion is never deleted", async (t) => {
+  // Bob is a reviewer who is also on the invitation list. He deletes his account while the storage refuses the
+  // new list, signs in again (he is named in the settings), accepts the terms and records.
+  const { env } = setup();
+  const { eraseVolunteer, finishErasures } = await import("../src/worker.js");
+  env.REVIEWERS = "rev@example.org, bob@example.org";
+  const bob = asUser(env, "bob@example.org");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["bob@example.org"], invited_at: { "bob@example.org": "2026-11-01T00:00:00.000Z" } }));
+  await startRecording(bob);
+  const { volunteer } = await body(await bob("/api/me"));
+  await idle();
+  t.mock.method(console, "error", () => {});
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.put = async (key, ...rest) => {
+    if (key === "config/invites.json") throw new Error("storage: PUT failed with HTTP 503");
+    return put(key, ...rest);
+  };
+  const erased = await eraseVolunteer(env, "bob@example.org");
+  env.TAKES.put = put;
+  assert.deepEqual([erased.pending, erased.pending_invitation], [true, true]);
+  await pause();
+  const again = await startRecording(bob, 2);
+  await bob(`/api/recordings/${again.id}/takes/s02_001`, { method: "PUT", body: goodTake() });
+  await idle();
+  env.mails.length = 0;
+  const his = () => [...env.TAKES.objects.keys()].filter((key) => key.includes(volunteer) && !key.startsWith("erasures/")).sort();
+  const made = his();
+  assert.equal(made.length, 3, "a new consent, a recording and a take");
+
+  assert.deepEqual(await finishErasures(env, Date.now() + DAY), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual(stored(env, "config/invites.json").emails, [], "the invitation his deletion was to end is ended");
+  assert.deepEqual(his(), made, "what he made since is his");
+  assert.deepEqual(env.mails, [], "and he is back: no receipt of a deletion");
+  // later he is no reviewer any more: nothing of his is deleted because of that old deletion
+  env.REVIEWERS = "rev@example.org";
+  assert.deepEqual(await finishErasures(env, Date.now() + 2 * DAY), { finished: 0, markers: 0 });
+  assert.deepEqual(his(), made);
+  assert.deepEqual(env.mails, []);
+});
+
+test("a list from before invitations carried their time: what someone made since they came back is kept", async () => {
+  // v0.1.0 kept no time with an invitation, and already wrote records of deleted accounts. Ana was deleted,
+  // invited again and accepted the terms again, all before the times were kept.
+  const { ana, env } = setup();
+  const { finishErasures, removeOld, volunteerId } = await import("../src/worker.js");
+  const { maySignIn } = await import("../src/auth.js");
+  const volunteer = await volunteerId(env, "ana@example.org");
+  const erasedAt = new Date(Date.now() - 5 * DAY).toISOString();
+  await env.TAKES.put(`erasures/${volunteer}.json`, JSON.stringify({ volunteer, erased_at: erasedAt }));
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org", "bea@example.org"], invited_at: {} }));
+  const recording = await startRecording(ana);
+  await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
+  // bea was deleted and never came back: her undated invitation is the one her deletion had to end
+  const beaId = await volunteerId(env, "bea@example.org");
+  await env.TAKES.put(`erasures/${beaId}.json`, JSON.stringify({ volunteer: beaId, erased_at: erasedAt }));
+  await idle();
+  env.mails.length = 0;
+  const hers = () => [...env.TAKES.objects.keys()].filter((key) => key.includes(volunteer) && !key.startsWith("erasures/")).sort();
+  const before = hers();
+
+  const now = Date.now() + 1000;
+  assert.deepEqual(await finishErasures(env, now), { finished: 2, markers: 0 });
+  await idle();
+  assert.deepEqual(hers(), before, "nothing she made since she came back is deleted");
+  assert.deepEqual(stored(env, "config/invites.json").emails, [], "an invitation without a date counts as older than the deletion");
+  assert.equal(await maySignIn(env, "ana@example.org"), false);
+  assert.deepEqual(env.mails.map((mail) => mail.to), ["bea@example.org"], "bea is told that her deletion is finished; ana, who is back, gets no receipt");
+  // the admin invites her again, as the README says for an upgrade: she is in, with all of it
+  await changeInvite(env, "ana@example.org", true, now + 1000);
+  assert.equal(await maySignIn(env, "ana@example.org"), true);
+  assert.equal((await body(await ana("/api/recordings"))).recordings.length, 1);
+  assert.deepEqual(await finishErasures(env, now + DAY), { finished: 0, markers: 0 });
+  assert.deepEqual(hers(), before);
+  assert.equal(await removeOld(env, now + DAY), 0);
+});
+
+test("the notices to the admins: one that cannot be read, sent or deleted does not hold back the others", async (t) => {
+  const { env } = setup();
+  const { sendNotices, noticesWaiting } = await import("../src/worker.js");
+  env.ADMINS = "boss@example.org, chief@example.org";
+  const old = "2026-12-01T00:00:00.000Z";
+  const now = Date.parse("2026-12-02T00:00:00.000Z");
+  const notice = (to, text = "t") => JSON.stringify({ subject: "s", text, to, created_at: old });
+  // the first in the list was sent to everyone and could not be deleted then; the second cannot be read
+  await env.TAKES.put("notices/0a.json", notice([]));
+  await env.TAKES.put("notices/1b.json", "{ not json");
+  await env.TAKES.put("notices/ff.json", notice(["boss@example.org"], "the one that matters"));
+  const remove = env.TAKES.delete.bind(env.TAKES);
+  env.TAKES.delete = async (keys) => {
+    if ([keys].flat().includes("notices/0a.json")) throw new Error("storage: DELETE failed with HTTP 503");
+    return remove(keys);
+  };
+  await assert.rejects(sendNotices(env, now), SyntaxError, "what cannot be read is reported");
+  assert.deepEqual(env.mails.map((mail) => [mail.to, mail.text]), [["boss@example.org", "the one that matters"]]);
+  assert.deepEqual([...env.TAKES.objects.keys()].filter((key) => key.startsWith("notices/")), ["notices/0a.json"],
+    "the unreadable one is gone, the sent one is still refused");
+  env.mails.length = 0;
+  assert.equal(await sendNotices(env, now + DAY), 0, "and reported once only; the one that cannot be deleted is not sent again");
+  assert.deepEqual(env.mails, []);
+  env.TAKES.delete = remove;
+  assert.equal(await sendNotices(env, now + 2 * DAY), 0);
+  assert.equal(await noticesWaiting(env), 0);
+
+  // sent now, but the storage refuses to delete it or to mark it: it is not sent again the next day
+  await env.TAKES.put("notices/22.json", notice(["chief@example.org"]));
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.delete = async () => { throw new Error("storage: DELETE failed with HTTP 503"); };
+  env.TAKES.put = async () => { throw new Error("storage: PUT failed with HTTP 503"); };
+  assert.equal(await sendNotices(env, now), 0);
+  assert.equal(await sendNotices(env, now + DAY), 0);
+  env.TAKES.delete = remove;
+  env.TAKES.put = put;
+  assert.deepEqual(env.mails.map((mail) => mail.to), ["chief@example.org"], "once");
+
+  // the storage does not answer when a waiting notice is read: it stays, and is sent the next day
+  await env.TAKES.put("notices/2a.json", notice(["boss@example.org"], "kept through a bad day"));
+  const get = env.TAKES.get.bind(env.TAKES);
+  env.TAKES.get = async (key) => {
+    if (key === "notices/2a.json") throw new Error("storage: GET failed with HTTP 503");
+    return get(key);
+  };
+  env.mails.length = 0;
+  await assert.rejects(sendNotices(env, now), /storage: GET failed with HTTP 503/);
+  assert.ok(env.TAKES.objects.has("notices/2a.json"), "not thrown away");
+  env.TAKES.get = get;
+  assert.equal(await sendNotices(env, now + DAY), 0);
+  assert.deepEqual(env.mails.map((mail) => mail.text), ["kept through a bad day"]);
+  // nobody is named in ADMINS (a mistake in the settings): what waits keeps waiting
+  await env.TAKES.put("notices/2b.json", notice(["boss@example.org"]));
+  env.ADMINS = "";
+  env.mails.length = 0;
+  assert.equal(await sendNotices(env, now), 1);
+  assert.ok(env.TAKES.objects.has("notices/2b.json"));
+  env.ADMINS = "boss@example.org, chief@example.org";
+  assert.equal(await sendNotices(env, now), 0);
+  assert.deepEqual(env.mails.map((mail) => mail.to), ["boss@example.org"]);
+
+  // an admin whose mailbox refuses for days: the others are told after three days, with what to do
+  t.mock.method(console, "error", () => {});
+  await env.TAKES.put("notices/33.json", notice(["chief@example.org"]));
+  env.mails.length = 0;
+  const send = env.sendMail;
+  env.sendMail = async (mail) => {
+    if (mail.to === "chief@example.org") throw Object.assign(new Error("550 chief@example.org"), { code: "EENVELOPE" });
+    return send(mail);
+  };
+  assert.equal(await sendNotices(env, Date.parse(old) + 2 * DAY), 1, "still waiting, nothing to report yet");
+  await assert.rejects(sendNotices(env, Date.parse(old) + 4 * DAY), (err) => {
+    assert.match(err.code, /^the mailbox of an admin has not taken a notice about a deletion for more than 3 days: check ADMINS/);
+    assert.doesNotMatch(`${err.code} ${err.message}`, /@/, "no address in what is logged");
+    return true;
+  });
+  assert.equal(await noticesWaiting(env), 1, "it is kept");
+});
+
+test("an unused account whose deletion is under way is not warned about", async () => {
+  const { ana, env } = setup();
+  const { removeInactive } = await import("../src/worker.js");
+  await startRecording(ana);
+  const { volunteer } = await body(await ana("/api/me"));
+  await idle();
+  env.mails.length = 0;
+  // her deletion wrote its record and stopped; her consent record is still stored. Years pass without a clean-up
+  await pause();
+  await env.TAKES.put(`erasures/${volunteer}.json`, JSON.stringify({ volunteer, erased_at: new Date().toISOString(), reason: "withdrawn" }));
+  const later = Date.now() + (site.inactive_account_months + 2) * 31 * DAY;
+  assert.deepEqual(await removeInactive(env, later), { warned: 0, erased: 0 });
+  assert.deepEqual(env.mails, [], "her receipt said it was the site's last e-mail");
+});
+
+test("an invitation made while a deletion is under way is a new one, and stays", async () => {
+  const { env } = setup();
+  const { eraseVolunteer, finishErasures } = await import("../src/worker.js");
+  const begun = Date.now();
+  // the admin's invitation lands a moment after the deletion wrote its record
+  await changeInvite(env, "ana@example.org", true, begun + 50);
+  const erased = await eraseVolunteer(env, "ana@example.org", { now: new Date(begun) });
+  assert.equal(erased.pending, undefined);
+  assert.deepEqual(stored(env, "config/invites.json").emails, ["ana@example.org"]);
+  assert.deepEqual(await finishErasures(env, begun + DAY), { finished: 0, markers: 0 });
+  assert.deepEqual(stored(env, "config/invites.json").emails, ["ana@example.org"]);
+  // one from before the deletion ends with it
+  await changeInvite(env, "bea@example.org", true, begun - 50);
+  await eraseVolunteer(env, "bea@example.org", { now: new Date(begun) });
+  assert.deepEqual(stored(env, "config/invites.json").emails, ["ana@example.org"]);
+});
+
+test("inviting someone who is on the list already is a new invitation, with a new date", async () => {
+  const { env } = setup();
+  const { removeOld } = await import("../src/worker.js");
+  const old = Date.parse("2024-01-01T00:00:00Z");
+  await changeInvite(env, "ana@example.org", true, old);
+  await changeInvite(env, "bea@example.org", true, old);
+  const now = Date.now();
+  assert.deepEqual(await changeInvite(env, "ana@example.org", true, now), ["ana@example.org", "bea@example.org"]);
+  const list = stored(env, "config/invites.json");
+  assert.deepEqual(list.invited_at, { "ana@example.org": new Date(now).toISOString(), "bea@example.org": new Date(old).toISOString() });
+  assert.equal(await removeOld(env, now), 1, "the invitation nobody renewed runs out; the renewed one counts from today");
+  assert.deepEqual(stored(env, "config/invites.json").emails, ["ana@example.org"]);
+});
+
+test("a notice the admins could not be sent is kept, without a name, and sent by the daily clean-up", async (t) => {
+  const { ana, rev, env } = setup();
+  const { sendNotices, noticesWaiting } = await import("../src/worker.js");
+  env.ADMINS = "boss@example.org, chief@example.org";
+  env.receiptRetryMs = [1, 1];
+  await acceptedRecording(ana, rev, "Ana");
+  await idle();
+  env.mails.length = 0;
+  const logged = [];
+  t.mock.method(console, "error", (...args) => logged.push(args.join(" ")));
+  const send = env.sendMail;
+  env.sendMail = async (mail) => {
+    if (mail.to === "chief@example.org") throw Object.assign(new Error("550 chief@example.org"), { code: "ECONNECTION" });
+    return send(mail);
+  };
+  await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+  await idle();
+  assert.deepEqual(logged, ["the admins could not be told of a deletion: ECONNECTION"]);
+  assert.equal(env.mails.filter((mail) => mail.to === "boss@example.org").length, 1);
+  assert.equal(await noticesWaiting(env), 1);
+  const [key] = [...env.TAKES.objects.keys()].filter((name) => name.startsWith("notices/"));
+  const kept = stored(env, key);
+  assert.deepEqual(kept.to, ["chief@example.org"], "only who has not got it yet");
+  assert.match(kept.text, /stop offering it by /);
+  assert.doesNotMatch(JSON.stringify(kept), /ana@example\.org|Ana/, "it names nobody");
+
+  // the clean-up leaves a fresh notice alone (it may still be on its way), and sends it later
+  env.sendMail = send;
+  env.mails.length = 0;
+  assert.equal(await sendNotices(env, Date.now() + 60 * 1000), 1);
+  assert.deepEqual(env.mails, []);
+  assert.equal(await sendNotices(env, Date.now() + 2 * 3600 * 1000), 0);
+  assert.deepEqual(env.mails.map((mail) => mail.to), ["chief@example.org"], "boss had it already");
+  assert.equal(await noticesWaiting(env), 0);
+
+  // someone who is no admin any more is not written to; a notice whose admins have all left goes to those of
+  // today, because the date in it must reach someone
+  await env.TAKES.put("notices/old.json", JSON.stringify({ subject: "s", text: "t", to: ["gone@example.org", "boss@example.org"], created_at: "2026-01-01T00:00:00.000Z" }));
+  env.mails.length = 0;
+  assert.equal(await sendNotices(env), 0);
+  assert.deepEqual(env.mails.map((mail) => mail.to), ["boss@example.org"]);
+  await env.TAKES.put("notices/older.json", JSON.stringify({ subject: "s", text: "t", to: ["gone@example.org"], created_at: "2026-01-01T00:00:00.000Z" }));
+  env.mails.length = 0;
+  assert.equal(await sendNotices(env), 0);
+  assert.deepEqual(env.mails.map((mail) => mail.to).sort(), ["boss@example.org", "chief@example.org"]);
+  assert.equal(await noticesWaiting(env), 0);
+});
+
+test("one deletion the storage keeps refusing does not hold back the others", async (t) => {
+  const { ana, bea, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  await startRecording(ana);
+  await startRecording(bea);
+  const anaId = (await body(await ana("/api/me"))).volunteer;
+  const beaId = (await body(await bea("/api/me"))).volunteer;
+  await pause();
+  const erasedAt = new Date().toISOString();
+  for (const volunteer of [anaId, beaId]) {
+    await env.TAKES.put(`erasures/${volunteer}.json`, JSON.stringify({ volunteer, erased_at: erasedAt, reason: "withdrawn" }));
+  }
+  const first = [anaId, beaId].sort()[0];
+  const remove = env.TAKES.delete.bind(env.TAKES);
+  env.TAKES.delete = async (keys) => {
+    if ([keys].flat().some((key) => key.includes(first))) throw new Error("storage: DELETE failed with HTTP 503");
+    return remove(keys);
+  };
+  await assert.rejects(finishErasures(env), /storage: DELETE failed/, "the failure is still reported");
+  env.TAKES.delete = remove;
+  const other = first === anaId ? beaId : anaId;
+  assert.deepEqual([...env.TAKES.objects.keys()].filter((key) => key.includes(other)), [`erasures/${other}.json`], "the other one was finished");
+  assert.ok([...env.TAKES.objects.keys()].filter((key) => key.includes(first)).length > 1);
+  assert.deepEqual(await finishErasures(env), { finished: 1, markers: 0 });
+});
+
+test("a deletion finished close to the end of the copy's week says so; the receipt names an earlier date for the model file", async () => {
+  const { ana, env } = setup();
+  const { finishErasures } = await import("../src/worker.js");
+  const { erasureMail } = await import("../src/consent.js");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": "2026-11-01T00:00:00.000Z" } }));
+  await startRecording(ana);
+  const { volunteer } = await body(await ana("/api/me"));
+  await idle();
+  env.mails.length = 0;
+  await pause();
+  const erasedAt = new Date().toISOString();
+  await env.TAKES.put(`erasures/${volunteer}.json`, JSON.stringify({ volunteer, erased_at: erasedAt, reason: "withdrawn" }));
+  // 6 days and 2 hours later: the copy's next nightly run may come after its week for this record is over
+  assert.deepEqual(await finishErasures(env, Date.parse(erasedAt) + 6 * DAY + 2 * 3600 * 1000), { finished: 1, markers: 0 });
+  await idle();
+  assert.match(env.mails[0].text, /All of it is gone from our storage now, and from its second copy within 7 days\./);
+
+  const erased = { erased_at: "2026-12-22T10:00:00.000Z", deleted_at: "2026-12-22T10:00:00.000Z", reason: "withdrawn", proof_kept: true,
+    had_consent: true, recordings: 1, models_withdrawn_at: "2026-12-12T10:00:00.000Z" };
+  const text = erasureMail("ana@example.org", erased, { by: "volunteer" }).text;
+  assert.match(text, /we stop offering it within one month and train the next one without them\. The model file itself goes sooner: within one month of 12 December 2026, when you took back your consent to its publication\./);
+  assert.doesNotMatch(erasureMail("ana@example.org", { ...erased, models_withdrawn_at: undefined }, { by: "volunteer" }).text, /goes sooner/);
+});
+
+test("an invitation without a date does not come back to life after its account was deleted", async (t) => {
+  const { env } = setup();
+  const { eraseVolunteer, finishErasures, removeOld, volunteerId } = await import("../src/worker.js");
+  const { maySignIn } = await import("../src/auth.js");
+  // two invitations from before the times were kept
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org", "bea@example.org"], invited_at: {} }));
+  // ana's account is deleted, and the storage refuses the new invitation list
+  t.mock.method(console, "error", () => {});
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.put = async (key, ...rest) => {
+    if (key === "config/invites.json") throw new Error("storage: PUT failed with HTTP 503");
+    return put(key, ...rest);
+  };
+  assert.equal((await eraseVolunteer(env, "ana@example.org")).pending_invitation, true);
+  env.TAKES.put = put;
+  assert.equal(await maySignIn(env, "ana@example.org"), false);
+  assert.equal(await maySignIn(env, "bea@example.org"), true);
+  // the part of the clean-up that dates old invitations runs although the erasure is not finished yet
+  await removeOld(env);
+  const list = stored(env, "config/invites.json");
+  assert.deepEqual(Object.keys(list.invited_at), ["bea@example.org"], "only the invitation that still stands gets a date");
+  assert.equal(await maySignIn(env, "ana@example.org"), false, "hers stays ended");
+  assert.deepEqual(await finishErasures(env), { finished: 1, markers: 0 });
+  assert.deepEqual(stored(env, "config/invites.json").emails, ["bea@example.org"]);
+  assert.ok(await volunteerId(env, "ana@example.org"));
+});
+
+test("an unused account that cannot be handled is reported, and does not hold back the others", async (t) => {
+  const { ana, bea, env } = setup();
+  const { removeInactive } = await import("../src/worker.js");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org", "bea@example.org"],
+    invited_at: { "ana@example.org": new Date().toISOString(), "bea@example.org": new Date().toISOString() } }));
+  await startRecording(ana, 1, "Ana");
+  await startRecording(bea, 1, "Bea");
+  const anaId = (await body(await ana("/api/me"))).volunteer;
+  await idle();
+  env.mails.length = 0;
+  const later = Date.now() + (site.inactive_account_months + 2) * 31 * DAY;
+  // the mail server refuses ana's address; its answer names her
+  const send = env.sendMail;
+  env.sendMail = async (mail) => {
+    if (mail.to === "ana@example.org") throw Object.assign(new Error("550 ana@example.org rejected"), { code: "EENVELOPE" });
+    return send(mail);
+  };
+  const logged = [];
+  t.mock.method(console, "error", (...args) => logged.push(args.join(" ")));
+  // the run fails, so that the daily clean-up tells the admins, as the Privacy Notice says
+  await assert.rejects(removeInactive(env, later), { code: "EENVELOPE" });
+  assert.deepEqual(env.mails.map((mail) => mail.to), ["bea@example.org"], "the other account was warned all the same");
+  assert.deepEqual(logged, ["an unused account could not be handled: EENVELOPE"], "the log names nobody");
+  const seenKey = `volunteers/${anaId}/seen.json`;
+  assert.ok(!env.TAKES.objects.has(seenKey) || !stored(env, seenKey).warned_at, "she does not count as warned");
+  // the next day the mail server takes it: she is warned then, and her 30 days start then
+  env.sendMail = send;
+  assert.deepEqual(await removeInactive(env, later + DAY), { warned: 1, erased: 0 });
+  assert.equal(env.mails.at(-1).to, "ana@example.org");
+  assert.deepEqual(await removeInactive(env, later + 2 * DAY), { warned: 0, erased: 0 });
 });

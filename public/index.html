@@ -59,24 +59,34 @@ SPDX-License-Identifier: Apache-2.0
         <input id="credit-name" name="credit_name" maxlength="80" autocomplete="name">
       </p>
       <fieldset>
-        <legend>I confirm</legend>
+        <legend>Your choices</legend>
         <div id="statements"></div>
       </fieldset>
       <p class="muted">We e-mail you a receipt: what you agreed to, how to withdraw, and your other rights.</p>
       <p id="consent-error" class="warning" role="alert"></p>
       <button type="submit" class="primary">Accept</button>
+      <p class="muted">You do not have to accept. Under <i>My data</i> (above) you can download or delete what we keep
+        about you without accepting anything, and you can sign out.</p>
     </form>
 
     <section id="account" hidden>
       <h2>My data</h2>
       <dl class="facts">
         <dt>E-mail</dt><dd id="account-email"></dd>
-        <dt>Accepted</dt><dd id="account-accepted"></dd>
+        <dt>Terms accepted</dt><dd id="account-accepted"></dd>
       </dl>
       <form id="account-name-form" class="bar">
         <label for="account-name">Name to credit you by</label>
         <input id="account-name" maxlength="80" autocomplete="name">
         <button type="submit">Save</button>
+      </form>
+      <form id="account-models-form">
+        <h3>Publishing the trained models</h3>
+        <p><label><input id="account-models" type="checkbox"> <span id="account-models-text"></span></label></p>
+        <p class="muted">This choice stands apart from the rest: you can give it or take it back at any time, and your
+          recordings stay. If you take it back after a model that learned from your recordings was published, we stop
+          offering that model within one month. Copies other people already have cannot be recalled.</p>
+        <button type="submit">Save this choice</button>
       </form>
       <h3>Download</h3>
       <p>Everything we keep about you: your consent, your recordings and their reviews, and when you signed in.
@@ -86,9 +96,12 @@ SPDX-License-Identifier: Apache-2.0
         <button id="account-zip" type="button">Download my recordings (ZIP)</button>
       </div>
       <h3>Delete my account</h3>
-      <p>This deletes your consent, all your recordings and their reviews, also from backups, and ends your
-        invitation. Your recordings are left out of every future training. It cannot be undone, and models
-        already trained stay as they are. We e-mail you a receipt: what was deleted, and what is still kept.</p>
+      <p>This ends your consent and your invitation, and deletes all your recordings and their reviews: from our
+        storage at once, and from its second copy at the next nightly run. Your recordings are left out of every
+        training prepared afterwards. It cannot be undone. If a reviewer had accepted recordings of yours, we
+        keep a proof of what you had agreed to and when, without your address or name; and if a published model
+        learned from them, we stop offering it within one month (copies other people already have cannot be
+        recalled). We e-mail you a receipt: what was deleted, and what is still kept.</p>
       <form id="account-delete-form" class="bar">
         <label for="account-delete-confirm">Type <b>delete</b> to confirm</label>
         <input id="account-delete-confirm" autocomplete="off">

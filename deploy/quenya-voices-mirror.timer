@@ -1,14 +1,15 @@
 # SPDX-FileCopyrightText: 2026 Bruno Pacheco (https://bruno.pacheco.lu)
 # SPDX-License-Identifier: Apache-2.0
 
-# Every night, at a random moment between 3 and 4 (and at the next start, if the machine was off then), the second
-# copy of the storage is brought up to date.
+# Every night at 3 (and at the next start, if the machine was off then), the second copy of the storage is brought
+# up to date. Always at the same minute: the copy counts the days it keeps deleted things from one run to another
+# (keepFor in src/mirror.js), and people are told a number of days.
 [Unit]
 Description=Quenya Voices: bring the second copy of the storage up to date every day
 
 [Timer]
 OnCalendar=*-*-* 03:00
-RandomizedDelaySec=1h
+AccuracySec=1min
 Persistent=true
 
 [Install]

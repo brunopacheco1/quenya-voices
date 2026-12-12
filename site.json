@@ -1,19 +1,30 @@
 {
-  "_comment": "Who runs the site, shown in the Privacy Notice, Cookie Policy and Terms. build.py fills them in. Check every value before the first deploy. mail_provider: the company whose mail server sends the sign-in codes, with its country (for example \"Brevo (Sendinblue SAS, France)\"). backup_provider: the company that keeps the second copy of the storage, with where (for example \"Scaleway (Scaleway SAS, Paris, France)\"); backup_keep_days: how long the second copy keeps what was deleted from the storage, except deleted accounts, which leave it within a day. speech_targets: the goals shown on the Progress page, as rough guides (how good a voice gets also depends on how Quenya-TTS trains); the first one must be minimum_training_minutes.",
+  "_comment": "Who runs the site and the rules it keeps, shown in the Privacy Notice, Cookie Policy and Terms. build.py fills them in. Check every value before the first deploy. site_url: the site's own address, for the links in e-mails the site sends by itself. mail_provider: the company whose mail server sends the sign-in codes and receipts. mailbox_provider: the company that hosts the mailbox of contact_email. backup_provider: the company that keeps the second copy of the storage, with where; backup_keep_days: how long, at most, the second copy keeps what was deleted from the storage, counted from when it left the storage (below 2 there is no time to bring anything back); deleted accounts leave the copy at the next nightly run (src/mirror.js). recording_wait_days: how long a recording must have been accepted before a training uses it. minimum_volunteers and maximum_share_percent: the smallest group whose recordings are published as a voice. unused_redo_months, inactive_account_months, inactive_warning_days, erasure_marker_days, request_email_months: when data nobody uses is deleted (0 switches a rule off). consent_minimum_version: recordings of volunteers whose consent is older than this date are left out of training; move it only when the terms change what recordings are used for. speech_targets: the goals shown on the Progress page, as rough guides (how good a voice gets also depends on how Quenya-TTS trains); the first one must be minimum_training_minutes.",
   "controller": "Bruno Pacheco",
   "controller_address": "Luxembourg",
   "website": "https://bruno.pacheco.lu",
+  "site_url": "https://voices.pacheco.lu",
   "contact_email": "privacy@pacheco.lu",
   "country": "Luxembourg",
   "supervisory_authority": "Commission nationale pour la protection des données (CNPD)",
   "supervisory_authority_url": "https://cnpd.public.lu/",
   "mail_provider": "Brevo (Sendinblue SAS, Paris, France)",
+  "mailbox_provider": "Proton (Proton AG, Switzerland)",
   "project_url": "https://github.com/brunopacheco1/Quenya-TTS",
   "volunteers_issue_url": "https://github.com/brunopacheco1/quenya-voices/issues/7",
   "minimum_training_minutes": 60,
   "training_wait_days": 30,
+  "recording_wait_days": 30,
+  "minimum_volunteers": 5,
+  "maximum_share_percent": 50,
   "unused_invitation_months": 6,
   "unused_draft_months": 12,
+  "unused_redo_months": 12,
+  "inactive_account_months": 36,
+  "inactive_warning_days": 30,
+  "erasure_marker_days": 30,
+  "request_email_months": 6,
+  "consent_minimum_version": "2026-12-12",
   "backup_provider": "Gcore (in Sines, Portugal)",
   "backup_keep_days": 7,
   "speech_targets": [
@@ -33,5 +44,5 @@
       "about": "The goal: a voice that reads Quenya naturally. Several hours from the same volunteer help most."
     }
   ],
-  "last_updated": "2026-12-07"
+  "last_updated": "2026-12-12"
 }

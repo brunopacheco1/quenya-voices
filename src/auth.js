@@ -12,8 +12,9 @@
 //    or not, again for the timing.
 // 3. POST /api/auth/signout ends it.
 // With 8 digits, 5 tries a code and 10 codes a day, guessing for a whole year gets in about once in 5,000 times.
-// Every request checks the session and that the address is still invited, so removing an invitation (or erasing
-// an account) signs that person out everywhere; both also delete that person's codes and sessions (endSessions).
+// Every request checks the session and that the address may still sign in (maySignIn), so removing an invitation
+// signs that person out everywhere, and so does the deletion of their account, from the moment its record is
+// written; both also delete that person's codes and sessions (endSessions).
 //
 // Codes and tries are counted in storage, which has no atomic updates, so this server handles the sign-in requests
 // of one address one at a time (oneAtATime in background.js). That holds because it runs as a single process
@@ -26,12 +27,15 @@
 // Storage (encrypted, like everything else):
 //   auth/codes/<keyed e-mail hash>.json   {code_hash, expires_at, attempts, sent: [times]}
 //   auth/sessions/<token hash>.json       {email, created_at, expires_at}
-//   auth/decoy.json                       written by wrong tries when no code is waiting (see above); means nothing
+//   auth/decoy.json                       written by wrong tries when no code is waiting (see above): random bytes
+//   volunteers/<volunteer>/seen.json      {month, warned_at?}: the month of the last sign-in, for the rule that
+//                                         ends accounts nobody uses (removeInactive in worker.js)
 // Only hashes of the codes and tokens are stored.
 
 import { idle, later, oneAtATime } from "./background.js";
-import { isInvited, isPrivileged, validEmail } from "./invites.js";
-import { pseudonym } from "./storage.js";
+import { erasureOf, isAfter } from "./erasures.js";
+import { invitations, isPrivileged, validEmail } from "./invites.js";
+import { pseudonym, volunteerId } from "./storage.js";
 
 // On HTTPS the cookie's name starts with __Host-: browsers then only accept it from this very site, over HTTPS,
 // so another site under the same domain (anything.pacheco.lu) cannot plant a session of its own here. Local
@@ -43,7 +47,7 @@ const CODE_MINUTES = 15;
 const MAX_ATTEMPTS = 5;
 const CODES_PER_HOUR = 3;
 const CODES_PER_DAY = 10;
-const SESSION_DAYS = 30;
+export const SESSION_DAYS = 30;
 // Reviewers hear every recording that waits for review, and admins decide who gets in: their sign-in ends sooner,
 // so a browser left signed in, or a stolen cookie, is of use for a day at most.
 const PRIVILEGED_SESSION_DAYS = 1;
@@ -76,6 +80,11 @@ function randomToken() {
   return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
 }
 
+// 64 hex characters, like a SHA-256.
+function randomHex() {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+}
+
 function sameText(a, b) {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -104,6 +113,22 @@ export function sessionCookie(token, request, maxAgeSeconds) {
 
 const normalize = (email) => (typeof email === "string" ? email.trim().toLowerCase() : "");
 
+// Whether this address may sign in or, with `started` (the time a session began), stay signed in. It must be
+// invited: named in the site's settings as a reviewer or admin, or on the invitation list. And the deletion of
+// its account, if there was one, ends what is from before it at the moment its record is written (erasures.js):
+// an invitation made before it and a session started before it do not count any more, also while the storage
+// still holds them. Someone who is invited again starts afresh, and so does a reviewer or admin who signs in
+// again.
+export async function maySignIn(env, email, started = null) {
+  const target = normalize(email);
+  const privileged = isPrivileged(env, target);
+  const invite = privileged ? null : (await invitations(env)).find((entry) => entry.email === target);
+  if (!privileged && !invite) return false;
+  const erasure = await erasureOf(env, await volunteerId(env, target));
+  if (started !== null && !isAfter(erasure, started)) return false;
+  return privileged || isAfter(erasure, invite.invited_at);
+}
+
 // The e-mail of the signed-in person (lower case), or null. On localhost, DEV_EMAIL signs in without a code.
 export async function volunteerEmail(request, env, now = Date.now()) {
   if (env.DEV_EMAIL && LOCAL_HOSTS.has(new URL(request.url).hostname)) return env.DEV_EMAIL.toLowerCase();
@@ -111,7 +136,7 @@ export async function volunteerEmail(request, env, now = Date.now()) {
   if (!token || token.length > 100) return null;
   const session = await readJson(env, `auth/sessions/${await sha256(token)}.json`);
   if (!session || Date.parse(session.expires_at) < now) return null;
-  return (await isInvited(env, session.email)) ? session.email : null;
+  return (await maySignIn(env, session.email, session.created_at)) ? session.email : null;
 }
 
 export { idle };
@@ -129,7 +154,7 @@ export async function startSignIn(env, form, now = Date.now()) {
 
 // E-mails a new code to an invited address, unless it already got CODES_PER_HOUR or CODES_PER_DAY.
 async function sendCode(env, email, now) {
-  if (!(await isInvited(env, email))) return;
+  if (!(await maySignIn(env, email))) return;
   const key = await codeKey(env, email);
   const code = await oneAtATime(key, async () => {
     const previous = await readJson(env, key);
@@ -146,9 +171,10 @@ async function sendCode(env, email, now) {
     return fresh;
   });
   if (!code) return;
+  // The code is not in the subject: the mail provider's list of sent e-mails keeps subject lines.
   await env.sendMail({
     to: email,
-    subject: `Your Quenya Voices sign-in code: ${spaced(code)}`,
+    subject: "Your Quenya Voices sign-in code",
     text: [
       `Your sign-in code for Quenya Voices is ${spaced(code)}.`,
       "",
@@ -174,21 +200,45 @@ export async function verifySignIn(env, form, request, now = Date.now()) {
       return true;
     }
     // Every wrong try writes once: the count of tries if a code is waiting, otherwise a record that means
-    // nothing. So the time the answer takes does not tell whether a code was sent to this address.
+    // nothing (random bytes: nothing about the address or the code that was typed). So the time the answer
+    // takes does not tell whether a code was sent to this address.
     if (waiting) await writeJson(env, key, { ...stored, attempts: stored.attempts + 1 });
-    else await writeJson(env, DECOY_KEY, { code_hash: given, expires_at: new Date(now).toISOString(), attempts: 0, sent: [] });
+    else await writeJson(env, DECOY_KEY, { code_hash: randomHex(), expires_at: new Date(now).toISOString(), attempts: 0, sent: [] });
     return false;
   });
   if (!right) return wrong;
-  if (!(await isInvited(env, email))) return wrong;
   const token = randomToken();
   const days = isPrivileged(env, email) ? PRIVILEGED_SESSION_DAYS : SESSION_DAYS;
-  await writeJson(env, `auth/sessions/${await sha256(token)}.json`, {
-    email,
-    created_at: new Date(now).toISOString(),
-    expires_at: new Date(now + days * DAY_MS).toISOString(),
+  const volunteer = await volunteerId(env, email);
+  // One at a time with everything else that changes this person's data, an erasure above all. An erasure that
+  // came first has ended the invitation: no session then. One that comes after ends this session with the rest.
+  const signedIn = await oneAtATime(`volunteer:${volunteer}`, async () => {
+    if (!(await maySignIn(env, email))) return false;
+    await writeJson(env, `auth/sessions/${await sha256(token)}.json`, {
+      email,
+      // when it is written, not when the request began: a sign-in that waited behind the deletion of the same
+      // account must not look older than that deletion, or it would be over at once (maySignIn)
+      created_at: new Date(Math.max(now, Date.now())).toISOString(),
+      expires_at: new Date(now + days * DAY_MS).toISOString(),
+    });
+    await writeSeen(env, volunteer, now);
+    return true;
   });
+  if (!signedIn) return wrong;
   return { status: 200, body: { signed_in: true }, cookie: sessionCookie(token, request, days * 24 * 3600) };
+}
+
+// Keeps the month of the last sign-in (not the day): accounts nobody uses for a long time are ended after a
+// warning (removeInactive in worker.js). Signing in also takes back such a warning.
+const writeSeen = (env, volunteer, now) => writeJson(env, `volunteers/${volunteer}/seen.json`,
+  { month: new Date(now).toISOString().slice(0, 7) });
+
+// The same note without a sign-in: for someone who cannot sign in any more (their invitation was ended, their
+// data kept) and who answered the warning by e-mail (admin.js keep).
+export async function noteSignIn(env, email, now = Date.now()) {
+  const volunteer = await volunteerId(env, email);
+  // one at a time with everything else that changes this volunteer's data: removeInactive writes this record too
+  await oneAtATime(`volunteer:${volunteer}`, () => writeSeen(env, volunteer, now));
 }
 
 export async function signOut(env, request) {
@@ -230,22 +280,50 @@ export async function endSessions(env, email) {
   for (const { key } of await sessionRecords(env, email)) await env.TAKES.delete(key);
 }
 
-// Deletes sessions that ended, and code records once their last code is a day old (the daily limit needs them
-// until then). Run daily by server.js.
+// Every session in the storage, with the scrambled id of its owner: [{key, volunteer, created_at}]. For the
+// daily clean-up, which deletes the sessions that the deletion of an account had to end and the storage refused
+// then (finishErasures in worker.js): it knows the id, not the address.
+export async function sessionOwners(env) {
+  const found = [];
+  let cursor;
+  do {
+    const page = await env.TAKES.list({ prefix: "auth/sessions/", cursor });
+    for (const object of page.objects) {
+      const record = await readJson(env, object.key);
+      if (record?.email) found.push({ key: object.key, volunteer: await volunteerId(env, record.email), created_at: record.created_at });
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return found;
+}
+
+// Deletes sessions that ended, and the times codes were sent once they are a day old (the daily limit needs
+// them until then): so no such time is kept for more than two days. Run daily by server.js.
 export async function removeExpired(env, now = Date.now()) {
   for (const prefix of ["auth/codes/", "auth/sessions/"]) {
     let cursor;
     do {
       const page = await env.TAKES.list({ prefix, cursor });
       for (const object of page.objects) {
-        const record = await readJson(env, object.key);
-        const expired = prefix === "auth/codes/"
-          ? (record?.sent || []).every((time) => now - Date.parse(time) > DAY_MS)
-            && !(record?.expires_at && Date.parse(record.expires_at) > now)
-          : !record || Date.parse(record.expires_at) < now;
-        if (expired) await env.TAKES.delete(object.key);
+        if (prefix === "auth/codes/") await removeOldCodeTimes(env, object.key, now);
+        else {
+          const record = await readJson(env, object.key);
+          if (!record || Date.parse(record.expires_at) < now) await env.TAKES.delete(object.key);
+        }
       }
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor);
   }
+}
+
+// One code record: drops the sending times older than a day, and the whole record when nothing is left and
+// no code is waiting. One at a time with the sign-in requests of that address, which use the same record.
+function removeOldCodeTimes(env, key, now) {
+  return oneAtATime(key, async () => {
+    const record = await readJson(env, key);
+    const sent = (record?.sent || []).filter((time) => now - Date.parse(time) <= DAY_MS);
+    const waiting = Boolean(record?.expires_at) && Date.parse(record.expires_at) > now;
+    if (!sent.length && !waiting) await env.TAKES.delete(key);
+    else if (sent.length !== (record.sent || []).length) await writeJson(env, key, { ...record, sent });
+  });
 }

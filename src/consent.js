@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // The consent volunteers give before recording: kept as short as possible; the details are in the Privacy Notice
-// and the Terms (legal/). Each volunteer's consent.json keeps the exact wording they accepted. The version is the
-// date in site.json, so changing the legal pages (and that date) asks everyone to accept again.
+// and the Terms (legal/). Each volunteer's consent.json keeps the exact wording they were shown and which
+// statements they ticked. The version is the date in site.json, so changing the legal pages (and that date) asks
+// everyone to accept again.
 //
-// Each time a consent is stored, the volunteer gets a receipt by e-mail (receiptMail): what they agreed to and
-// when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
+// The statements are kept apart on purpose (GDPR art. 7(2)): a confirmation (age, own voice), the consent itself
+// (training, published audio, and the comparison of voices before a release, which this project treats as
+// needing explicit consent), the Terms (a contract), and a separate, optional consent to publishing the trained
+// models themselves, which is the one step that cannot be undone. That last one can be given or taken back
+// later under My data.
+//
+// Each time a consent is stored or changed, the volunteer gets a receipt by e-mail (receiptMail): what they agreed
+// to and when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
 // When their account is deleted they get a second receipt (erasureMail): what was deleted and what is still kept.
 
 import site from "../site.json" with { type: "json" };
@@ -19,39 +26,107 @@ export const USE = "training-only";
 
 // [label](link) is shown as a link.
 export const INTRO = [
-  "Your recordings stay private: we use the ones a reviewer accepts only to train open Quenya voices, and never "
-    + "publish them. The published voice is an artificial one, and its licence forbids imitating real people.",
-  "You can download your recordings (and publish them yourself if you like) and ask for erasure at any time under "
-    + "My data: we then delete them, also from backups, and leave them out of all future training.",
+  "Your recordings stay private: we use the ones a reviewer accepts only to train Quenya voices, and never "
+    + "publish them. What we publish is audio made with those voices and, only if you agree to it below, the "
+    + "trained voices themselves. A published voice is an artificial one, and its licence forbids imitating real "
+    + "people.",
+  "You can download your recordings (and publish them yourself if you like) and delete your account at any time "
+    + "under My data: we then delete your recordings from our storage at once, from its second copy at the next "
+    + "nightly run, and leave them out of all future training.",
+  "How we handle your data: [Privacy Notice](privacy.html).",
 ];
 
+// What a volunteer ticks, each with its own box. required: needed to record at all.
 export const STATEMENTS = [
-  "I am 18 or older, and the voice I record is my own.",
-  "I agree that my submitted recordings are used to train speech models that are published openly, and I "
-    + "understand that a trained model may still produce speech that sounds like me. I accept the "
-    + "[Terms](terms.html) and have read the [Privacy Notice](privacy.html).",
+  { id: "own_voice", required: true, text: "I am 18 or older, and the voice I record is my own." },
+  {
+    id: "training",
+    required: true,
+    text: "I consent to my submitted recordings being used to train speech models for Quenya, and to audio made "
+      + "with those models being published. I also consent to this check: before anything is published, numbers "
+      + "that describe the sound of my voice (a voiceprint) are computed from my recordings and compared with the "
+      + "published voice, only to make sure that it does not sound like me.",
+  },
+  { id: "terms", required: true, text: "I accept the [Terms](terms.html)." },
+  {
+    id: "models",
+    required: false,
+    text: "Optional: I also consent to the trained models themselves being published openly. I understand that a "
+      + "published model cannot be recalled, and that it may still produce speech that sounds like me.",
+  },
 ];
 
-// Checks a consent form ({credit_name, agree}) and returns the record to store, or {error}.
-// previous: the volunteer's earlier consent, if any (the terms changed since).
+// Checks a consent form ({credit_name, accepted: {own_voice, training, terms, models}}) and returns the record
+// to store, or {error}. previous: the volunteer's earlier consent, if any (the terms changed since).
 export function consentRecord(form, email, previous = null, now = new Date()) {
-  if (!form || form.agree !== true) return { error: "Tick both statements to go on." };
+  const ticked = form?.accepted || {};
+  if (STATEMENTS.some((statement) => statement.required && ticked[statement.id] !== true)) {
+    return { error: "Tick the first three statements to go on." };
+  }
   const creditName = cleanName(form.credit_name);
   if (creditName === undefined) return { error: "The name is too long (80 characters at most)." };
+  const accepted = Object.fromEntries(STATEMENTS.map((statement) => [statement.id, ticked[statement.id] === true]));
+  // The consent to publishing the models is taken back by not giving it again, too. Either way the time it was
+  // taken back stays on record until it is given again: a published model must go within a month of it.
+  const tookBack = !accepted.models
+    && (previous?.models_withdrawn_at || (previous?.accepted?.models === true ? now.toISOString() : null));
   return {
     email,
     credit_name: creditName || null,
     licence: USE,
     consent_version: CONSENT_VERSION,
-    statements: [...INTRO, ...STATEMENTS],
+    intro: INTRO,
+    statements: STATEMENTS.map(({ id, text }) => ({ id, text, agreed: accepted[id] })),
+    accepted,
     accepted_at: now.toISOString(),
-    earlier: previous ? [...(previous.earlier || []), { consent_version: previous.consent_version, licence: previous.licence, accepted_at: previous.accepted_at }] : [],
+    ...(tookBack ? { models_withdrawn_at: tookBack } : {}),
+    earlier: previous ? [...(previous.earlier || []), {
+      consent_version: previous.consent_version,
+      licence: previous.licence,
+      accepted_at: previous.accepted_at,
+      accepted: previous.accepted,
+    }] : [],
   };
+}
+
+// The record with the consent to publishing the models given (true) or taken back (false). When it is taken
+// back, models_withdrawn_at says since when: from then, a published model that learned from this volunteer must
+// leave the project's pages within a month (quenya_tts.volunteers reads it). Giving it again clears that.
+export function withModels(consent, agreed, now = new Date()) {
+  const accepted = { ...consent.accepted, models: agreed === true };
+  const { models_withdrawn_at: withdrawnBefore, ...rest } = consent;
+  const record = {
+    ...rest,
+    accepted,
+    statements: (consent.statements || []).map((statement) => (statement.id === "models" ? { ...statement, agreed: accepted.models } : statement)),
+    models_changed_at: now.toISOString(),
+  };
+  if (!accepted.models && consent.accepted?.models === true) record.models_withdrawn_at = now.toISOString();
+  else if (!accepted.models && withdrawnBefore) record.models_withdrawn_at = withdrawnBefore;
+  return record;
 }
 
 // Whether a stored consent covers recording now: the current terms, for training only.
 export function consentCurrent(consent) {
   return Boolean(consent) && consent.consent_version === CONSENT_VERSION && consent.licence === USE;
+}
+
+// What is kept of a consent after an erasure, when recordings had been accepted: the proof of what was agreed
+// and when, without e-mail address or name.
+export function consentProof(consent) {
+  return {
+    consent_version: consent.consent_version,
+    licence: consent.licence,
+    accepted_at: consent.accepted_at,
+    accepted: consent.accepted,
+    models_changed_at: consent.models_changed_at,
+    // when the consent to publishing the models was taken back, if it was: the month for a published model runs
+    // from then, whatever the account was deleted for later
+    ...(consent.models_withdrawn_at ? { models_withdrawn_at: consent.models_withdrawn_at } : {}),
+    intro: consent.intro,
+    statements: consent.statements,
+    earlier: consent.earlier,
+  };
 }
 
 // The trimmed name, "" for none, or undefined if it is too long.
@@ -62,92 +137,320 @@ export function cleanName(name) {
 
 // A stored time (ISO, UTC) as British English writes it: "8 December 2026 at 14:05 UTC".
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-export const whenUtc = (iso) => `${DAY.format(new Date(iso))} at ${iso.slice(11, 16)} UTC`;
+export const dayUtc = (iso) => DAY.format(new Date(iso));
+export const whenUtc = (iso) => `${dayUtc(iso)} at ${iso.slice(11, 16)} UTC`;
 
-// The receipt e-mailed after a consent is stored: {to, subject, text}. origin: the site's address, for the links.
+const footer = () => [
+  `${site.controller}, ${site.controller_address} (${site.website}) is responsible for your data.`,
+  `Contact: ${site.contact_email}`,
+];
+
+const complaint = () => `- Complain to a data protection authority: in ${site.country} the ${site.supervisory_authority} `
+  + `(${site.supervisory_authority_url}), or the one where you live or work.`;
+
+// The receipt e-mailed after a consent is stored or changed: {to, subject, text}. origin: the site's address,
+// for the links. The subject says nothing about what the e-mail is about: the mail provider's list of sent
+// e-mails keeps subject lines.
 export function receiptMail(record, origin) {
   const page = (name) => `${origin}/${name}`;
   const plain = (text) => text.replace(/\[([^\]]+)\]\(([a-z-]+\.html)\)/g, (_, label, name) => `${label} (${page(name)})`);
-  const when = whenUtc(record.accepted_at);
   const myData = `${origin}/#my-data`;
+  const agreed = record.statements.filter((statement) => statement.agreed);
+  const notAgreed = record.statements.filter((statement) => !statement.agreed);
   return {
     to: record.email,
-    subject: "Your consent to Quenya Voices: receipt",
+    subject: "Quenya Voices: your receipt",
     text: [
-      `This is the receipt of your consent. On ${when} you accepted the terms of Quenya Voices `
+      `This is the receipt of your consent. On ${whenUtc(record.accepted_at)} you accepted the terms of Quenya Voices `
         + `(version ${record.consent_version}) with this e-mail address. Keep this e-mail: it is your own proof.`,
+      ...(record.models_changed_at ? [`On ${whenUtc(record.models_changed_at)} you changed your choice about the `
+        + "publication of the trained models; this receipt shows your choices as they are now."] : []),
+      "",
+      "WHAT WE TOLD YOU",
+      ...(record.intro || []).map((line) => `- ${plain(line)}`),
       "",
       "WHAT YOU AGREED TO",
-      ...record.statements.map((statement) => `- ${plain(statement)}`),
+      ...agreed.map((statement) => `- ${plain(statement.text)}`),
+      ...(notAgreed.length ? ["", "WHAT YOU DID NOT AGREE TO", ...notAgreed.map((statement) => `- ${plain(statement.text)}`),
+        `You can change this under My data: ${myData}`] : []),
       "",
       `Name to credit you by: ${record.credit_name || "none"}`,
       "",
       "HOW TO WITHDRAW",
       "You can withdraw your consent at any time, free of charge and without giving a reason:",
       `${myData} (sign in, then "Delete my account").`,
-      "That erases your consent, your recordings and their reviews, and leaves them out of every future "
-        + "training. Models already trained stay as they are. If you cannot sign in, write to "
-        + `${site.contact_email} and we do it for you.`,
+      "That ends your consent and erases your recordings and their reviews, and leaves them out of every future "
+        + "training. If a reviewer had accepted recordings of yours, we keep a proof of what you had agreed to and "
+        + "when, without your e-mail address or name. If a published model learned from your recordings, we stop "
+        + "offering it within one month; copies that other people already have cannot be recalled. If you cannot "
+        + `sign in, write to ${site.contact_email} and we do it for you.`,
+      ...(record.accepted?.models ? ["You can also take back only the consent to publishing the trained models, on the same page."] : []),
       "",
       "YOUR OTHER RIGHTS",
       `- See and download everything we keep about you, your recordings included: ${myData}`,
       "- Correct the name you are credited by: on the same page.",
       `- Ask us to restrict how your data is used, or object to it: write to ${site.contact_email}.`,
-      `- Complain to a data protection authority: in ${site.country} the ${site.supervisory_authority} `
-        + `(${site.supervisory_authority_url}), or the one where you live or work.`,
+      complaint(),
       "All of this is free of charge, and we answer within one month.",
       "",
       `The details: ${page("privacy.html")} and ${page("terms.html")}`,
       "",
-      `${site.controller}, ${site.controller_address} (${site.website}) is responsible for your data.`,
-      `Contact: ${site.contact_email}`,
+      ...footer(),
     ].join("\n"),
   };
 }
 
-// The receipt e-mailed when an account is deleted: {to, subject, text}. erased: what eraseVolunteer returned.
-// by: "volunteer" (Delete my account on the site) or "admin" (admin.js, for someone who could not sign in).
-// origin: the site's address, for the link; admin.js has none. It is the last e-mail to that address: the caller
-// holds the address only until this is sent.
+// The receipt e-mailed when an account is deleted: {to, subject, text}. erased: what eraseVolunteer returned
+// ({erased_at, proof_kept, had_consent, recordings, credit_name, pending, ...}), so the receipt says what was
+// really deleted; or what finishErasures found when it finished a deletion that had stopped (finished_at).
+// by: "volunteer" (Delete my account on the site), "admin" (admin.js, for someone who could not sign in), "ended"
+// (an admin ended the invitation and chose to erase) or "inactive" (nobody signed in for a long time, after a
+// warning). origin: the site's address, for the link; admin.js has none. It is the last e-mail the site sends to
+// that address: the caller holds the address only until this is sent.
 export function erasureMail(email, erased, { origin, by = "volunteer" } = {}) {
-  const how = by === "admin" ? "by us, as you asked" : 'as you asked under "Delete my account"';
+  const how = {
+    volunteer: 'as you asked under "Delete my account"',
+    admin: "by us, as you asked",
+    asked: "as you asked",
+    ended: "by us, because your invitation was ended",
+    inactive: `because nobody signed in for ${site.inactive_account_months} months and after the warning we sent you`,
+  }[by];
+  const asked = ["volunteer", "admin", "asked"].includes(by);
+  // A withdrawal that came after the site had deleted the account for another reason: little is left to delete,
+  // but from now a published model must go.
+  const late = Boolean(erased.withdrawn_at) && erased.withdrawn_at !== erased.erased_at;
+  const withdrawal = asked || late;
+  // None found now: an earlier deletion had taken them, of this same account (already_erased_at) or of an earlier
+  // time here, of which a proof of consent is kept (earlier_proof_at).
+  const recordings = erased.recordings === null ? "Your recordings and their reviews, if any were still there."
+    : erased.recordings === 1 ? "Your recording and its reviews."
+      : erased.recordings ? `Your ${erased.recordings} recordings and their reviews.`
+        : erased.already_erased_at
+          ? `Your recordings${erased.proof_kept ? "" : ", if you had any,"} had already been deleted on ${dayUtc(erased.already_erased_at)}.`
+          : erased.earlier_proof_at
+            ? `No recordings from this time. Those of your earlier time here had been deleted on ${dayUtc(erased.earlier_proof_at)}.`
+            : "You had no recordings.";
+  // its record went before: with an earlier try of this deletion, or when the site had deleted the account
+  const consent = erased.consent_gone_before ? `The record of your consent had already been deleted on ${dayUtc(erased.already_erased_at)}`
+    : withdrawal ? "Your consent ended, and its record was deleted" : "The record of your consent";
+  const copies = "Copies that other people already have cannot be recalled.";
+  // the consent to publishing the models was taken back before this withdrawal: its month began then
+  const modelsFirst = Boolean(erased.models_withdrawn_at)
+    && Date.parse(erased.models_withdrawn_at) < Date.parse(erased.withdrawn_at || erased.deleted_at || erased.erased_at);
+  // a proof of a consent stays: of the one that ends now, or of one from an earlier time here
+  const proof = erased.proof_kept || Boolean(erased.earlier_proof_at);
+  // Where the deletion stands in the storage and in its second copy.
+  const gone = erased.pending
+    ? "Our storage did not answer for part of it. What is left there is deleted as soon as it answers again (the "
+      + `site tries every day), and leaves the second copy of the storage at the latest ${site.backup_keep_days} days after that.`
+    : erased.copy_waits
+      ? `All of it is gone from our storage now, and from its second copy within ${site.backup_keep_days} days.`
+      : "All of it is gone from our storage now, and from its second copy at the next nightly run.";
   return {
     to: email,
-    subject: "Your Quenya Voices account was deleted: receipt",
+    subject: "Quenya Voices: your receipt",
     text: [
-      `This is the receipt of your request. On ${whenUtc(erased.erased_at)} the Quenya Voices account of this `
-        + `e-mail address was deleted, ${how}. Keep this e-mail: it is your own proof.`,
+      late
+        ? `This is a receipt. On ${whenUtc(erased.withdrawn_at)} you withdrew your consent and asked us to delete what `
+          + `we keep about you. The Quenya Voices account of this e-mail address had already been deleted on `
+          + `${dayUtc(erased.erased_at)}; what was still there went ${erased.finished_at ? `on ${dayUtc(erased.finished_at)}` : "now"}. `
+          + "Keep this e-mail: it is your own proof."
+        : `This is a receipt. On ${whenUtc(erased.deleted_at || erased.erased_at)} the Quenya Voices account of this `
+          + `e-mail address was deleted, ${how}.`
+          + `${erased.finished_at ? ` It could not all be deleted at that moment: the site finished on ${dayUtc(erased.finished_at)}.` : ""}`
+          + " Keep this e-mail: it is your own proof.",
       "",
       "WHAT WAS DELETED",
-      "- Your consent and the name you were credited by.",
-      "- All your recordings and their reviews.",
-      "- Your invitation and your sign-ins: this address can no longer sign in.",
-      "They are gone from our storage now, and from its second copy within a day. Your recordings are left out "
-        + "of every future training.",
+      ...(erased.had_consent ? [`- ${consent}${erased.proof_kept ? " (a proof of it is kept, see below)" : ""}.`] : []),
+      ...(erased.credit_name ? ["- The name you were credited by."] : []),
+      `- ${recordings}`,
+      erased.still_listed
+        ? "- Your sign-ins. This address is named in the site's settings as a reviewer or admin, so it can still sign in."
+        : "- Your invitation and your sign-ins: this address can no longer sign in.",
+      `${gone} Nothing of it is used in a training prepared from now on; one that had already fetched its `
+        + "recordings, at most a day before it started, may still finish.",
       "",
       "WHAT IS STILL KEPT",
-      "- A record that the account was deleted: a scrambled identifier and the time, without your e-mail address "
-        + "or name. With it, the copies of your recordings made for training are deleted too.",
-      ...(erased.proof_kept ? ["- With that record, what you had agreed to and when. A reviewer had accepted "
-        + "recordings of yours, so they may be part of a trained model: we keep this proof of your consent for as "
-        + "long as such a model is published."] : []),
-      "- Models already trained stay as they are.",
+      "- A record that the account was deleted: a scrambled identifier, the time and the reason, without your e-mail "
+        + `address or name. ${proof ? "With it, the copies of your recordings made for training are deleted too."
+          : `It is deleted after ${site.erasure_marker_days} days, and from the second copy of the storage within ${site.backup_keep_days} days after that.`}`,
+      ...(proof ? [`- With that record, what you had agreed to${erased.proof_kept ? "" : " in your earlier time here"}, and when. `
+        + `A reviewer had accepted recordings of yours${erased.proof_kept ? "" : " then"}, so they may be part of a trained `
+        + "model: we keep this proof of your consent for as long as such a model is published, and to answer legal claims.",
+      withdrawal
+        ? "- If a published model learned from your recordings, we stop offering it within one month and train the "
+          + "next one without them."
+          + `${modelsFirst ? ` The model file itself goes sooner: within one month of ${dayUtc(erased.models_withdrawn_at)}, `
+            + "when you took back your consent to its publication." : ""} ${copies}`
+        : erased.models_withdrawn_at
+          ? `- You had taken back your consent to the publication of the models on ${dayUtc(erased.models_withdrawn_at)}: `
+            + "if a published model learned from your recordings, we stop offering it within one month of that day. "
+            + `The next one is trained without them. ${copies}`
+          : "- If a published model learned from your recordings, it stays published, because you did not withdraw "
+            + "your consent; the next one is trained without them. If you want us to stop offering it, write to "
+            + `${site.contact_email}: we then do so within one month. ${copies}`] : []),
+      ...(erased.credit_name ? ["- If a voice that is already published credits you by name, that release keeps the name. "
+        + "Later ones do not."] : []),
       "- Our mail provider keeps a list of the e-mails it sent you, this one included, for up to one month.",
-      "We have not kept your e-mail address, so this is the last e-mail you get from us.",
+      `- If you wrote to us by e-mail, those messages stay in our mailbox for up to ${site.request_email_months} months after our answer.`,
+      erased.still_listed
+        ? "Your address stays in the site's settings for as long as you are a reviewer or admin."
+        : erased.pending
+          ? `Once that is done, the site has not kept your e-mail address. ${erased.pending_invitation
+            ? "It may then send you one more e-mail to say so; that would be its last." : "This is the last e-mail it sends you."}`
+          : "The site itself has not kept your e-mail address, so this is the last e-mail it sends you.",
       "",
-      "IF YOU DID NOT ASK FOR THIS",
-      `Write to ${site.contact_email} at once. What was deleted cannot be brought back, but we can look into `
-        + "what happened.",
+      withdrawal ? "IF YOU DID NOT ASK FOR THIS" : "IF YOU THINK THIS WAS A MISTAKE",
+      `Write to ${site.contact_email}${withdrawal ? " at once" : ""}. What was deleted cannot be brought back, but we `
+        + "can look into what happened.",
       "",
       "YOUR RIGHTS",
       `- Ask us anything about your data: write to ${site.contact_email}. It is free of charge, and we answer `
         + "within one month.",
-      `- Complain to a data protection authority: in ${site.country} the ${site.supervisory_authority} `
-        + `(${site.supervisory_authority_url}), or the one where you live or work.`,
+      complaint(),
       ...(origin ? ["", `The details: ${origin}/privacy.html`] : []),
       "",
-      `${site.controller}, ${site.controller_address} (${site.website}) is responsible for your data.`,
-      `Contact: ${site.contact_email}`,
+      ...footer(),
+    ].join("\n"),
+  };
+}
+
+// The same day of the next month, or that month's last day if it is shorter: never later than a calendar month
+// (31 January gives 28 February, not 3 March). quenya_tts.volunteers counts the same way.
+export function oneMonthAfter(time) {
+  const date = new Date(time);
+  const day = date.getUTCDate();
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  date.setUTCDate(Math.min(day, lastDay));
+  return date;
+}
+
+// What the admins are told when a deletion leaves them work to do (erased.notify): accepted recordings went with
+// it, so the next voice must be trained without them, and after a withdrawal a published model that learned from
+// them must leave the project's pages within the month the Privacy Notice promises. {subject, text}, or null
+// when there is nothing to do. It names nobody. `erased` is what eraseVolunteer returns.
+export function erasureNotice(erased) {
+  if (!erased.notify) return null;
+  const withdrawn = erased.reason === "withdrawn";
+  // the month runs from the withdrawal, which can be later than the deletion
+  const since = erased.withdrawn_at || erased.erased_at;
+  const how = {
+    withdrawn: erased.withdrawn_at && erased.withdrawn_at !== erased.erased_at
+      ? `the site had deleted it on ${dayUtc(erased.erased_at)}; its owner has now asked for the deletion, which withdraws their consent`
+      : "its owner asked for it, which withdraws their consent",
+    ended: "an admin ended the invitation and chose to erase the data",
+    inactive: `nobody had signed in for ${site.inactive_account_months} months, and the warning went unanswered`,
+  }[erased.reason];
+  return {
+    subject: "Quenya Voices: an account with accepted recordings was deleted",
+    text: [
+      `On ${whenUtc(since)} an account with accepted recordings was deleted: ${how}.`
+        + `${erased.finished_at ? ` The site finished this deletion on ${dayUtc(erased.finished_at)}: it could not be `
+          + "finished at once. If you were told of it before, this is the same one." : ""}`,
+      "",
+      "WHAT TO DO",
+      '- Train the next voice without these recordings. "python -m quenya_tts.volunteers check -o <your download '
+        + 'folder> --runs <your runs folder>" deletes the copies on your computer and the models trained on them, '
+        + "without fetching anything (add --release <folder> for each release you keep outside the runs folder); "
+        + "every download leaves them out.",
+      withdrawn
+        ? `- If a published model learned from these recordings, stop offering it by ${dayUtc(oneMonthAfter(since).toISOString())}: `
+          + "the Privacy Notice promises one month. Copies that other people already have cannot be recalled."
+          + (erased.models_withdrawn_at && Date.parse(erased.models_withdrawn_at) < Date.parse(since)
+            ? ` A model file must go earlier, by ${dayUtc(oneMonthAfter(erased.models_withdrawn_at).toISOString())}: this `
+              + `person had taken back their consent to the publication of the models on ${dayUtc(erased.models_withdrawn_at)}.`
+            : "")
+        : erased.models_withdrawn_at
+          ? `- This person had taken back their consent to the publication of the models on ${dayUtc(erased.models_withdrawn_at)}: `
+            + "a published model file that learned from these recordings must still go by "
+            + `${dayUtc(oneMonthAfter(erased.models_withdrawn_at).toISOString())}, as the e-mail of that day said.`
+          : "- A published model that learned from these recordings may stay: this person did not withdraw their "
+            + "consent. If they write and ask, erase them again with admin.js: that records the withdrawal, and a "
+            + "published model must then go within one month.",
+      "",
+      "This e-mail names nobody. The download for training prints the scrambled identifier of the account.",
+    ].join("\n"),
+  };
+}
+
+// What the admins are told when a volunteer with accepted recordings takes back only their consent to the
+// publication of the trained models: {subject, text}. since: when they did (ISO). It names nobody.
+export function modelsNotice(since) {
+  return {
+    subject: "Quenya Voices: a consent to publishing the models was taken back",
+    text: [
+      `On ${whenUtc(since)} a volunteer with accepted recordings took back their consent to the publication of the `
+        + "trained models. Their account and their recordings stay.",
+      "",
+      "WHAT TO DO",
+      `- If a published model file learned from their recordings, stop offering it by ${dayUtc(oneMonthAfter(since).toISOString())}: `
+        + "the Privacy Notice promises one month. Copies that other people already have cannot be recalled.",
+      '- Publish a model file again only if it was trained without them: "python -m quenya_tts.volunteers download '
+        + '--for-models" leaves them out. Their recordings stay in use for training, and audio made with the '
+        + "models may still be published.",
+      '- A model file you had prepared for publication and not published yet: "python -m quenya_tts.volunteers check '
+        + '--runs <your runs folder>" deletes it (add --release <folder> for one you keep outside the runs folder).',
+      "",
+      "This e-mail names nobody. The download for training prints the scrambled identifier of the account.",
+    ].join("\n"),
+  };
+}
+
+// The warning e-mailed to someone who has not signed in for a long time: {to, subject, text}. since: the month
+// of their last sign-in ("2026-12"), or of their consent; eraseOn: the day (ISO) their account is deleted unless
+// they sign in before. canSignIn: false for someone whose invitation was ended while their data was kept: they
+// can only answer by e-mail (the admin then notes it with "admin.js keep").
+export function inactivityMail(email, { since, eraseOn, canSignIn = true }) {
+  return {
+    to: email,
+    subject: "Quenya Voices: do you want to keep your account?",
+    text: [
+      `You last used Quenya Voices in ${new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${since}-01T00:00:00Z`))}. `
+        + `We keep recordings and e-mail addresses only while people use their account: after ${site.inactive_account_months} months `
+        + "without a sign-in we ask, and then delete.",
+      "",
+      ...(canSignIn ? [
+        "TO KEEP YOUR ACCOUNT",
+        `Sign in at ${site.site_url} before ${dayUtc(eraseOn)}. Nothing else is needed.`,
+      ] : [
+        "TO KEEP YOUR RECORDINGS IN USE",
+        `Your invitation was ended, so you cannot sign in. Write to ${site.contact_email} before ${dayUtc(eraseOn)} and `
+          + "say that you want them kept: we then note it, as if you had signed in.",
+      ]),
+      "",
+      "IF YOU DO NOTHING",
+      `On ${dayUtc(eraseOn)} we delete your account, your recordings and their reviews, and leave them out of every `
+        + "future training. You then get a receipt, as for any deleted account.",
+      "",
+      ...(canSignIn ? [`If you cannot sign in, or have a question, write to ${site.contact_email}.`, ""] : []),
+      ...footer(),
+    ].join("\n"),
+  };
+}
+
+// E-mailed when an admin ends an invitation and keeps the person's data: {to, subject, text}.
+export function invitationEndedMail(email) {
+  return {
+    to: email,
+    subject: "Quenya Voices: about your account",
+    text: [
+      "Your invitation to Quenya Voices was ended, so this e-mail address can no longer sign in.",
+      "",
+      "WHAT IS STILL KEPT",
+      "Your consent and your recordings are kept as before, and recordings a reviewer accepted stay in use for "
+        + "training, as you agreed. They are kept until you ask us to delete them. And as for every account: when "
+        + `nobody has signed in for ${site.inactive_account_months} months, we write to you, and delete them `
+        + `${site.inactive_warning_days} days later unless you answer.`,
+      "",
+      "YOUR RIGHTS",
+      `- You can no longer use "My data" on the site. To get a copy of your data and recordings, to withdraw your `
+        + `consent, or to have everything deleted, write to ${site.contact_email}. It is free of charge, and we `
+        + "answer within one month.",
+      complaint(),
+      "",
+      ...footer(),
     ].join("\n"),
   };
 }

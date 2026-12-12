@@ -4,7 +4,7 @@
 // Where the site keeps everything: an S3 bucket (Gcore object storage in Luxembourg), or a folder for local
 // development. Both offer the small interface the API uses:
 //   get(key)                                -> {key, size, body, customMetadata, json(), text()} or null
-//   put(key, bytes | string, {customMetadata})
+//   put(key, bytes | string, {customMetadata, plainMetadata})   (plainMetadata: Encrypted only, see there)
 //   delete(key | [keys])
 //   list({prefix, cursor, include})         -> {objects: [{key, size, customMetadata?}], truncated, cursor}
 // Encrypted wraps either one: every object, and its metadata, is encrypted with AES-256-GCM before it leaves the
@@ -240,14 +240,68 @@ export async function pseudonym(env, text) {
   return Buffer.from(digest).toString("hex");
 }
 
+// The name a person's objects are stored under: a keyed hash of their e-mail address (16 hex characters).
+export async function volunteerId(env, email) {
+  return (await pseudonym(env, `volunteer:${email}`)).slice(0, 16);
+}
+
+// ---- The site's mark on its records of deleted accounts (erasures/<volunteer>.json) ----
+//
+// The second copy of the storage (mirror.js) deletes what a deleted account had as soon as it sees that account's
+// record. It has no STORAGE_KEY, so it cannot open the record: without a mark it could not tell a record the
+// site wrote from an object that someone who broke into the storage gave that name, to make the copy delete a
+// volunteer's recordings at once. So the site puts a mark next to each record, readable without STORAGE_KEY:
+// the time the record was written, and a keyed hash (HMAC-SHA256) of the volunteer's id and that time. The key
+// of that hash is derived from STORAGE_KEY, one way (ERASURE_MARK_KEY: "mirror.js key" prints it for the copy's
+// settings). Whoever has it can check and make marks, and nothing else: it opens no object and names nobody.
+
+// The key for the marks, base64: 32 bytes derived from STORAGE_KEY.
+export async function erasureMarkKey(env) {
+  await importKey(env.STORAGE_KEY); // the same check of the key
+  const raw = await crypto.subtle.importKey("raw", Buffer.from(env.STORAGE_KEY, "base64"), "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: new TextEncoder().encode("quenya-voices erasure marks") },
+    raw, 256,
+  );
+  return Buffer.from(bits).toString("base64");
+}
+
+async function markHash(markKey, volunteer, time) {
+  const raw = Buffer.from(markKey || "", "base64");
+  if (raw.byteLength !== 32) throw new Error("ERASURE_MARK_KEY must be the 32 bytes that \"mirror.js key\" prints, base64-encoded");
+  const key = await crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`erasure:${volunteer}:${time}`));
+  return Buffer.from(digest).toString("base64url");
+}
+
+// The mark for a record written at `time` (ISO): "<time> <hash>".
+export async function erasureMark(markKey, volunteer, time) {
+  return `${time} ${await markHash(markKey, volunteer, time)}`;
+}
+
+// When the record of this volunteer was written (milliseconds), if the mark is the site's; otherwise null.
+export async function erasureMarkTime(markKey, volunteer, mark) {
+  const [time, hash, ...rest] = typeof mark === "string" ? mark.split(" ") : [];
+  if (!time || !hash || rest.length || Number.isNaN(Date.parse(time))) return null;
+  const expected = await markHash(markKey, volunteer, time);
+  // both are hashes of fixed length: comparing them tells nothing about the key
+  if (expected.length !== hash.length) return null;
+  let different = 0;
+  for (let i = 0; i < expected.length; i += 1) different |= expected.charCodeAt(i) ^ hash.charCodeAt(i);
+  return different === 0 ? Date.parse(time) : null;
+}
+
 export class Encrypted {
   constructor(inner, key) {
     this.inner = inner;
     this.key = key;
   }
 
+  // Every object the site (or the training script) writes carries sealed metadata, even when it is empty. One
+  // without it was changed inside the storage: that is an error, not "no metadata" (accepted seconds would
+  // silently count as zero).
   async openMetadata(meta, key) {
-    if (!meta?.sealed) return {};
+    if (!meta?.sealed) throw new Error("a stored object has no sealed metadata: changed, or not written by the site");
     return JSON.parse(new TextDecoder().decode(await unseal(this.key, Buffer.from(meta.sealed, "base64"), "metadata", key)));
   }
 
@@ -257,9 +311,11 @@ export class Encrypted {
     return stored(key, await unseal(this.key, object.body, "object", key), await this.openMetadata(object.customMetadata, key));
   }
 
-  async put(key, value, { customMetadata = {} } = {}) {
+  // plainMetadata is stored next to the sealed metadata, readable by whoever can read the storage: only for what
+  // must be read without STORAGE_KEY and says nothing about anyone (the mark on an erasure record).
+  async put(key, value, { customMetadata = {}, plainMetadata = {} } = {}) {
     const sealed = Buffer.from(await seal(this.key, toBytes(JSON.stringify(customMetadata)), "metadata", key)).toString("base64");
-    await this.inner.put(key, await seal(this.key, toBytes(value), "object", key), { customMetadata: { sealed } });
+    await this.inner.put(key, await seal(this.key, toBytes(value), "object", key), { customMetadata: { ...plainMetadata, sealed } });
   }
 
   delete(keys) {

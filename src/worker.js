@@ -17,10 +17,17 @@
 //   reference/<line id>.wav                              TTS reading of a line for Listen (quenya_tts.volunteers)
 //   queue/<volunteer>/<recording>                        marker: submitted and waiting for a reviewer
 //   accepted/<volunteer>/<recording>                     marker: accepted, with its seconds of speech
-//   erasures/<volunteer>.json                            a volunteer deleted their account: drop their local copies.
-//                                                        If recordings of theirs were accepted, it keeps what they
-//                                                        had agreed to and when, without e-mail or name
+//   erasures/<volunteer>.json                            an account was deleted, when and why (withdrawn, ended,
+//                                                        inactive): drop their local copies. If recordings of
+//                                                        theirs were accepted, it keeps what they had agreed to
+//                                                        and when, without e-mail or name. It carries the site's
+//                                                        mark, which the second copy checks (storage.js)
 //   stats/milestones.json                                when the accepted speech first reached the training minimum
+//   stats/rules.json                                     the rules the training must keep (writeRules), for Quenya-TTS
+//   volunteers/<volunteer>/seen.json                     the month of the last sign-in (auth.js), for removeInactive
+//   config/key-check.json                                opens only with the right STORAGE_KEY (checkKey)
+//   notices/<id>.json                                    an e-mail to the admins that is not sent to all of them
+//                                                        yet (noticeAdmins); it names nobody
 //   config/invites.json, auth/...                         who is invited, sign-in codes and sessions (auth.js)
 // A reviewer is named in a recording's history by their own <volunteer> id, never by e-mail address.
 // <volunteer> is a keyed hash of the e-mail (volunteerId), so the e-mail itself appears only inside encrypted
@@ -34,8 +41,11 @@
 // Volunteers:
 //   GET  /api/me                                    who is signed in, their consent (or null), the consent text
 //   GET  /api/me/contribution                       the volunteer's accepted, waiting and draft minutes
-//   POST /api/consent                               accept the terms: {credit_name, agree}; e-mails a receipt
+//   POST /api/consent                               accept the terms: {credit_name, accepted: {own_voice, training,
+//                                                   terms, models}}; e-mails a receipt
 //   POST /api/me/name                               change the name to be credited by: {credit_name}
+//   POST /api/me/models                             give or take back the consent to publishing the trained
+//                                                   models: {models}; e-mails a receipt
 //   GET  /api/me/export                             all data kept about the volunteer (audio: the takes URLs)
 //   DELETE /api/me                                  {confirm: "delete"}: erase the account and every recording;
 //                                                   e-mails a receipt
@@ -55,18 +65,26 @@
 // Admins only (the e-mails in ADMINS):
 //   GET  /api/admin/invites                         invited e-mails
 //   POST /api/admin/invites                         {email}: invite
-//   DELETE /api/admin/invites                       {email}: remove the invitation
+//   DELETE /api/admin/invites                       {email, data}: end the invitation. data ("erase" or "keep") is
+//                                                   needed when the person has accepted the terms; they are told
 // For someone who cannot sign in any more, the admin answers a request for their data or its erasure on the server,
 // with admin.js: it calls exportVolunteer and eraseVolunteer below.
 
-import { codesSentTo, endSessions, removeExpired, sessionsOf, signOut, startSignIn, verifySignIn, volunteerEmail } from "./auth.js";
+import {
+  SESSION_DAYS, codesSentTo, endSessions, removeExpired, sessionOwners, sessionsOf, signOut, startSignIn, verifySignIn,
+  volunteerEmail,
+} from "./auth.js";
 import { busy, later, oneAtATime, withRetries } from "./background.js";
-import { pseudonym } from "./storage.js";
+import { erasureOf, isAfter, writtenAt } from "./erasures.js";
+import { erasureMark, erasureMarkKey, volunteerId } from "./storage.js";
 import site from "../site.json" with { type: "json" };
 import {
-  CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentRecord, erasureMail, receiptMail,
+  CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentProof, consentRecord, erasureMail,
+  erasureNotice, inactivityMail, invitationEndedMail, modelsNotice, receiptMail, withModels,
 } from "./consent.js";
-import { changeInvite, invitations, isInvited, listInvites, validEmail } from "./invites.js";
+import {
+  changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, validEmail,
+} from "./invites.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
 import { REASONS, checkReview } from "../public/lib/review.js";
@@ -113,9 +131,7 @@ async function loadScript(env) {
   return script;
 }
 
-export async function volunteerId(env, email) {
-  return (await pseudonym(env, `volunteer:${email}`)).slice(0, 16);
-}
+export { volunteerId };
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -189,9 +205,10 @@ async function recordingsOf(env, volunteer) {
   return recordings.filter(Boolean).sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
+// Random, so that the name of a recording does not tell the storage provider when it was started.
 function newRecordingId() {
-  const random = crypto.getRandomValues(new Uint8Array(3));
-  return `r${Date.now().toString(36)}${[...random].map((b) => b.toString(36).padStart(2, "0")).join("")}`;
+  const random = crypto.getRandomValues(new Uint8Array(9));
+  return `r${[...random].map((b) => b.toString(36).padStart(2, "0")).join("")}`;
 }
 
 // no-store: a voice must not stay behind in the browser's cache, on a shared computer for example.
@@ -202,7 +219,7 @@ function audio(object) {
 }
 
 async function putTake(request, env, volunteer, recording, lineId) {
-  const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
+  const consent = await standingConsent(env, volunteer);
   if (!consentCurrent(consent)) return error(403, "Accept the terms before recording.");
   if (!canRecord(recording, lineId)) {
     return error(409, recording.status === "redo"
@@ -261,7 +278,7 @@ async function handleRecording(request, env, volunteer, recordingId, rest) {
 
   if (rest === "/submit" && method === "POST") {
     if (!["draft", "redo"].includes(recording.status)) return error(409, "This recording was already submitted.");
-    if (!consentCurrent(await readJson(env, `volunteers/${volunteer}/consent.json`))) {
+    if (!consentCurrent(await standingConsent(env, volunteer))) {
       return error(403, "Accept the terms before submitting.");
     }
     const { sessions } = await loadScript(env);
@@ -312,8 +329,9 @@ async function handleReview(request, env, reviewer, rest) {
     const waiting = await Promise.all(markers.map(async (marker) => {
       const [, volunteer, recordingId] = marker.key.split("/");
       const recording = await readJson(env, `recordings/${volunteer}/${recordingId}/recording.json`);
+      if (!recording || recording.status !== "submitted" || await beingErased(env, volunteer)) return false;
       const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
-      return recording && recording.status === "submitted" && {
+      return {
         volunteer,
         name: consent?.credit_name || null,
         id: recording.id,
@@ -327,7 +345,7 @@ async function handleReview(request, env, reviewer, rest) {
     // The names come from the consent records, so a name the volunteer corrected shows at once.
     const accepted = await Promise.all(Object.values(await acceptedTotals(env)).map(async (entry) => ({
       ...entry,
-      name: (await readJson(env, `volunteers/${entry.volunteer}/consent.json`))?.credit_name || null,
+      name: (await standingConsent(env, entry.volunteer))?.credit_name || null,
     })));
     return json({
       waiting: waiting.filter(Boolean).sort((a, b) => a.submitted_at.localeCompare(b.submitted_at)),
@@ -342,7 +360,9 @@ async function handleReview(request, env, reviewer, rest) {
   const recording = await readJson(env, key);
   // Reviewers reach a recording only while it waits for them: not drafts, not lines being recorded again, and
   // not what is already decided.
-  if (!recording || recording.status !== "submitted") return error(404, "No such submission waiting for review.");
+  if (!recording || recording.status !== "submitted" || await beingErased(env, volunteer)) {
+    return error(404, "No such submission waiting for review.");
+  }
 
   if (lineId && method === "GET") {
     if (!LINE_ID.test(lineId)) return error(404, "Not found.");
@@ -362,6 +382,16 @@ async function handleReview(request, env, reviewer, rest) {
     });
   }
   if (method !== "POST") return error(405, "Method not allowed.");
+  // Nobody decides on their own recording when someone else can: only a site with a single reviewer (the person
+  // who runs it, trying it out with their own voice) lets them.
+  const reviewers = new Set((env.REVIEWERS || "").split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean));
+  if (volunteer === await volunteerId(env, reviewer) && reviewers.size > 1) {
+    return error(403, "This is your own recording: another reviewer decides on it.");
+  }
+  // Nothing is accepted for training without its volunteer's consent on record, and still standing.
+  if (!(await standingConsent(env, volunteer))) {
+    return error(409, "This volunteer has no consent on record, so the recording cannot be reviewed.");
+  }
   // Lines already accepted in an earlier round stay accepted; only the rest is reviewed now.
   const reviewable = takes.map((take) => take.id).filter((id) => recording.review?.[id]?.status !== "good");
   const result = checkReview(await requestJson(request), takes.map((take) => take.id), reviewable);
@@ -466,59 +496,402 @@ export async function exportVolunteer(env, email) {
     recordings,
     sign_ins: await sessionsOf(env, email),
     sign_in_codes_sent_at: await codesSentTo(env, email),
+    last_sign_in_month: (await readJson(env, `volunteers/${volunteer}/seen.json`))?.month || null,
+    // when the e-mail about an unused account was sent, if it was (removeInactive)
+    unused_account_warning_sent_at: (await readJson(env, `volunteers/${volunteer}/seen.json`))?.warned_at || null,
+    // only for someone who deleted their account before and came back: the record of that deletion
+    earlier_erasure: await readJson(env, `erasures/${volunteer}.json`),
   };
 }
 
+// Writes the record of a deleted account, with the site's mark (storage.js): the second copy of the storage
+// follows a record only if it carries that mark, and only for a while after it was written.
+async function writeMarker(env, marker, now = Date.now()) {
+  const mark = await erasureMark(await erasureMarkKey(env), marker.volunteer, new Date(now).toISOString());
+  await env.TAKES.put(`erasures/${marker.volunteer}.json`, JSON.stringify(marker), { plainMetadata: { erased: mark } });
+}
+
+// The consent of a volunteer as it stands, or null. A consent from before their account was deleted is over
+// from the moment the record of the deletion is written (erasures.js), also while its own record is still in
+// the storage: a deletion can stop half-way, and nobody may go on recording, or be reviewed, under a consent
+// that has ended. Accepting the terms again starts a new one.
+async function standingConsent(env, volunteer) {
+  const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
+  if (!consent) return null;
+  return isAfter(await erasureOf(env, volunteer), consent.accepted_at) ? consent : null;
+}
+
+// Whether this volunteer's account is being deleted, or was: the record is written and they have not accepted
+// the terms again since. What the storage still holds of them then is only waiting for the daily clean-up, and
+// is nobody's to listen to any more.
+async function beingErased(env, volunteer) {
+  const erasure = await erasureOf(env, volunteer);
+  if (!erasure) return false;
+  const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
+  return !(consent && isAfter(erasure, consent.accepted_at));
+}
+
+// Deletes the recordings a volunteer started before `since` (milliseconds), with their takes and their queue and
+// accepted markers: what an erasure of that moment had to delete. keepNewer: what was started after it stays
+// (someone who came back). A recording that lost its recording.json (a deletion that stopped half-way leaves
+// takes like that) is dated by its newest take. Returns how many stored objects were deleted.
+async function removeFromBefore(env, volunteer, since, keepNewer) {
+  const byRecording = new Map();
+  for (const { key } of await listAll(env, `recordings/${volunteer}/`)) {
+    const id = key.split("/")[2];
+    byRecording.set(id, [...(byRecording.get(id) || []), key]);
+  }
+  const kept = new Set();
+  const gone = [];
+  for (const [id, names] of byRecording) {
+    let newer = false;
+    if (keepNewer) {
+      const recording = await readJson(env, `recordings/${volunteer}/${id}/recording.json`);
+      const times = recording ? [recording.created_at]
+        : (await takesOf(env, volunteer, id, { details: true })).map((take) => take.recorded_at);
+      newer = times.some((time) => Date.parse(time) > since);
+    }
+    if (newer) kept.add(id);
+    else gone.push(...names);
+  }
+  for (const prefix of [`queue/${volunteer}/`, `accepted/${volunteer}/`]) {
+    const names = (await listAll(env, prefix)).map((object) => object.key);
+    gone.push(...names.filter((name) => !kept.has(name.split("/")[2])));
+  }
+  for (let i = 0; i < gone.length; i += 1000) await env.TAKES.delete(gone.slice(i, i + 1000));
+  return gone.length;
+}
+
 // Erases the person with this e-mail address: consent, recordings, reviews, invitation, codes and sessions.
-// Returns {deleted: how many stored objects were deleted, erased_at, proof_kept: whether the proof of consent
-// stays}: what the receipt of the deletion says (erasureMail). The caller sends it; nothing here keeps the address.
+// reason: "withdrawn" (they asked: a withdrawal of consent), "ended" (an admin ended their invitation) or
+// "inactive" (nobody signed in for a long time). Returns what the receipt of the deletion says (erasureMail):
+// {deleted: how many stored objects were deleted, erased_at, deleted_at, reason, withdrawn_at, proof_kept,
+// pending, ...}. The caller sends the receipt; nothing here keeps the address.
 //
-// What stays is erasures/<volunteer>.json, without e-mail or name: the id and the time, so that copies downloaded
-// for training are deleted too (quenya_tts.volunteers). If recordings of theirs were accepted, and so may be in a
-// trained model, it also keeps what they had agreed to and when: the proof of consent the Privacy Notice says is
-// kept for as long as such models are published.
+// In this order:
+// 1. The record, erasures/<volunteer>.json, without e-mail or name: the id, the time and the reason, so that
+//    copies downloaded for training are deleted too (quenya_tts.volunteers). If recordings of theirs were
+//    accepted, and so may be in a trained model, it also keeps what they had agreed to and when: the proof of
+//    consent the Privacy Notice says is kept for as long as such models are published. If this fails, nothing
+//    has happened, and the caller hears it. Once it is written the erasure is promised, and their consent is
+//    over at that moment: nothing can be recorded, submitted or accepted under it any more (standingConsent).
+// 2. The admins are told, when accepted recordings are part of it or a deletion by the site has now become a
+//    withdrawal (erasureNotice): only after a withdrawal must a published model stop being offered, and the
+//    reason in the record tells the training side which it was.
+// 3. The invitation is taken off the list (unless it was made after this erasure began: an admin inviting the
+//    person again), and every session is deleted. Both are over already: the record ended them (maySignIn in
+//    auth.js).
+// 4. Everything stored is deleted, the consent first.
+// Nothing stops steps 3 and 4: each is tried, and what the storage refuses is finished by the daily clean-up
+// (finishErasures). The answer then says "pending", and so does the receipt.
+//
+// A record that is already there:
+// - of someone who accepted the terms again since (they came back): this is a new erasure. The earlier one,
+//   if it kept a proof, moves to the record's "earlier" list.
+// - with a proof, of someone who did not: the same erasure, interrupted or asked for again. It keeps its time
+//   (the month for a published model runs from it).
+// - without a proof: only the note of a deletion. A new deletion (there is something to delete) gives it a
+//   new time, so that it is kept its 30 days from now.
+// The reason changes only one way: when the person themselves asks after the site had deleted the account for
+// another reason, that deletion becomes a withdrawal, from now (withdrawn_at), in the record and in its
+// "earlier" list alike, because from now a published model must go.
 //
 // Nothing else of this volunteer may be written while this runs, or it would stay behind: the API runs every
 // change to a volunteer's data, and the erasure itself, one at a time (handleApi). admin.js runs in a process of
 // its own and cannot take part in that; it is for people who cannot sign in, so who are not recording meanwhile.
-export async function eraseVolunteer(env, email, now = new Date()) {
+export async function eraseVolunteer(env, email, { now = new Date(), reason = "withdrawn" } = {}) {
   const volunteer = await volunteerId(env, email);
-  const markerKey = `erasures/${volunteer}.json`;
   const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
-  const accepted = (await listAll(env, `accepted/${volunteer}/`)).length > 0;
-  const previous = await readJson(env, markerKey);
-  // Erased before, invited again and accepted the terms again: that earlier erasure stays on record. Otherwise an
-  // existing marker is from an erasure that was interrupted, and this one finishes it.
-  const rejoined = Boolean(previous && consent && consent.accepted_at > previous.erased_at);
-  const marker = { volunteer, erased_at: now.toISOString() };
-  if (consent && accepted) {
-    marker.consent = {
-      consent_version: consent.consent_version,
-      licence: consent.licence,
-      accepted_at: consent.accepted_at,
-      statements: consent.statements,
-      earlier: consent.earlier,
-    };
-  } else if (previous?.consent && !rejoined) {
-    marker.consent = previous.consent;
-  }
-  const earlier = [...(previous?.earlier || []),
-    ...(rejoined && previous.consent ? [{ erased_at: previous.erased_at, consent: previous.consent }] : [])];
-  if (earlier.length) marker.earlier = earlier;
-  // The marker first, and the consent before the recordings: if this stops half-way, the training download already
-  // leaves this volunteer out (it needs the consent record), and doing it again finishes the job.
-  await writeJson(env, markerKey, marker);
-  let deleted = 0;
+  const previous = await readJson(env, `erasures/${volunteer}.json`);
+  // everything there is to delete, found before the record is written
+  const keys = [];
   for (const prefix of [`volunteers/${volunteer}/`, `queue/${volunteer}/`, `accepted/${volunteer}/`, `recordings/${volunteer}/`]) {
-    const keys = (await listAll(env, prefix)).map((object) => object.key);
-    for (let i = 0; i < keys.length; i += 1000) await env.TAKES.delete(keys.slice(i, i + 1000));
-    deleted += keys.length;
+    keys.push(...(await listAll(env, prefix)).map((object) => object.key));
   }
-  // Removing the invitation also ends every session of this address; their records are deleted too.
-  await changeInvite(env, email, false);
-  await endSessions(env, email);
+  const accepted = keys.some((key) => key.startsWith(`accepted/${volunteer}/`));
+  const recordings = keys.filter((key) => key.startsWith("recordings/") && key.endsWith("/recording.json")).length;
+  const invited = (await listInvites(env)).includes(email.trim().toLowerCase());
+  const something = keys.length > 0 || invited;
+  const cameBack = Boolean(previous && consent && isAfter(previous, consent.accepted_at));
+  const same = Boolean(previous) && !cameBack;
+  const keepsTime = same && (Boolean(previous.consent || previous.earlier) || !something);
+  const stamp = now.toISOString();
+  const marker = keepsTime
+    ? { volunteer, erased_at: previous.erased_at, reason: previous.reason || reason }
+    : { volunteer, erased_at: stamp, reason };
+  const nowWithdrawn = keepsTime && marker.reason !== "withdrawn" && reason === "withdrawn";
+  if (nowWithdrawn) {
+    marker.reason = "withdrawn";
+    marker.withdrawn_at = stamp;
+  } else if (keepsTime && previous.withdrawn_at) {
+    marker.withdrawn_at = previous.withdrawn_at;
+  }
+  if (consent && accepted) marker.consent = consentProof(consent);
+  else if (keepsTime && previous.consent) marker.consent = previous.consent;
+  let earlier = [...(previous?.earlier || []), ...(cameBack && previous.consent ? [{
+    erased_at: previous.erased_at,
+    reason: previous.reason || "withdrawn",
+    ...(previous.withdrawn_at ? { withdrawn_at: previous.withdrawn_at } : {}),
+    consent: previous.consent,
+  }] : [])];
+  // The person asks now: what the site had deleted of theirs for another reason before is withdrawn from now too.
+  let earlierWithdrawn = false;
+  if (reason === "withdrawn") {
+    earlier = earlier.map((entry) => {
+      if (!entry.consent || (entry.reason || "withdrawn") === "withdrawn") return entry;
+      earlierWithdrawn = true;
+      return { ...entry, reason: "withdrawn", withdrawn_at: stamp };
+    });
+  }
+  if (earlier.length) marker.earlier = earlier;
+  // When this record was last written by an erasure that had something to do, if that is later than erased_at:
+  // what is older than that moment is its to delete, and an invitation or a consent newer than it is someone
+  // coming back (finishErasures). Asking again when nothing is left changes nothing in the record.
+  const written = something || nowWithdrawn || earlierWithdrawn || !previous ? stamp : writtenAt(previous);
+  if (written !== marker.erased_at) marker.written_at = written;
+  const earlierProof = [...earlier].reverse().find((entry) => entry.consent);
+  const proof = marker.consent || earlierProof?.consent;
+  const erased = {
+    deleted: keys.length,
+    erased_at: marker.erased_at,
+    // when this deletion happened, for the receipt: now, unless nothing at all was left to do
+    deleted_at: something || nowWithdrawn || earlierWithdrawn ? stamp : marker.erased_at,
+    ...(same ? { already_erased_at: previous.erased_at } : {}),
+    reason: marker.reason,
+    ...(marker.withdrawn_at ? { withdrawn_at: marker.withdrawn_at } : {}),
+    // a proof of the consent that ends now; or only one of an earlier time here, with the day that time ended
+    proof_kept: Boolean(marker.consent),
+    ...(!marker.consent && earlierProof ? { earlier_proof_at: earlierProof.erased_at } : {}),
+    // the time the consent to publishing the models was taken back, if it was (it stays in the proof)
+    ...(proof?.models_withdrawn_at ? { models_withdrawn_at: proof.models_withdrawn_at } : {}),
+    // The admins have something to do when accepted recordings go with this erasure (also when an earlier try
+    // had begun it and this one finds a consent or recordings left), or when a deletion by the site has now
+    // become a withdrawal.
+    notify: (Boolean(marker.consent) && (accepted || nowWithdrawn || (same && (Boolean(consent) || recordings > 0))))
+      || earlierWithdrawn,
+    had_consent: Boolean(consent) || (same && Boolean(marker.consent)),
+    // its own record went before: with an earlier try, or when the site deleted the account
+    ...(!consent && same && marker.consent ? { consent_gone_before: true } : {}),
+    recordings,
+    credit_name: Boolean(consent?.credit_name),
+    // reviewers and admins are named in the site's settings, not invited: they can still sign in
+    still_listed: isPrivileged(env, email),
+  };
+  // 1. the record; 2. the admins
+  await writeMarker(env, marker, now.getTime());
+  const notice = erasureNotice(erased);
+  // "told": a promise of what became of the admins' notice (null when there is none), for admin.js. Not listed
+  // with the rest: it is no part of what the receipt says.
+  Object.defineProperty(erased, "told", {
+    value: notice ? noticeAdmins(env, notice, "the admins could not be told of a deletion") : null,
+  });
+  // 3. the invitation, and every session of this address; 4. the data, the consent first (it is the first name
+  // in the list), so that whatever follows the training download finds no consent
+  const steps = [
+    ["invitation", () => endInviteBefore(env, email, now.getTime())],
+    ["sessions", () => endSessions(env, email)],
+    ["data", async () => {
+      for (let i = 0; i < keys.length; i += 1000) await env.TAKES.delete(keys.slice(i, i + 1000));
+    }],
+  ];
+  for (const [what, step] of steps) {
+    try {
+      await step();
+    } catch (err) {
+      // no name or address here; the daily clean-up finishes it, and tells the admins if it cannot
+      console.error(`an erasure could not be finished at once: ${/^storage: /.test(err?.message || "") ? err.message : err?.code || err?.name || "error"}`);
+      erased.pending = true;
+      // the address stays on the list until the clean-up takes it off, and that sends one more receipt
+      if (what === "invitation") erased.pending_invitation = true;
+    }
+  }
   forgetStats(env);
-  return { deleted, erased_at: marker.erased_at, proof_kept: Boolean(marker.consent) };
+  return erased;
+}
+
+// The receipt of a consent: what they agreed to, how to withdraw, their other rights. Sent after the answer, so
+// that a slow or failing mail server does not get in the way of the consent, which is stored either way; tried
+// again after a minute and after ten more. Not sent once the consent is gone (the account was deleted
+// meanwhile): the deletion receipt is the last e-mail.
+function sendReceipt(env, consentKey, record, origin) {
+  const receipt = receiptMail(record, origin);
+  const send = async () => {
+    if (await readJson(env, consentKey)) await env.sendMail(receipt);
+  };
+  later(() => withRetries(send, env.receiptRetryMs || RECEIPT_RETRY_MS), "a consent receipt could not be sent");
+}
+
+const adminsOf = (env) => (env.ADMINS || "").split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+
+// Sends a notice to each of these admins, each tried again by itself, so that nobody gets it twice because
+// another one failed. Returns {left: those it could not reach, error: of the last failure}.
+async function sendNotice(env, notice, to, retries) {
+  const left = [];
+  let error;
+  await Promise.all(to.map(async (address) => {
+    try {
+      await withRetries(() => env.sendMail({ to: address, subject: notice.subject, text: notice.text }), retries);
+    } catch (err) {
+      left.push(address);
+      error = err;
+    }
+  }));
+  return { left, error };
+}
+
+// Tells the admins of something they must act on within a time limit (a published model that must go), without
+// making anyone wait. The notice names nobody. It is kept in the storage until every admin has it: each is
+// tried again if the mail server is down, and what is still not sent then is sent by the daily clean-up
+// (sendNotices), also after the server was restarted.
+// Returns a promise of what became of it, for a caller that wants to say so (admin.js): {sent: every admin has
+// it, kept: it waits in the storage for the clean-up, nobody: no admin is named in the site's settings}.
+function noticeAdmins(env, notice, failure) {
+  const to = adminsOf(env);
+  if (!to.length) return Promise.resolve({ sent: false, kept: false, nobody: true });
+  let report;
+  const outcome = new Promise((resolve) => { report = resolve; });
+  later(async () => {
+    const result = { sent: false, kept: false };
+    try {
+      const key = `notices/${crypto.randomUUID()}.json`;
+      const waiting = { subject: notice.subject, text: notice.text, created_at: new Date().toISOString() };
+      // if the storage refuses this too, the e-mail is still tried now
+      const kept = await writeJson(env, key, { ...waiting, to }).then(() => true, () => false);
+      const { left, error } = await sendNotice(env, notice, to, env.receiptRetryMs || RECEIPT_RETRY_MS);
+      result.sent = left.length === 0;
+      result.kept = kept && left.length > 0;
+      if (kept) await settleNotice(env, key, waiting, left);
+      if (left.length) throw error;
+    } finally {
+      report(result);
+    }
+  }, failure);
+  return outcome;
+}
+
+// The kept notices this process has sent to everyone it had to. If the storage then refused to delete or to mark
+// one, this is what keeps the daily clean-up from sending it again and again.
+const sentNotices = new Set();
+
+// After a try: a kept notice is deleted when everyone has it, or keeps those who do not. A storage that refuses
+// the deletion gets it marked as sent (to: []) instead; one that refuses that too leaves it, remembered above.
+async function settleNotice(env, key, notice, left) {
+  if (left.length) {
+    await writeJson(env, key, { ...notice, to: left }).catch(() => {});
+    return;
+  }
+  sentNotices.add(key);
+  await env.TAKES.delete(key).catch(() => writeJson(env, key, { ...notice, to: [] })).catch(() => {});
+}
+
+const NOTICE_ALARM_DAYS = 3;
+
+// Sends the notices that could not be sent to every admin before (noticeAdmins). server.js runs this every day,
+// and when it starts. Each notice by itself, so that one that cannot be read or sent does not hold back the
+// others; then the first failure is thrown, so that server.js tells the admins. That includes a notice an admin's
+// mailbox has refused for more than NOTICE_ALARM_DAYS days: the other admins should know, and can pass it on.
+// Returns how many notices are still waiting.
+export async function sendNotices(env, now = Date.now()) {
+  const admins = adminsOf(env);
+  let waiting = 0;
+  const failures = [];
+  for (const { key } of await listAll(env, "notices/")) {
+    try {
+      waiting += await sendKeptNotice(env, key, admins, now);
+    } catch (err) {
+      waiting += 1;
+      failures.push(err);
+    }
+  }
+  if (failures.length) throw failures[0];
+  return waiting;
+}
+
+// Whether reading an object failed because of what it holds (damaged, or not written by this site: storage.js
+// says so in these words), and not because the storage did not answer.
+const cannotBeRead = (err) => err instanceof SyntaxError
+  || /^not an encrypted object|^a stored \w+ does not open|^a stored object has no sealed metadata/.test(err?.message || "");
+
+// One kept notice. Returns 1 while it waits, 0 when it is done with.
+async function sendKeptNotice(env, key, admins, now) {
+  let notice;
+  try {
+    notice = await readJson(env, key);
+  } catch (err) {
+    // Damaged, or not written by this site: it can never be sent. It goes, and the failure is reported this
+    // once. A storage that did not answer is another matter: the notice stays, and is tried again tomorrow.
+    if (cannotBeRead(err)) await env.TAKES.delete(key).catch(() => {});
+    throw err;
+  }
+  if (!notice?.subject || !Array.isArray(notice.to)) {
+    await env.TAKES.delete(key);
+    return 0;
+  }
+  // nobody to send it to (ADMINS is empty, by mistake surely): it waits until someone is named
+  if (!admins.length) return 1;
+  const age = now - Date.parse(notice.created_at);
+  if (age < 3600 * 1000) return 1; // it may still be on its way
+  // Those who have not had it and are admins now. If none of them is an admin any more, it goes to whoever is:
+  // the deadline in it must reach someone.
+  let to = notice.to.filter((address) => admins.includes(address));
+  if (notice.to.length && !to.length) to = admins;
+  const { left } = to.length && !sentNotices.has(key) ? await sendNotice(env, notice, to, []) : { left: [] };
+  await settleNotice(env, key, notice, left);
+  if (!left.length) return 0;
+  if (age > NOTICE_ALARM_DAYS * DAY_MS) {
+    // the kind of failure is all that server.js writes down and passes on: this says it in words
+    throw Object.assign(new Error("a notice is not delivered"), {
+      code: `the mailbox of an admin has not taken a notice about a deletion for more than ${NOTICE_ALARM_DAYS} days: `
+        + "check ADMINS in the site's settings, and pass the notice on by hand",
+    });
+  }
+  return 1;
+}
+
+// How many notices to the admins are not sent to all of them yet (the tests ask).
+export async function noticesWaiting(env) {
+  return (await listAll(env, "notices/")).length;
+}
+
+// After an erasure: e-mails the receipt to the person, without making anyone wait. It is tried again if the mail
+// server is down; the address is held in memory until then, and nowhere after. (The admins were told by
+// eraseVolunteer itself, at once.)
+function afterErasure(env, email, erased, { origin, by }) {
+  const receipt = erasureMail(email, erased, { origin, by });
+  later(() => withRetries(() => env.sendMail(receipt), env.receiptRetryMs || RECEIPT_RETRY_MS), "a deletion receipt could not be sent");
+}
+
+// An admin ends someone's invitation. If that person has accepted the terms, the admin must say what happens to
+// their data: "erase" (what Delete my account does) or "keep" (consent and recordings stay, and accepted
+// recordings stay in use). Either way the person is told by e-mail, because they can no longer sign in to see or
+// delete it themselves. Someone who never accepted the terms has nothing but the invitation, which simply ends.
+async function endInvitation(env, target, data, origin) {
+  const targetId = await volunteerId(env, target);
+  const retries = env.receiptRetryMs || RECEIPT_RETRY_MS;
+  return oneAtATime(`volunteer:${targetId}`, async () => {
+    // a consent that a deletion has already ended is nothing to keep: the invitation simply ends, and the daily
+    // clean-up finishes that deletion
+    const hasData = Boolean(await standingConsent(env, targetId));
+    if (hasData && !["erase", "keep"].includes(data)) {
+      return error(409, "This person has accepted the terms. Say whether their data is erased or kept.", { has_data: true });
+    }
+    if (hasData && data === "erase") {
+      const erased = await eraseVolunteer(env, target, { reason: "ended" });
+      afterErasure(env, target, erased, { origin, by: "ended" });
+      return json({ invites: await listInvites(env), erased: true, ...(erased.pending ? { pending: true } : {}) });
+    }
+    const invites = await changeInvite(env, target, false);
+    if (!(await isInvited(env, target))) await endSessions(env, target);
+    if (hasData) {
+      const notice = invitationEndedMail(target);
+      later(() => withRetries(() => env.sendMail(notice), retries), "a notice about an ended invitation could not be sent");
+    } else {
+      // nothing but the month of a sign-in can be left of someone who never accepted the terms
+      const left = (await listAll(env, `volunteers/${targetId}/`)).map((object) => object.key);
+      if (left.length) await env.TAKES.delete(left);
+    }
+    return json({ invites });
+  });
 }
 
 function withCookie(result) {
@@ -545,6 +918,9 @@ async function handleApi(request, env) {
   if (!email) return error(401, "Not signed in.");
   const volunteer = await volunteerId(env, email);
   if (["GET", "HEAD"].includes(request.method)) return handleSignedIn(request, env, email, volunteer);
+  // Changing the invitation list changes nothing of the admin who does it; where it erases someone, it takes
+  // that person's turn itself (endInvitation).
+  if (pathname === "/api/admin/invites") return handleSignedIn(request, env, email, volunteer);
   // Whatever changes a volunteer's data runs one at a time for that volunteer, the erasure included: so an upload
   // or a review still under way cannot write something back after "Delete my account" has deleted everything.
   // A review changes the data of the volunteer under review, not the reviewer's.
@@ -564,7 +940,7 @@ async function handleSignedIn(request, env, email, volunteer) {
   const consentKey = `volunteers/${volunteer}/consent.json`;
 
   if (path === "/api/me" && method === "GET") {
-    const consent = await readJson(env, consentKey);
+    const consent = await standingConsent(env, volunteer);
     return json({
       email,
       volunteer,
@@ -579,16 +955,23 @@ async function handleSignedIn(request, env, email, volunteer) {
   }
 
   if (path === "/api/consent" && method === "POST") {
-    const previous = await readJson(env, consentKey);
+    // a consent that a deletion has ended is not carried into the new one: it starts from nothing
+    const previous = await standingConsent(env, volunteer);
     if (consentCurrent(previous)) return error(409, "You already accepted the current terms.");
     const record = consentRecord(await requestJson(request), email, previous);
     if (record.error) return error(400, record.error);
+    // Coming back after a deletion that did not get to its end: the recordings it still had to delete go now,
+    // before the new consent. Otherwise an old draft would be offered again, under a consent it was not
+    // recorded under.
+    const erasure = await readJson(env, `erasures/${volunteer}.json`);
+    if (erasure && await removeFromBefore(env, volunteer, Date.parse(writtenAt(erasure)), true)) forgetStats(env);
     await writeJson(env, consentKey, record);
-    // The receipt: what they agreed to, how to withdraw, their other rights. Sent after the answer, so that a
-    // slow or failing mail server does not get in the way of the consent, which is stored either way.
-    // It is tried again after a minute and after ten more, for a mail server that is down for a moment.
-    const receipt = receiptMail(record, new URL(request.url).origin);
-    later(() => withRetries(() => env.sendMail(receipt), env.receiptRetryMs || RECEIPT_RETRY_MS), "a consent receipt could not be sent");
+    sendReceipt(env, consentKey, record, new URL(request.url).origin);
+    // New terms accepted without the consent to publishing the models that the earlier consent had: it is taken
+    // back from now, and the admins must know, like under My data.
+    if (previous?.accepted?.models === true && !record.accepted.models && (await listAll(env, `accepted/${volunteer}/`)).length > 0) {
+      noticeAdmins(env, modelsNotice(record.models_withdrawn_at), "the admins could not be told of a withdrawn consent");
+    }
     return json(record, 201);
   }
 
@@ -612,12 +995,34 @@ async function handleSignedIn(request, env, email, volunteer) {
   }
 
   if (path === "/api/me/name" && method === "POST") {
-    const consent = await readJson(env, consentKey);
+    const consent = await standingConsent(env, volunteer);
     if (!consent) return error(403, "Accept the terms first.");
     const name = cleanName(((await requestJson(request)) || {}).credit_name);
     if (name === undefined) return error(400, "The name is too long (80 characters at most).");
     const updated = { ...consent, credit_name: name || null, name_changed_at: new Date().toISOString() };
     await writeJson(env, consentKey, updated);
+    return json(updated);
+  }
+
+  // The consent to publishing the trained models themselves stands apart from the rest: it can be given later,
+  // and taken back, without touching the recordings.
+  if (path === "/api/me/models" && method === "POST") {
+    const consent = await standingConsent(env, volunteer);
+    if (!consent) return error(403, "Accept the terms first.");
+    const agreed = ((await requestJson(request)) || {}).models;
+    if (typeof agreed !== "boolean") return error(400, "Say yes or no.");
+    // Taking it back never depends on accepting anything new. Giving it is for the terms as they are now.
+    if (agreed && !consentCurrent(consent)) return error(403, "Accept the terms first.");
+    // nothing to change: no new record, and no receipt that says something changed
+    if ((consent.accepted?.models === true) === agreed) return json(consent);
+    const updated = withModels(consent, agreed);
+    await writeJson(env, consentKey, updated);
+    sendReceipt(env, consentKey, updated, new URL(request.url).origin);
+    // Taken back by someone whose recordings were accepted: a published model may have learned from them, and
+    // must then leave the project's pages within a month. The admins are told; it names nobody.
+    if (consent.accepted?.models === true && !agreed && (await listAll(env, `accepted/${volunteer}/`)).length > 0) {
+      noticeAdmins(env, modelsNotice(updated.models_withdrawn_at), "the admins could not be told of a withdrawn consent");
+    }
     return json(updated);
   }
 
@@ -633,23 +1038,25 @@ async function handleSignedIn(request, env, email, volunteer) {
 
   if (path === "/api/me" && method === "DELETE") {
     if (((await requestJson(request)) || {}).confirm !== "delete") return error(400, "Confirm with the word delete.");
+    // The receipt says what was deleted and what is still kept; it is sent after the answer, like the consent's.
     const erased = await eraseVolunteer(env, email);
-    // The receipt: what was deleted and what is still kept. Sent like the consent receipt, after the answer and
-    // tried again if the mail server is down; the address is held in memory until then, and nowhere after.
-    const receipt = erasureMail(email, erased, { origin: new URL(request.url).origin });
-    later(() => withRetries(() => env.sendMail(receipt), env.receiptRetryMs || RECEIPT_RETRY_MS), "a deletion receipt could not be sent");
-    return withCookie({ ...(await signOut(env, request)), body: { deleted: true, invitation: "removed", receipt: "e-mailed" } });
+    afterErasure(env, email, erased, { origin: new URL(request.url).origin, by: "volunteer" });
+    // the erasure ended every session of this address; this only clears the browser's cookie
+    const out = await signOut(env, request).catch(() => signOut(env, new Request(request.url)));
+    // "ended": the address is still on the list (the storage refused the new list), but no longer counts
+    const invitation = erased.pending_invitation ? "ended" : "removed";
+    return withCookie({ ...out, body: { deleted: true, invitation, receipt: "e-mailed", ...(erased.pending ? { pending: true } : {}) } });
   }
 
   if (path === "/api/admin/invites") {
     if (!isAdmin(email, env)) return error(403, "Only admins can do this.");
     if (method === "GET") return json({ invites: await listInvites(env) });
     if (method === "POST" || method === "DELETE") {
-      const target = ((await requestJson(request)) || {}).email;
-      if (!validEmail(target)) return error(400, "That is not an e-mail address.");
-      const invites = await changeInvite(env, target, method === "POST");
-      if (method === "DELETE" && !(await isInvited(env, target))) await endSessions(env, target);
-      return json({ invites });
+      const form = (await requestJson(request)) || {};
+      if (!validEmail(form.email)) return error(400, "That is not an e-mail address.");
+      const target = form.email.trim().toLowerCase();
+      if (method === "POST") return json({ invites: await changeInvite(env, target, true) });
+      return endInvitation(env, target, form.data, new URL(request.url).origin);
     }
     return error(405, "Method not allowed.");
   }
@@ -657,19 +1064,19 @@ async function handleSignedIn(request, env, email, volunteer) {
   if (path === "/api/recordings" && method === "GET") {
     const recordings = await recordingsOf(env, volunteer);
     const withCounts = await Promise.all(recordings.map(async (recording) => ({
-      ...recording,
+      ...forVolunteer(recording),
       recorded: (await takesOf(env, volunteer, recording.id)).length,
     })));
     return json({ recordings: withCounts });
   }
 
   if (path === "/api/recordings" && method === "POST") {
-    if (!consentCurrent(await readJson(env, consentKey))) return error(403, "Accept the terms before recording.");
+    if (!consentCurrent(await standingConsent(env, volunteer))) return error(403, "Accept the terms before recording.");
     const session = Number(((await requestJson(request)) || {}).session);
     const { sessions } = await loadScript(env);
     if (!sessions.has(session)) return error(400, "No such session in the script.");
     const open = (await recordingsOf(env, volunteer)).find((r) => r.session === session && r.status === "draft");
-    if (open) return json(open);
+    if (open) return json(forVolunteer(open));
     const recording = {
       id: newRecordingId(),
       session,
@@ -710,14 +1117,26 @@ async function handleSignedIn(request, env, email, volunteer) {
 // unused_invitation_months after the invitation), and expired sign-in codes and sessions. server.js runs it every
 // day. Returns how many invitations were removed.
 export async function removeOld(env, now = Date.now()) {
+  // An invitation made before the times were kept would otherwise never count as unused. Not one of someone
+  // whose account was deleted: that invitation ended with the deletion (maySignIn in auth.js), and the daily
+  // clean-up takes it off the list (finishErasures). A date of today would bring it back to life.
+  await dateInvitations(env, now, async (email) => !(await erasureOf(env, await volunteerId(env, email))));
   const cutoff = monthsBefore(now, site.unused_invitation_months);
   let removed = 0;
   for (const { email, invited_at: invitedAt } of await invitations(env)) {
     if (!invitedAt || Date.parse(invitedAt) >= cutoff) continue;
-    if (await readJson(env, `volunteers/${await volunteerId(env, email)}/consent.json`)) continue;
-    await changeInvite(env, email, false);
-    await endSessions(env, email);
-    removed += 1;
+    const volunteer = await volunteerId(env, email);
+    // one at a time with a sign-in or a consent of that person at this very moment
+    removed += await oneAtATime(`volunteer:${volunteer}`, async () => {
+      if (await readJson(env, `volunteers/${volunteer}/consent.json`)) return 0;
+      // invited again a moment ago: that is a new invitation
+      if (!(await endInviteBefore(env, email, cutoff))) return 0;
+      await endSessions(env, email);
+      // the month of a sign-in may be left of someone who signed in but never accepted the terms
+      const left = (await listAll(env, `volunteers/${volunteer}/`)).map((object) => object.key);
+      if (left.length) await env.TAKES.delete(left);
+      return 1;
+    });
   }
   await removeExpired(env, now);
   return removed;
@@ -729,31 +1148,263 @@ const monthsBefore = (now, months) => {
   return date.getTime();
 };
 
-// Deletes the drafts nobody recorded in for unused_draft_months (site.json), as the Privacy Notice says: a draft
-// was never submitted, so it is of no use to anyone but its volunteer. Only drafts: what was submitted, sent back
-// or accepted stays. server.js runs it every day. Returns how many drafts were deleted.
+// The first moment after a month ("2026-12"): someone who signed in during it is counted from its end.
+const monthEnd = (month) => {
+  const [year, number] = month.split("-").map(Number);
+  return Date.UTC(year, number, 1);
+};
+
+// Deletes the recordings a volunteer was working on and has not touched for a long time, as the Privacy Notice
+// says: drafts nobody recorded in for unused_draft_months, and recordings a reviewer sent back that nobody
+// recorded in for unused_redo_months (site.json; 0 switches a rule off). Neither is of use to anyone but its
+// volunteer. What waits for review or was accepted stays. server.js runs it every day. Returns how many
+// recordings were deleted.
 export async function removeOldDrafts(env, now = Date.now()) {
-  const cutoff = monthsBefore(now, site.unused_draft_months);
-  const old = (time) => Date.parse(time) < cutoff; // false for a missing time: when in doubt, keep
+  const cutoffs = {
+    draft: site.unused_draft_months ? monthsBefore(now, site.unused_draft_months) : null,
+    redo: site.unused_redo_months ? monthsBefore(now, site.unused_redo_months) : null,
+  };
   let removed = 0;
   for (const { key } of await listAll(env, "recordings/")) {
     if (!key.endsWith("/recording.json")) continue;
     const [, volunteer, recordingId] = key.split("/");
-    const draft = async () => {
+    // The cut-off that applies if the recording was given to its volunteer before it: when it was started, or
+    // when it was sent back. null for a missing time: when in doubt, keep.
+    const unusedSince = async () => {
       const recording = await readJson(env, key);
-      return recording?.status === "draft" && old(recording.created_at);
+      const cutoff = cutoffs[recording?.status];
+      if (!cutoff) return null;
+      const given = recording.status === "redo" ? recording.reviewed_at : recording.created_at;
+      return Date.parse(given) < cutoff ? cutoff : null;
     };
-    if (!(await draft())) continue;
+    if (!(await unusedSince())) continue;
     // not while its volunteer records in it or submits it
     removed += await oneAtATime(`volunteer:${volunteer}`, async () => {
-      if (!(await draft())) return 0;
+      const cutoff = await unusedSince();
+      if (!cutoff) return 0;
       const takes = await takesOf(env, volunteer, recordingId, { details: true });
-      if (!takes.every((take) => old(take.recorded_at))) return 0;
+      if (!takes.every((take) => Date.parse(take.recorded_at) < cutoff)) return 0;
       await deleteRecording(env, volunteer, recordingId);
       return 1;
     });
   }
   return removed;
+}
+
+// Finishes erasures that stopped half-way, and deletes the markers that are no longer needed. server.js runs it
+// every day, and when it starts. Returns {finished, markers}.
+//
+// An erasure writes its record first, then takes the invitation off the list and deletes the sessions, then
+// deletes the data (eraseVolunteer). The storage can refuse any of that, or the server can stop in the middle.
+// The record has ended all of it already (erasures.js): nobody signs in or records under what is older than it.
+// What is left in the storage from before the record is deleted here: the consent, the recordings started
+// before it, the sessions started before it, and the invitation it was made under, if that is still on the list.
+// What is newer belongs to someone who came back, and is never touched: an invitation made after it, a consent
+// accepted after it, recordings started after it. Nobody signs in under an invitation from before the record
+// (maySignIn), so a newer consent is never from someone who slipped through. The recordings of someone invited
+// again, or named in the site's settings as a reviewer or admin, stay also if their new consent record should
+// go missing, which a fault or an intruder in the storage could cause. Of someone who has not come back (no
+// consent from after it, no new invitation, not named in the settings) everything goes, whatever its date.
+// The record itself is not written again: its mark keeps its time, so the second copy follows what is finished
+// here only within its usual week after that time, and never because of this.
+//
+// Who is told: the person gets a receipt when their invitation was still on the list (their first receipt said
+// that one more might come, or never left), and so does a reviewer or admin; not someone who has accepted the
+// terms again since. The admins are told again when the record keeps a proof of consent, in case the first
+// e-mail never left.
+//
+// A record without a proof of consent belongs to someone none of whose recordings was ever accepted, so no copy
+// for training and no model can hold them. It is only needed until the second copy has followed the erasure,
+// and is deleted erasure_marker_days after it (site.json; 0 keeps it), also when its volunteer has come back.
+//
+// One record that cannot be finished (the storage keeps refusing something) does not hold back the others: all
+// are tried, and then the first failure is thrown, so that server.js tells the admins.
+export async function finishErasures(env, now = Date.now()) {
+  const done = { finished: 0, markers: 0 };
+  // reviewers and admins are named in the site's settings, not invited: volunteer id -> address
+  const listedAs = new Map();
+  for (const email of `${env.ADMINS || ""},${env.REVIEWERS || ""}`.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean)) {
+    listedAs.set(await volunteerId(env, email), email);
+  }
+  // every session with its owner's id: read once, and only if a record is young enough to have sessions from
+  // before it
+  let sessions;
+  const failures = [];
+  for (const { key } of await listAll(env, "erasures/")) {
+    try {
+      const marker = await readJson(env, key);
+      const volunteer = marker?.volunteer;
+      const since = Date.parse(marker ? writtenAt(marker) : "");
+      if (!VOLUNTEER_ID.test(volunteer || "") || key !== `erasures/${volunteer}.json` || Number.isNaN(since)) continue;
+      const mayHaveSessions = now - since <= (SESSION_DAYS + 1) * DAY_MS;
+      if (mayHaveSessions) sessions ||= await sessionOwners(env);
+      const stale = mayHaveSessions ? sessions.filter((session) => session.volunteer === volunteer && !isAfter(marker, session.created_at)) : [];
+      await oneAtATime(`volunteer:${volunteer}`, () => finishErasure(env, marker, { key, now, since, stale, listedAs, done }));
+    } catch (err) {
+      failures.push(err);
+    }
+  }
+  if (failures.length) throw failures[0];
+  return done;
+}
+
+// One record's part of finishErasures, inside its volunteer's turn. stale: the sessions from before the record.
+async function finishErasure(env, marker, { key, now, since, stale, listedAs, done }) {
+  const { volunteer } = marker;
+  const consentKey = `volunteers/${volunteer}/consent.json`;
+  const consent = await readJson(env, consentKey);
+  // read here, not before the loop: an invitation made a moment ago counts
+  let invite;
+  for (const entry of await invitations(env)) {
+    if (await volunteerId(env, entry.email) === volunteer) invite = entry;
+  }
+  const listed = listedAs.has(volunteer);
+  const invitedAgain = Boolean(invite) && isAfter(marker, invite.invited_at);
+  const cameBack = Boolean(consent) && isAfter(marker, consent.accepted_at);
+  const back = cameBack || invitedAgain || listed;
+  // the consent from before the erasure, and, for someone who cannot sign in any more, the month of a sign-in
+  // that arrived while the account was being deleted
+  const own = (await listAll(env, `volunteers/${volunteer}/`)).map((object) => object.key)
+    .filter((name) => (name === consentKey ? Boolean(consent) && !cameBack : !back));
+  if (own.length) await env.TAKES.delete(own);
+  let left = own.length + await removeFromBefore(env, volunteer, since, back);
+  // the sessions from before the erasure: they sign nobody in any more, but they hold the address
+  if (stale.length) await env.TAKES.delete(stale.map((session) => session.key));
+  left += stale.length;
+  // The invitation the erasure was made under, if it is still on the list, goes, whoever holds it (not one
+  // made since, also not a moment ago). One without a time counts as made before: the list kept no times
+  // before v1.0.0, so someone who had come back by then is to be invited again (README, upgrading); what they
+  // made since stays.
+  const invited = invite && !invitedAgain && await endInviteBefore(env, invite.email, since) ? invite.email : null;
+  if (invited) left += 1;
+  if (left) {
+    done.finished += 1;
+    forgetStats(env);
+    const earlierProof = [...(marker.earlier || [])].reverse().find((entry) => entry.consent);
+    const proof = marker.consent || earlierProof?.consent;
+    const erased = {
+      erased_at: marker.erased_at,
+      deleted_at: writtenAt(marker),
+      finished_at: new Date(now).toISOString(),
+      reason: marker.reason || "withdrawn",
+      ...(marker.withdrawn_at ? { withdrawn_at: marker.withdrawn_at } : {}),
+      proof_kept: Boolean(marker.consent),
+      ...(!marker.consent && earlierProof ? { earlier_proof_at: earlierProof.erased_at } : {}),
+      ...(proof?.models_withdrawn_at ? { models_withdrawn_at: proof.models_withdrawn_at } : {}),
+      // the admins' work: accepted recordings went with this erasure, or it turned an earlier deletion by
+      // the site into a withdrawal
+      notify: Boolean(marker.consent)
+        || (marker.earlier || []).some((entry) => entry.consent && entry.withdrawn_at === writtenAt(marker)),
+      // known only if the consent was still there, or its proof is in the record
+      had_consent: Boolean(consent) || Boolean(marker.consent),
+      ...(!consent && marker.consent ? { consent_gone_before: true, already_erased_at: marker.erased_at } : {}),
+      recordings: null, // not known any more: an earlier try had begun
+      credit_name: false,
+      still_listed: listed,
+      // The second copy follows a record for a week after it was written. What is finished later than that,
+      // or so close to it that the copy's next run may come too late, waits there a week more.
+      copy_waits: now - since > site.backup_keep_days * DAY_MS - 25 * 3600 * 1000,
+    };
+    // Someone whose invitation was still on the list was told that one more e-mail might come, or has none
+    // yet. Of a reviewer or admin the site cannot tell: both are told that it is finished. Not someone who
+    // has accepted the terms again since: they are back, and this is no news to them.
+    const address = cameBack ? null : (invited || listedAs.get(volunteer));
+    if (address) afterErasure(env, address, erased, { origin: site.site_url, by: { ended: "ended", inactive: "inactive" }[marker.reason] || "asked" });
+    const notice = erasureNotice(erased);
+    if (notice) noticeAdmins(env, notice, "the admins could not be told of a deletion");
+    return;
+  }
+  const days = site.erasure_marker_days;
+  if (days && !marker.consent && !marker.earlier && now - since >= days * DAY_MS) {
+    await env.TAKES.delete(key);
+    done.markers += 1;
+  }
+}
+
+// Ends accounts nobody uses, as the Privacy Notice says: someone who has not signed in for
+// inactive_account_months (site.json; 0 switches this off) gets an e-mail that says so. If they still have not
+// signed in inactive_warning_days later, their account is erased like any other, with a receipt. Signing in
+// takes the warning back (auth.js). Someone whose invitation was ended, and whose data was kept, cannot sign in:
+// their e-mail says to write instead, and the admin notes their answer with "admin.js keep". server.js runs it
+// every day. Returns {warned, erased}.
+//
+// One account that cannot be handled (its e-mail does not leave, the storage refuses something) does not hold
+// back the others: all are tried, and then the first failure is thrown, so that server.js tells the admins.
+export async function removeInactive(env, now = Date.now()) {
+  const done = { warned: 0, erased: 0 };
+  if (!site.inactive_account_months) return done;
+  const failures = [];
+  const cutoff = monthsBefore(now, site.inactive_account_months);
+  const wait = site.inactive_warning_days * DAY_MS;
+  for (const { key } of await listAll(env, "volunteers/")) {
+    if (!key.endsWith("/consent.json")) continue;
+    const [, volunteer] = key.split("/");
+    try {
+      await oneAtATime(`volunteer:${volunteer}`, async () => {
+        const consent = await readJson(env, key);
+        if (!consent?.email) return;
+        // over already: a deletion ended it and has not got as far as removing it (finishErasures does)
+        if (!isAfter(await erasureOf(env, volunteer), consent.accepted_at)) return;
+        const seenKey = `volunteers/${volunteer}/seen.json`;
+        const seen = (await readJson(env, seenKey)) || {};
+        // the last sign of life: the end of the month of the last sign-in, or the consent
+        const last = Math.max(seen.month ? monthEnd(seen.month) : 0, Date.parse(consent.accepted_at) || 0);
+        if (last >= cutoff) return;
+        // A warning counts for twice its waiting time only. An older one was never followed by a run of this
+        // (the site was off), or is not from now at all (an old record put back into the storage): either way
+        // the person is told again before anything is deleted.
+        const warnedFor = seen.warned_at ? now - Date.parse(seen.warned_at) : NaN;
+        if (!(warnedFor >= 0 && warnedFor <= 2 * wait)) {
+          const eraseOn = new Date(now + wait).toISOString();
+          await env.sendMail(inactivityMail(consent.email, {
+            since: seen.month || consent.accepted_at.slice(0, 7), eraseOn, canSignIn: await isInvited(env, consent.email),
+          }));
+          await writeJson(env, seenKey, { ...seen, warned_at: new Date(now).toISOString() });
+          done.warned += 1;
+        } else if (warnedFor >= wait) {
+          const erased = await eraseVolunteer(env, consent.email, { now: new Date(now), reason: "inactive" });
+          done.erased += 1;
+          afterErasure(env, consent.email, erased, { origin: site.site_url, by: "inactive" });
+        }
+      });
+    } catch (err) {
+      // the code only: the message of a mail error may hold the address. Tried again at the next run.
+      console.error(`an unused account could not be handled: ${err?.code || err?.name || "error"}`);
+      failures.push(err);
+    }
+  }
+  if (failures.length) throw failures[0];
+  return done;
+}
+
+// The rules the training must keep, for Quenya-TTS (quenya_tts.volunteers reads them: it has no site.json).
+// server.js writes them at every start.
+export async function writeRules(env) {
+  const rules = {
+    consent_minimum_version: site.consent_minimum_version,
+    recording_wait_days: site.recording_wait_days,
+    minimum_volunteers: site.minimum_volunteers,
+    maximum_share_percent: site.maximum_share_percent,
+  };
+  const key = "stats/rules.json";
+  if (JSON.stringify(await readJson(env, key)) !== JSON.stringify(rules)) await writeJson(env, key, rules);
+  return rules;
+}
+
+// Makes sure STORAGE_KEY is the key this storage was written with: a small object that only opens with it. With
+// another key (a slip when the settings were changed) every account would look empty and an erasure would find
+// nothing: better not to start at all. server.js calls it at every start.
+export async function checkKey(env) {
+  const key = "config/key-check.json";
+  try {
+    if (await env.TAKES.get(key)) return;
+    await env.TAKES.get("config/invites.json"); // a storage from before this check: what is there must open
+  } catch (err) {
+    if (!/does not open|not an encrypted object/.test(err?.message || "")) throw err;
+    throw new Error("STORAGE_KEY is not the key this storage was written with. Nothing was changed. "
+      + "Put the right key back into the settings (your password manager has it), then start again.");
+  }
+  await writeJson(env, key, { made_at: new Date().toISOString() });
 }
 
 // Browsers keep to HTTPS for a year after their first visit; Caddy (deploy/Caddyfile) sends the same header for

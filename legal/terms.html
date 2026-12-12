@@ -29,9 +29,12 @@ SPDX-License-Identifier: Apache-2.0
 
     <h2>3. How your recordings are used</h2>
     <p>When you submit a recording for review, you give {{controller}} a free, worldwide, non-exclusive licence to
-      use it to train speech models, to publish those models under the model licence below, and to publish audio
-      made with them. Recordings you never submit, or delete as a draft, are not
-      licensed to anyone. A draft you do not record in for {{unused_draft_months}} months is deleted.</p>
+      use it to train speech models and to publish audio made with them; and, only if you agreed to it
+      separately, to publish those models under the model licence below. The licence ends for all future use when
+      you delete your account, and for the models when you take that agreement back; section 5 says what happens
+      to what was already published. Recordings you never submit, or delete as a draft, are not licensed to anyone.
+      A draft you do not record in for {{unused_draft_months}} months is deleted, and so is a recording a reviewer
+      sent back that you do not record in for {{unused_redo_months}} months.</p>
     <p>Your recordings themselves are only used for training: we never publish them or give them to anyone except
       the reviewers and the services named in the <a href="privacy.html">Privacy Notice</a>. They remain yours: you
       can download them under <i>My data</i> and publish them yourself, under any licence you like.</p>
@@ -41,30 +44,47 @@ SPDX-License-Identifier: Apache-2.0
     <p>Reviewers listen to submitted recordings. They may accept them, or ask you to record some lines again,
       saying why. We are not obliged to use any recording.</p>
     <p>Recordings are used for training only once the accepted recordings of all volunteers reach
-      {{minimum_training_minutes}} minutes, and the first training waits {{training_wait_days}} days after that. The
+      {{minimum_training_minutes}} minutes, and the first training waits {{training_wait_days}} days after that. A
+      recording is used only once it has been accepted for {{recording_wait_days}} days. The
       <a href="stats.html">progress page</a> shows where we are.</p>
-    <p>To protect your voice, published models:</p>
+    <p>To protect your voice:</p>
     <ul>
-      <li>speak with an <b>artificial voice</b>, not the voice of any volunteer. Before each release we check that
-        it does not sound like any of the voices it was trained on;</li>
-      <li>are published under a licence that <b>forbids imitating real people</b> without their consent, and any
-        deceptive use;</li>
-      <li><b>mark everything they produce</b> with an inaudible watermark and a label saying it is AI-generated, as
-        the EU AI Act requires.</li>
+      <li>what we publish speaks with an <b>artificial voice</b>, not the voice of any volunteer. Before each
+        release we check that neither that voice nor audio made with the model sounds like any of the voices it was
+        trained on;</li>
+      <li>we publish only when the recordings of <b>at least {{minimum_volunteers}} volunteers</b> trained the
+        voice, and none of them gave more than {{maximum_share_percent}}% of the speech; with fewer, only if each
+        of them agreed to it separately;</li>
+      <li>the <b>trained models themselves</b> are published only if every volunteer whose recordings trained them
+        agreed to that, and under a licence that <b>forbids imitating real people</b> without their consent, and
+        any deceptive use;</li>
+      <li><b>our own tools mark everything they produce</b> with an inaudible watermark and a label saying it is
+        AI-generated, as the EU AI Act requires. The model's licence forbids removing the mark. Someone who runs a
+        published model with other software gets audio without it.</li>
     </ul>
-    <p>A model learns from every voice it hears, so it may still produce speech that sounds somewhat like you,
-      especially if someone uses it with a sample of your voice.</p>
+    <p>A model learns from every voice it hears, so it may still produce speech that sounds somewhat like you.
+      Anyone who has a sample of your voice can try to imitate it with a published model, as with other tools; the
+      licence forbids it.</p>
 
     <h2>5. Withdrawing</h2>
-    <p>You can download all your data, delete your drafts, and ask for erasure of your account and all your
-      recordings at any time under <i>My data</i>. We then delete them from our storage and backups and leave them
-      out of every future training and release. This does not undo what was done before: models already trained
-      on them stay, and so do copies you published yourself. See the <a href="privacy.html">Privacy Notice</a>.</p>
+    <p>You can download all your data, delete your drafts, and delete your account with all your recordings at any
+      time under <i>My data</i>; there you can also take back only your agreement to the publication of the
+      models. When you delete your account, we delete your recordings from our storage at once and from its second
+      copy at its next nightly run, and leave them out of every training prepared afterwards (one that had
+      already fetched its recordings, at most a day before it started, may still finish). (A draft you
+      delete by itself stays in that second copy for up to {{backup_keep_days}} more days, in case it was deleted by a
+      fault.) Should our storage fail at that moment, your consent ends all the same, the site tries again every
+      day until the rest is deleted, and your receipt says so. If a published model learned from your recordings, we stop offering it within one month and train
+      the next one without them. This cannot reach what other people already hold: copies of a published model,
+      audio made with it, a release that credits you by name, and copies you published yourself. See the
+      <a href="privacy.html">Privacy Notice</a>.</p>
 
     <h2>6. Using the site</h2>
     <p>Keep your sign-in to yourself and do not try to reach other people's recordings or disturb the site. We may
-      end an invitation, for example after misuse. The site is provided as it is, free of charge, and may change or
-      stop; we are not liable for any loss from using it, except where the law does not allow this to be excluded.</p>
+      end an invitation, for example after misuse; we then tell you by e-mail whether your data was erased or is
+      kept, and how to get a copy of it or have it erased. The site is provided as it is, free of charge, and may
+      change or stop; we are not liable for any loss from using it, except where the law does not allow this to be
+      excluded. Nothing in these terms limits your rights under data protection law.</p>
 
     <h2>7. Changes and law</h2>
     <p>If these terms change, we show the new version on the site and ask you to accept it before you record again.

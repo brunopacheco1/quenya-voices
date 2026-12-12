@@ -15,6 +15,13 @@ Environment=NODE_ENV=production HOST=127.0.0.1 PORT=8787
 ExecStart=/usr/local/bin/node server.js
 Restart=on-failure
 RestartSec=5
+# A take is held in memory several times over while it is stored or sent back, and server.js handles only a few
+# at once. Should the server still grow, the kernel slows it down above MemoryHigh and stops it at MemoryMax;
+# systemd then starts it again. Better than a machine of 2 GB that runs out of memory as a whole, with Caddy and
+# SSH on it. On a larger machine, raise both.
+MemoryHigh=1G
+MemoryMax=1400M
+MemorySwapMax=0
 # The server needs no disk of its own: everything is in the object storage.
 NoNewPrivileges=yes
 ProtectSystem=strict
@@ -24,11 +31,25 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
 LockPersonality=yes
+UMask=0077
+# Node.js compiles JavaScript while it runs, which needs memory that is writable and then executable.
 MemoryDenyWriteExecute=no
 CapabilityBoundingSet=
+# Only the system calls an ordinary service needs (and the memory keys Node.js protects its compiled code with).
+# Any other call fails with an error instead of ending the server.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service @pkey
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target
