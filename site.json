@@ -1,5 +1,5 @@
 {
-  "_comment": "Who runs the site and the rules it keeps, shown in the Privacy Notice, Cookie Policy and Terms. build.py fills them in. Check every value before the first deploy. site_url: the site's own address, for the links in e-mails the site sends by itself. mail_provider: the company whose mail server sends the sign-in codes and receipts. mailbox_provider: the company that hosts the mailbox of contact_email. backup_provider: the company that keeps the second copy of the storage, with where; backup_keep_days: how long, at most, the second copy keeps what was deleted from the storage, counted from when it left the storage (below 2 there is no time to bring anything back); deleted accounts leave the copy at the next nightly run (src/mirror.js). recording_wait_days: how long a recording must have been accepted before a training uses it. minimum_volunteers and maximum_share_percent: the smallest group whose recordings are published as a voice. unused_redo_months, inactive_account_months, inactive_warning_days, erasure_marker_days, request_email_months: when data nobody uses is deleted (0 switches a rule off). consent_minimum_version: recordings of volunteers whose consent is older than this date are left out of training; move it only when the terms change what recordings are used for. speech_targets: the goals shown on the Progress page, as rough guides (how good a voice gets also depends on how Quenya-TTS trains); the first one must be minimum_training_minutes.",
+  "_comment": "Who runs the site and the rules it keeps, shown in the Privacy Notice, Cookie Policy and Terms. build.py fills them in. Check every value before the first deploy. site_url: the site's own address, for the links in e-mails the site sends by itself. mail_provider: the company whose mail server sends the sign-in codes and receipts. mailbox_provider: the company that hosts the mailbox of contact_email. backup_provider: the company that keeps the second copy of the storage, with where; backup_keep_days: how long, at most, the second copy keeps what was deleted from the storage, counted from when it left the storage (below 2 there is no time to bring anything back); deleted accounts leave the copy at the next nightly run (src/mirror.js). recording_wait_days: how long a recording must have been accepted before a training uses it. minimum_volunteers and maximum_share_percent: the smallest group whose recordings are published as a voice. unpublished_model_months and replaced_model_days: when a trained model that is not published is deleted: so long after its training at the latest, and so long after a newer model replaced it. unused_redo_months, inactive_account_months, inactive_warning_days, erasure_marker_days, request_email_months: when data nobody uses is deleted (0 switches a rule off). consent_minimum_version: recordings of volunteers whose consent is older than this date are left out of training; move it only when the terms change what recordings are used for. speech_targets: the goals shown on the Progress page, as rough guides (how good a voice gets also depends on how Quenya-TTS trains); the first one must be minimum_training_minutes.",
   "controller": "Bruno Pacheco",
   "controller_address": "Luxembourg",
   "website": "https://bruno.pacheco.lu",
@@ -17,6 +17,8 @@
   "recording_wait_days": 30,
   "minimum_volunteers": 5,
   "maximum_share_percent": 50,
+  "unpublished_model_months": 12,
+  "replaced_model_days": 30,
   "unused_invitation_months": 6,
   "unused_draft_months": 12,
   "unused_redo_months": 12,
@@ -44,5 +46,5 @@
       "about": "The goal: a voice that reads Quenya naturally. Several hours from the same volunteer help most."
     }
   ],
-  "last_updated": "2026-12-12"
+  "last_updated": "2026-12-13"
 }

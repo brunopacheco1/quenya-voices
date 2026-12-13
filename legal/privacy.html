@@ -50,8 +50,8 @@ SPDX-License-Identifier: Apache-2.0
               of consent in the last row; and for as long as the site runs, the rule above ends every account that
               nobody uses.</td></tr>
           <tr><td>Your voice recordings</td><td>To review them and train speech models. Audio made with those
-            models is published; the models themselves only if you agreed to that separately. Your recordings are
-            never published.</td>
+            models is published first; the models themselves only later, if you agreed to that separately and they
+            passed the release test (see below). Your recordings are never published.</td>
             <td>Your consent (art. 6(1)(a)); for the comparison of voices before a release, your explicit consent
             (art. 9(2)(a)), see below.</td><td>Drafts: until you delete them, and at the latest
             {{unused_draft_months}} months after you last recorded in them. Recordings a reviewer sent back to
@@ -60,6 +60,10 @@ SPDX-License-Identifier: Apache-2.0
             the storage keeps what was deleted this way for up to {{backup_keep_days}} more days, in case it was deleted
             by a fault. Submitted and accepted recordings: until you withdraw your consent, or your account is
             deleted because nobody used it (see the row above).</td></tr>
+          <tr><td>Trained models that learned from your recordings and are not published</td><td>To make the
+            audio we publish, and to prepare a release.</td><td>Your consent (art. 6(1)(a)).</td><td>Deleted at
+            the latest {{unpublished_model_months}} months after their training, and {{replaced_model_days}} days
+            after a newer model replaced them.</td></tr>
           <tr><td>The name you want to be credited by (optional), and the date and wording of your consent</td>
             <td>To credit you, and show that you agreed.</td><td>Your consent (art. 6(1)(a)). Keeping proof of
             it: our duty to be able to show it (art. 6(1)(c), art. 7(1)), and our legitimate interest in answering
@@ -109,12 +113,15 @@ SPDX-License-Identifier: Apache-2.0
       for {{recording_wait_days}} days, so you always have time to check your data or ask for erasure. The current
       totals are public on the <a href="stats.html">progress page</a>.</p>
 
-    <p>What we publish is audio made with the trained voice, which is an artificial one, not yours. We publish
-      only when the recordings of at least {{minimum_volunteers}} volunteers trained it and none of them gave more
-      than {{maximum_share_percent}}% of the speech; with fewer, only if each of them agreed to it separately. The
-      trained models themselves are published only if every volunteer whose recordings trained them agreed to
-      that: it is a separate choice when you accept the terms, and you can give it or take it back later under
-      <i>My data</i>. A published model cannot be recalled.</p>
+    <p>What we publish first is audio made with the trained voice, which is an artificial one, not yours. We
+      publish only when the recordings of at least {{minimum_volunteers}} volunteers trained it and none of them
+      gave more than {{maximum_share_percent}}% of the speech; with fewer, only if each of them agreed to it
+      separately. The trained models themselves are published later, if at all, and only if two things hold.
+      Every volunteer whose recordings trained a model agreed to that: it is a separate choice when you accept the
+      terms, and you can give it or take it back later under <i>My data</i>. And the model passed our release
+      test: audio made with it must not sound like any volunteer, and the model must not imitate the volunteers
+      clearly better than people whose recordings it never heard. Until a model has passed that test, only audio
+      is published. A published model cannot be recalled.</p>
 
     <p><b>The comparison of voices.</b> Before anything is published, a speaker-recognition model computes numbers
       that describe the sound of each volunteer's voice (a voiceprint) from their accepted recordings, and compares
@@ -176,8 +183,9 @@ SPDX-License-Identifier: Apache-2.0
       <li><b>GitHub</b>: if you say hello in the project's public issue, you do so in public, with your own GitHub
         account and under GitHub's own terms, in the United States. You do not have to: writing to
         <a href="mailto:{{contact_email}}">{{contact_email}}</a> is enough.</li>
-      <li><b>The public</b>: audio made with the trained voices, the name you want to be credited by, and the
-        trained models themselves if you agreed to that. Never your recordings.</li>
+      <li><b>The public</b>: audio made with the trained voices, the name you want to be credited by, and later
+        the trained models themselves, if you agreed to that and they passed the release test. Never your
+        recordings.</li>
     </ul>
     <p>You can ask us for a copy of the safeguards named above.</p>
 

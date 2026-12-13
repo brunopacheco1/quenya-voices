@@ -8,7 +8,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 A website where invited volunteers record their voice reading Quenya, Tolkien's High-elven, in the browser,
 with nothing to install. The recordings train open Quenya text-to-speech voices in
-[Quenya-TTS](https://github.com/brunopacheco1/Quenya-TTS).
+[Quenya-TTS](https://github.com/brunopacheco1/Quenya-TTS). Audio made with the voices is published first; the
+model files themselves only once they pass the release test of Quenya-TTS, and only if every volunteer in them
+agreed.
 
 It runs on Gcore, in Luxembourg: a small Node.js server behind Caddy serves the page and its API, and Gcore's
 object storage keeps the recordings, encrypted by the server before they are stored. A second bucket, in
@@ -39,7 +41,8 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   itself (`src/consent.js`): that they are 18 or older and the voice is their own; their consent to the training,
   to the publication of audio made with the trained voices, and to the comparison of voices before a release;
   that they accept the [Terms](legal/terms.html); and, as a choice, their consent to the publication of the
-  trained models themselves, which they can give or take back later under *My data*. The
+  trained models themselves, which comes after audio and only once a model has passed the release test; they can
+  give it or take it back later under *My data*. The
   [Privacy Notice](legal/privacy.html) is linked above the boxes. When those pages change, everyone accepts
   again before recording; *My data* and *Sign out* stay within reach without accepting anything. Each time, the
   site e-mails the volunteer a receipt: what they agreed to and when, a link to *My data* to withdraw, and their
@@ -89,8 +92,11 @@ training then waits `training_wait_days` more (30), and each recording is used o
 after it was accepted. `python -m quenya_tts.volunteers download --for-training` refuses to run before then, and
 leaves out volunteers whose consent is older than `consent_minimum_version`. A voice is released only if at
 least `minimum_volunteers` (5) trained it and none of them gave more than `maximum_share_percent` (50) of the
-speech; the model itself only if every one of them agreed to that. The site writes these rules into the storage
-at every start (`stats/rules.json`), which is where Quenya-TTS reads them.
+speech. Audio comes first; the model itself only later, once it has passed the release test of Quenya-TTS, and
+only if every one of them agreed to that. A trained model that is not published is deleted at the latest
+`unpublished_model_months` (12) after its training, and `replaced_model_days` (30) after a newer one replaced
+it. The site writes these rules into the storage at every start (`stats/rules.json`), which is where Quenya-TTS
+reads them.
 
 ### What it costs
 
@@ -294,6 +300,10 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
   not, and leaves the rest to the site. If an admin's mailbox refuses a notice for more than three days, the
   daily clean-up reports that to all admins, so that someone passes it on; a notice whose admins have all left
   `ADMINS` goes to whoever is an admin then.
+- **Models that are not published**: the Privacy Notice says that a trained model that is not published is
+  deleted at the latest `unpublished_model_months` (12) after its training, and `replaced_model_days` (30)
+  after a newer model replaced it. This is done by hand: after each training, look through the folder of your
+  runs and `Models/` in your Quenya-TTS checkout, and delete the model files that are due.
 - **Ending an invitation** of someone who accepted the terms: the *Invitations* page asks whether their data is
   erased or kept. Either way they can no longer sign in, and the site tells them so by e-mail. Kept data still
   runs out with the rule for unused accounts.

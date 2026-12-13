@@ -977,9 +977,12 @@ test("the rules the training must keep are written to the storage, once", async 
     recording_wait_days: site.recording_wait_days,
     minimum_volunteers: site.minimum_volunteers,
     maximum_share_percent: site.maximum_share_percent,
+    unpublished_model_months: site.unpublished_model_months,
+    replaced_model_days: site.replaced_model_days,
   });
   assert.deepEqual(stored(env, "stats/rules.json"), rules);
   assert.ok(rules.recording_wait_days >= 30 && rules.minimum_volunteers >= 5 && rules.maximum_share_percent <= 50);
+  assert.ok(rules.unpublished_model_months <= 12 && rules.replaced_model_days <= 30, "what the Privacy Notice says of models that are not published");
   let puts = 0;
   const put = env.TAKES.put.bind(env.TAKES);
   env.TAKES.put = (...args) => { puts += 1; return put(...args); };

@@ -10,7 +10,7 @@
 // (training, published audio, and the comparison of voices before a release, which this project treats as
 // needing explicit consent), the Terms (a contract), and a separate, optional consent to publishing the trained
 // models themselves, which is the one step that cannot be undone. That last one can be given or taken back
-// later under My data.
+// later under My data. Audio is published first; a model only later, once it has passed the release test.
 //
 // Each time a consent is stored or changed, the volunteer gets a receipt by e-mail (receiptMail): what they agreed
 // to and when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
@@ -27,9 +27,9 @@ export const USE = "training-only";
 // [label](link) is shown as a link.
 export const INTRO = [
   "Your recordings stay private: we use the ones a reviewer accepts only to train Quenya voices, and never "
-    + "publish them. What we publish is audio made with those voices and, only if you agree to it below, the "
-    + "trained voices themselves. A published voice is an artificial one, and its licence forbids imitating real "
-    + "people.",
+    + "publish them. What we publish first is audio made with those voices. The trained voices themselves may "
+    + "follow later: only if you agree to it below, and only once they have passed our release test. A published "
+    + "voice is an artificial one, and its licence forbids imitating real people.",
   "You can download your recordings (and publish them yourself if you like) and delete your account at any time "
     + "under My data: we then delete your recordings from our storage at once, from its second copy at the next "
     + "nightly run, and leave them out of all future training.",
@@ -51,8 +51,9 @@ export const STATEMENTS = [
   {
     id: "models",
     required: false,
-    text: "Optional: I also consent to the trained models themselves being published openly. I understand that a "
-      + "published model cannot be recalled, and that it may still produce speech that sounds like me.",
+    text: "Optional: I also consent to the trained models themselves being published openly, once they have "
+      + "passed the project's release test. I understand that a published model cannot be recalled, and that it "
+      + "may still produce speech that sounds like me.",
   },
 ];
 
