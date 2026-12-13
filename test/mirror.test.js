@@ -67,6 +67,37 @@ async function putRecord(storage, volunteer, writtenAt, { key = MARK_KEY, body =
   await storage.put(`erasures/${volunteer}.json`, body, { customMetadata: { sealed: "meta", erased } });
 }
 
+test("what ties an address to an account is copied like the rest; a restore never brings back one that had left the storage", async () => {
+  const storage = new Bucket();
+  const copy = new Bucket();
+  const tie = `addresses/${"c".repeat(64)}.json`;
+  const old = `addresses/${"d".repeat(64)}.json`;
+  const consent = `volunteers/${A}/consent.json`;
+  await storage.put(tie, "sealed tie");
+  await storage.put(old, "sealed tie");
+  await storage.put(consent, "sealed consent");
+  assert.equal((await mirror(storage, copy)).copied, 3);
+  // a change of address lets the old address go: the copy keeps it for its week, like anything else that left,
+  // and a run counts it among what disappeared
+  await storage.delete(old);
+  const night = await mirror(storage, copy);
+  assert.deepEqual({ waiting: night.waiting, newly_missing: night.newly_missing }, { waiting: 1, newly_missing: 1 });
+  assert.ok(copy.keys().includes(old));
+  // the storage is lost: a restore brings back what leads somewhere, never the tie that had left before
+  const lost = new Bucket();
+  assert.deepEqual(await restore(lost, copy), { restored: 2, left_out: 1 });
+  assert.deepEqual(lost.keys(), [tie, consent]);
+  // part of it is lost: a tie that had left before then stays out; one that went with the loss comes back
+  const partly = new Bucket();
+  await partly.put(consent, "sealed consent");
+  assert.deepEqual(await restore(partly, copy, { lostAt: Date.now() + 1000 }), { restored: 1, left_out: 1 });
+  assert.deepEqual(partly.keys(), [tie, consent]);
+  const earlier = new Bucket();
+  await earlier.put(consent, "sealed consent");
+  await earlier.put(tie, "sealed tie");
+  assert.deepEqual(await restore(earlier, copy, { lostAt: Date.now() - DAY }), { restored: 1, left_out: 0 });
+  assert.deepEqual(earlier.keys(), [tie, old, consent]);
+});
 test("a run copies what is new or was written again, as it is stored, and nothing else", async () => {
   const storage = new Bucket();
   const copy = new Bucket();

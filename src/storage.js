@@ -10,8 +10,9 @@
 // Encrypted wraps either one: every object, and its metadata, is encrypted with AES-256-GCM before it leaves the
 // server, with a key only the server and the training script have (STORAGE_KEY). Each object is sealed together
 // with its own name, so one that was moved or copied to another name inside the storage does not open. The
-// storage sees only the object names, which hold no e-mail addresses: only keyed hashes of them (pseudonym), which
-// cannot be recomputed from an address without STORAGE_KEY.
+// storage sees only the object names, which hold no e-mail addresses: a person's objects carry a random
+// identifier, and where a name stands for an address it is a keyed hash of it (pseudonym), which cannot be
+// recomputed from the address without STORAGE_KEY (addresses.js).
 
 import { mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, relative, sep } from "node:path";
@@ -218,8 +219,8 @@ export async function unseal(key, bytes, kind, name) {
   }
 }
 
-// A keyed hash of text (hex HMAC-SHA256), with a key derived from STORAGE_KEY: names objects after a person
-// without revealing who, even to someone who knows their e-mail address.
+// A keyed hash of text (hex HMAC-SHA256), with a key derived from STORAGE_KEY: names an object after an e-mail
+// address without revealing it, even to someone who knows the address.
 const pseudonymKeys = new Map();
 export async function pseudonym(env, text) {
   if (!pseudonymKeys.has(env.STORAGE_KEY)) {
@@ -240,10 +241,6 @@ export async function pseudonym(env, text) {
   return Buffer.from(digest).toString("hex");
 }
 
-// The name a person's objects are stored under: a keyed hash of their e-mail address (16 hex characters).
-export async function volunteerId(env, email) {
-  return (await pseudonym(env, `volunteer:${email}`)).slice(0, 16);
-}
 
 // ---- The site's mark on its records of deleted accounts (erasures/<volunteer>.json) ----
 //

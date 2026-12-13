@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import worker from "../src/worker.js";
+import { addressKey, volunteerOf } from "../src/addresses.js";
 import { idle } from "../src/background.js";
 import { STATEMENTS, erasureNotice, oneMonthAfter } from "../src/consent.js";
 import { changeInvite } from "../src/invites.js";
@@ -103,15 +104,25 @@ test("requests that change something are refused from other sites", async () => 
   assert.equal(read.status, 200, "reading is not refused: the cookie and CORS already protect it");
 });
 
-test("volunteer ids are keyed hashes: the e-mail and its plain hash cannot be found in the storage", async () => {
+test("volunteer ids are random: only a keyed hash of the e-mail ties it to one, and no name in the storage holds it", async () => {
   const { env, ana } = setup();
   const me = await body(await ana("/api/me"));
   assert.match(me.volunteer, /^[0-9a-f]{16}$/);
-  const { createHash } = await import("node:crypto");
-  assert.notEqual(me.volunteer, createHash("sha256").update("ana@example.org").digest("hex").slice(0, 16));
+  assert.equal((await body(await ana("/api/me"))).volunteer, me.volunteer, "the same at every request");
+  const { addressKey, volunteerOf } = await import("../src/addresses.js");
+  assert.equal(await volunteerOf(env, " Ana@Example.org "), me.volunteer, "however the address is written");
+  const key = await addressKey(env, "ana@example.org");
+  assert.match(key, /^addresses\/[0-9a-f]{64}\.json$/);
+  const plain = createHash("sha256").update("ana@example.org").digest("hex");
+  assert.ok(!key.includes(plain) && !me.volunteer.includes(plain.slice(0, 16)), "not the plain hash of the address");
   const other = { ...env, STORAGE_KEY: Buffer.alloc(32, 1).toString("base64") };
-  const { volunteerId } = await import("../src/worker.js");
-  assert.notEqual(await volunteerId(other, "ana@example.org"), me.volunteer, "depends on the key");
+  assert.notEqual(await addressKey(other, "ana@example.org"), key, "depends on the key");
+  assert.deepEqual(Object.keys(stored(env, key)).sort(), ["since", "volunteer"], "what ties them holds no address");
+  assert.equal(stored(env, key).volunteer, me.volunteer);
+  assert.deepEqual([...env.TAKES.objects.keys()], [key], "nothing else was written, and no name holds the address");
+  // another person gets another id
+  const { bea } = { bea: (path) => { env.DEV_EMAIL = "bea@example.org"; return worker.fetch(new Request(`http://localhost:8787${path}`), env); } };
+  assert.notEqual((await body(await bea("/api/me"))).volunteer, me.volunteer);
 });
 
 test("the page itself is served from the static assets", async () => {
@@ -391,19 +402,23 @@ test("my data: rename, export, and delete everything", async () => {
   for (const part of [
     "Your consent ended, and its record was deleted.", "The name you were credited by.", "Your recording and its reviews.",
     "this address can no longer sign in", "from its second copy at the next nightly run",
-    "a scrambled identifier, the time and the reason, without your e-mail address or name",
+    "its identifier, the time and the reason, without your e-mail address or name",
+    "a scrambled form of this address, made with a secret key, that leads to it, for as long as the record is kept",
     "Nothing of it is used in a training prepared from now on",
-    `It is deleted after ${site.erasure_marker_days} days, and from the second copy of the storage within ${site.backup_keep_days} days after that.`,
+    `Both are deleted after ${site.erasure_marker_days} days, and from the second copy of the storage within ${site.backup_keep_days} days after that.`,
     `for up to ${site.request_email_months} months after our answer`,
     "for up to one month", "this is the last e-mail it sends you", "IF YOU DID NOT ASK FOR THIS",
     "http://localhost:8787/privacy.html", site.supervisory_authority_url, site.contact_email, site.controller,
   ]) assert.ok(text.includes(part), `the receipt says: ${part}`);
   assert.doesNotMatch(text, /proof of your consent|Ana S\./, "nothing was accepted, so no proof of consent is kept; no name");
-  const left = [...env.TAKES.objects.keys()];
-  assert.equal(left.length, 1);
-  assert.match(left[0], /^erasures\/[0-9a-f]{16}\.json$/);
-  const marker = JSON.parse(new TextDecoder().decode(env.TAKES.objects.get(left[0]).bytes));
+  const left = [...env.TAKES.objects.keys()].sort();
+  assert.equal(left.length, 2, "the record of the deletion, and what ties the address to it");
+  assert.equal(left[0], await addressKey(env, "ana@example.org"));
+  assert.match(left[1], /^erasures\/[0-9a-f]{16}\.json$/);
+  const marker = stored(env, left[1]);
   assert.deepEqual(Object.keys(marker), ["volunteer", "erased_at", "reason"], "nothing was accepted, so nothing else is kept");
+  assert.deepEqual(stored(env, left[0]).volunteer, marker.volunteer);
+  assert.doesNotMatch(JSON.stringify([stored(env, left[0]), marker]), /ana|example/, "neither holds the address");
   assert.equal(marker.reason, "withdrawn");
   assert.equal((await body(await ana("/api/me"))).consent, null);
 });
@@ -421,7 +436,7 @@ test("a mail server that is down does not stop a deletion, and its error is logg
   await idle();
   assert.equal(tries, 3, "tried again twice");
   assert.deepEqual(logged, ["a deletion receipt could not be sent: EENVELOPE"]);
-  assert.deepEqual([...env.TAKES.objects.keys()].map((key) => key.split("/")[0]), ["erasures"], "deleted all the same");
+  assert.deepEqual([...env.TAKES.objects.keys()].map((key) => key.split("/")[0]).sort(), ["addresses", "erasures"], "deleted all the same");
 });
 
 test("erasing after recordings were accepted keeps the proof of consent, without e-mail or name", async () => {
@@ -445,7 +460,8 @@ test("erasing after recordings were accepted keeps the proof of consent, without
   assert.match(env.mails.at(-1).text, /we stop offering it within one month/, "what happens to a published model");
   assert.match(env.mails.at(-1).text, /A reviewer had accepted recordings of yours.*we keep this proof of your consent/,
     "the receipt of the deletion says that the proof of consent stays");
-  assert.deepEqual([...env.TAKES.objects.keys()].filter((k) => !k.startsWith("stats/")), [`erasures/${me.volunteer}.json`]);
+  assert.deepEqual([...env.TAKES.objects.keys()].filter((k) => !/^(stats|addresses)\//.test(k)), [`erasures/${me.volunteer}.json`]);
+  assert.equal(await volunteerOf(env, "ana@example.org"), me.volunteer, "the address stays tied for as long as the record is kept");
   const first = marker();
   assert.equal(first.consent.consent_version, site.last_updated);
   assert.equal(first.consent.licence, "training-only");
@@ -565,7 +581,8 @@ test("an upload or a review still under way cannot write anything back after the
   const later = ana("/api/me/name", { method: "POST", json: { credit_name: "Ana again" } });
   assert.equal((await body(await erasure)).deleted, true);
   assert.equal((await later).status, 403, "what came after the erasure finds nothing to change");
-  assert.deepEqual([...env.TAKES.objects.keys()], [`erasures/${me.volunteer}.json`], "nothing of the volunteer is left");
+  assert.deepEqual([...env.TAKES.objects.keys()].sort(), [await addressKey(env, "ana@example.org"), `erasures/${me.volunteer}.json`],
+    "nothing of the volunteer is left but the record, and what ties the address to it");
 
   // a reviewer's decision that arrives while the account is being deleted finds nothing either
   env.TAKES.put = put;
@@ -1248,7 +1265,7 @@ test("a proof of consent from an earlier time counts as kept in the receipt", as
   assert.equal(marker.consent, undefined);
   assert.equal(marker.earlier.length, 1);
   const receipt = env.mails.at(-1).text;
-  assert.doesNotMatch(receipt, /It is deleted after 30 days/, "the record holds an earlier proof, so it stays");
+  assert.doesNotMatch(receipt, /are deleted after 30 days/, "the record holds an earlier proof, so it stays");
   assert.match(receipt, /we stop offering it within one month/);
   assert.match(receipt, /we keep this proof of your consent/);
   assert.deepEqual(await finishErasures(env, Date.now() + 400 * DAY), { finished: 0, markers: 0 });

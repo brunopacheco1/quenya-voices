@@ -14,7 +14,8 @@
 // With 8 digits, 5 tries a code and 10 codes a day, guessing for a whole year gets in about once in 5,000 times.
 // Every request checks the session and that the address may still sign in (maySignIn), so removing an invitation
 // signs that person out everywhere, and so does the deletion of their account, from the moment its record is
-// written; both also delete that person's codes and sessions (endSessions).
+// written; both also delete that person's codes and sessions (endSessions). So does a change of the account's
+// address, for the old address (changeAddress in worker.js).
 //
 // Codes and tries are counted in storage, which has no atomic updates, so this server handles the sign-in requests
 // of one address one at a time (oneAtATime in background.js). That holds because it runs as a single process
@@ -35,7 +36,8 @@
 import { idle, later, oneAtATime } from "./background.js";
 import { erasureOf, isAfter } from "./erasures.js";
 import { invitations, isPrivileged, validEmail } from "./invites.js";
-import { pseudonym, volunteerId } from "./storage.js";
+import { findVolunteer, inTurnOf, volunteerId, volunteerOf } from "./addresses.js";
+import { pseudonym } from "./storage.js";
 
 // On HTTPS the cookie's name starts with __Host-: browsers then only accept it from this very site, over HTTPS,
 // so another site under the same domain (anything.pacheco.lu) cannot plant a session of its own here. Local
@@ -56,6 +58,8 @@ const DAY_MS = 24 * HOUR_MS;
 const DECOY_KEY = "auth/decoy.json";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+// On localhost, DEV_EMAIL is signed in without a code (local development only: server.js drops it in production).
+const devSignIn = (request, env) => Boolean(env.DEV_EMAIL) && LOCAL_HOSTS.has(new URL(request.url).hostname);
 
 async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -124,19 +128,29 @@ export async function maySignIn(env, email, started = null) {
   const privileged = isPrivileged(env, target);
   const invite = privileged ? null : (await invitations(env)).find((entry) => entry.email === target);
   if (!privileged && !invite) return false;
-  const erasure = await erasureOf(env, await volunteerId(env, target));
+  // an address nobody has signed in with has no account, so none that was deleted
+  const volunteer = await volunteerOf(env, target);
+  const erasure = volunteer ? await erasureOf(env, volunteer) : null;
   if (started !== null && !isAfter(erasure, started)) return false;
   return privileged || isAfter(erasure, invite.invited_at);
 }
 
 // The e-mail of the signed-in person (lower case), or null. On localhost, DEV_EMAIL signs in without a code.
 export async function volunteerEmail(request, env, now = Date.now()) {
-  if (env.DEV_EMAIL && LOCAL_HOSTS.has(new URL(request.url).hostname)) return env.DEV_EMAIL.toLowerCase();
+  if (devSignIn(request, env)) return env.DEV_EMAIL.toLowerCase();
   const token = cookie(request, cookieName(request));
   if (!token || token.length > 100) return null;
   const session = await readJson(env, `auth/sessions/${await sha256(token)}.json`);
   if (!session || Date.parse(session.expires_at) < now) return null;
   return (await maySignIn(env, session.email, session.created_at)) ? session.email : null;
+}
+
+// The identifier of the person a signed-in request is from (addresses.js), or null. A session whose address leads
+// nowhere any more signs in nobody: an admin gave its account another address (changeAddress in worker.js), or
+// the object that tied it went missing (signing in again ties it again). A local development sign-in (DEV_EMAIL)
+// never went through verifySignIn, so its address is tied here.
+export function signedInVolunteer(request, env, email) {
+  return devSignIn(request, env) ? volunteerId(env, email) : volunteerOf(env, email);
 }
 
 export { idle };
@@ -209,10 +223,8 @@ export async function verifySignIn(env, form, request, now = Date.now()) {
   if (!right) return wrong;
   const token = randomToken();
   const days = isPrivileged(env, email) ? PRIVILEGED_SESSION_DAYS : SESSION_DAYS;
-  const volunteer = await volunteerId(env, email);
-  // One at a time with everything else that changes this person's data, an erasure above all. An erasure that
-  // came first has ended the invitation: no session then. One that comes after ends this session with the rest.
-  const signedIn = await oneAtATime(`volunteer:${volunteer}`, async () => {
+  // Starts the session, in that person's turn, if the address may still sign in.
+  const start = async (volunteer) => {
     if (!(await maySignIn(env, email))) return false;
     await writeJson(env, `auth/sessions/${await sha256(token)}.json`, {
       email,
@@ -223,6 +235,17 @@ export async function verifySignIn(env, form, request, now = Date.now()) {
     });
     await writeSeen(env, volunteer, now);
     return true;
+  };
+  // One at a time with everything else done for this address and this person, an erasure and the end of the
+  // invitation above all (inTurnOf). An erasure that came first has ended the invitation: no session then. One
+  // that comes after ends this session with the rest.
+  const signedIn = await inTurnOf(env, email, async (known) => {
+    if (known) return start(known);
+    // The first sign-in of this address gives it its identifier (addresses.js): only once the invitation was
+    // checked, so that a stranger's address leaves nothing in the storage.
+    if (!(await maySignIn(env, email))) return false;
+    const volunteer = await volunteerId(env, email);
+    return oneAtATime(`volunteer:${volunteer}`, () => start(volunteer));
   });
   if (!signedIn) return wrong;
   return { status: 200, body: { signed_in: true }, cookie: sessionCookie(token, request, days * 24 * 3600) };
@@ -236,7 +259,8 @@ const writeSeen = (env, volunteer, now) => writeJson(env, `volunteers/${voluntee
 // The same note without a sign-in: for someone who cannot sign in any more (their invitation was ended, their
 // data kept) and who answered the warning by e-mail (admin.js keep).
 export async function noteSignIn(env, email, now = Date.now()) {
-  const volunteer = await volunteerId(env, email);
+  const volunteer = await findVolunteer(env, email);
+  if (!volunteer) return;
   // one at a time with everything else that changes this volunteer's data: removeInactive writes this record too
   await oneAtATime(`volunteer:${volunteer}`, () => writeSeen(env, volunteer, now));
 }
@@ -285,12 +309,15 @@ export async function endSessions(env, email) {
 // then (finishErasures in worker.js): it knows the id, not the address.
 export async function sessionOwners(env) {
   const found = [];
+  const owners = new Map(); // address -> id: asked once for each address
   let cursor;
   do {
     const page = await env.TAKES.list({ prefix: "auth/sessions/", cursor });
     for (const object of page.objects) {
       const record = await readJson(env, object.key);
-      if (record?.email) found.push({ key: object.key, volunteer: await volunteerId(env, record.email), created_at: record.created_at });
+      if (!record?.email) continue;
+      if (!owners.has(record.email)) owners.set(record.email, await volunteerOf(env, record.email));
+      found.push({ key: object.key, volunteer: owners.get(record.email), created_at: record.created_at });
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);

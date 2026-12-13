@@ -109,8 +109,8 @@ test("admin.js: the admin exports and erases the data of someone who cannot sign
   assert.doesNotMatch(mails[0].text, /privacy\.html|proof of your consent/, "no site address on the server, and nothing was accepted");
   assert.deepEqual((await (await call("/api/recordings")).json()).recordings, []);
   const left = (await env.TAKES.list({ prefix: "" })).objects.map((object) => object.key);
-  assert.equal(left.length, 1);
-  assert.match(left[0], /^erasures\//);
+  assert.deepEqual(left.map((key) => key.split("/")[0]).sort(), ["addresses", "erasures"],
+    "the record of the deletion, and what ties the address to it for as long as that record is kept");
 
   // someone who no longer has the mailbox gets no e-mail there; a mail server that is down does not stop the erasure
   await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
