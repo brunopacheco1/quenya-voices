@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createServer, request } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,6 +19,8 @@ import { encodeWav } from "../public/lib/audio.js";
 import { RATE, take } from "./signals.js";
 
 const SCRIPT = "id\ttext\tsource\tgloss\ns01_001\tAlla!\tbook\t\ns01_002\tAiya!\tbook\t\n";
+// What the page sends with every take: the checksum of the script it shows.
+const SHOWN = { "X-Script-Sha256": createHash("sha256").update(SCRIPT).digest("hex") };
 const KEY = Buffer.alloc(32, 5).toString("base64");
 
 // The real server on a free port, with a folder as storage. On 127.0.0.1, DEV_EMAIL is signed in.
@@ -42,6 +45,7 @@ async function setup(t, settings = {}) {
   const site = `http://127.0.0.1:${server.address().port}`;
   const call = (path, init = {}) => {
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
+    if (init.method === "PUT" && path.includes("/takes/")) init = { ...init, headers: { ...SHOWN, ...init.headers } };
     return fetch(`${site}${path}`, init);
   };
   return { env, folder, call, port: server.address().port };

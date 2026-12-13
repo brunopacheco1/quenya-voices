@@ -191,8 +191,10 @@ class Microphone {
 // ---- the app ----
 
 class App {
-  constructor(me, lines) {
+  constructor(me, lines, scriptVersion) {
     this.me = me;
+    // which script this page shows (the SHA-256 of script.tsv): sent with every take, see save()
+    this.scriptVersion = scriptVersion;
     // Until the current terms are accepted, the menu offers only the terms, My data and Sign out.
     this.needsConsent = !me.consent_current;
     this.lines = lines;
@@ -664,13 +666,20 @@ class App {
     let response;
     try {
       response = await api(`/api/recordings/${this.recording.id}/takes/${line.id}`, {
-        method: "PUT", headers: { "Content-Type": "audio/wav", "X-Take-Checks": codes(problems) }, body: wav,
+        method: "PUT",
+        headers: { "Content-Type": "audio/wav", "X-Take-Checks": codes(problems), "X-Script-Sha256": this.scriptVersion },
+        body: wav,
       });
     } catch (err) {
       if (err instanceof SignedOut) return;
       return done(`The take was NOT saved (${err.message}). Record it again.`, true);
     }
-    if (!response.ok) return done(`The take was NOT saved: ${await errorText(response)} Record it again.`, true);
+    if (!response.ok) {
+      const problem = await response.json().catch(() => ({}));
+      // the site has other lines than this page shows (a new release since it was opened): only a reload helps
+      if (problem.reload) return done(`The take was NOT saved. ${problem.error}`, true);
+      return done(`The take was NOT saved: ${problem.error || `HTTP ${response.status}`} Record it again.`, true);
+    }
     const saved = await response.json();
     this.recording.takes.set(line.id, { id: line.id, checks: saved.checks, seconds: metrics.seconds });
     if (this.recording.status === "redo" && !this.recording.redone.includes(line.id)) this.recording.redone.push(line.id);
@@ -1073,8 +1082,12 @@ async function main() {
   try {
     const me = await apiJson("/api/me");
     show("loading");
-    const lines = parseScript(await (await fetch("script.tsv")).text());
-    const app = new App(me, lines);
+    // The script is loaded once. Its checksum goes with every take, so that the site can tell a page that
+    // still shows the lines of an earlier release.
+    const script = await (await fetch("script.tsv")).arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", script));
+    const lines = parseScript(new TextDecoder().decode(script));
+    const app = new App(me, lines, [...digest].map((b) => b.toString(16).padStart(2, "0")).join(""));
     showWho(me);
     // the link in the receipts: straight to My data, where consent is withdrawn. It needs no accepted terms.
     if (location.hash === "#my-data") app.account();
