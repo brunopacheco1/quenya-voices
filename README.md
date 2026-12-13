@@ -313,9 +313,13 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
 The commands with `python -m quenya_tts` run in a [Quenya-TTS](https://github.com/brunopacheco1/Quenya-TTS)
 checkout, inside its `.venv`.
 
-- **Listen button**: generate and upload computer readings, one session at a time, on a machine with the reader:
-  `python -m quenya_tts.volunteers references --session 1 -o ~/references --upload`. This needs the storage
-  settings below.
+- **Listen button**: the computer readings are made and uploaded in two steps, one session at a time. Make them
+  on a machine with the reader, where the storage settings below cannot be read (another computer, or another
+  user account of yours): `python -m quenya_tts.volunteers references --session 1 -o ~/references`. Then bring
+  the folder to the shell that has the storage settings, and upload it:
+  `python -m quenya_tts.volunteers references --session 1 -o ~/references --upload`. The upload makes no reading
+  and loads no speech model, and it stops if a reading is missing. The reader does not start where the storage's
+  keys are set.
 - **Training data**: copy the five storage settings from `/etc/quenya-voices.env` (`STORAGE_ENDPOINT`,
   `STORAGE_REGION`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_KEY`) into a file only you can
   read, for example `~/.quenya-voices-storage.env` (`chmod 600`), on an encrypted disk. Do not type them after
