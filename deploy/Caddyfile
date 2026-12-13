@@ -5,13 +5,20 @@
 # requests to the Node server. setup.sh replaces SITE_DOMAIN with the site's address. The Content-Security-Policy
 # comes from server.js, so that local development uses the same one.
 #
-# No visitor's address is logged. "output discard" below switches off the list of requests. Caddy would still
-# write its own errors about a request (a 502 while the Node server restarts, for example) to its general log,
-# with the visitor's address and browser: the first block keeps those out. What goes wrong in the site itself is
-# in the Node server's log (journalctl -u quenya-voices), which holds no addresses.
+# No visitor's address is logged. "output discard" below switches off the list of requests to the site. Caddy
+# would still write to its general log, with the visitor's address and browser: its own errors about a request (a
+# 502 while the Node server restarts, for example), and requests that arrive under another name than the site's
+# (the machine's bare address, say), which the site's own "log" does not cover. The first block keeps both out.
+# What goes wrong in the site itself is in the Node server's log (journalctl -u quenya-voices), which holds no
+# addresses.
+#
+# "admin off": Caddy's admin interface (127.0.0.1:2019, without a password) could change all of this from any
+# process on the machine. Nothing here uses it: a new Caddyfile takes effect with a restart, which setup.sh does
+# (systemctl reload caddy no longer works).
 {
+	admin off
 	log default {
-		exclude http.log.error
+		exclude http.log.access http.log.error
 	}
 }
 

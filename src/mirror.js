@@ -10,14 +10,29 @@
 // of that key in the password manager.
 //
 // What a run does:
-// 1. Copies every object that is new or was written again (another size or ETag).
-// 2. Deletes at once, in the copy, what a volunteer who deleted their account had: whatever is gone from the
-//    storage and belongs to a volunteer with an erasure marker (erasures/<volunteer>.json). So "Delete my
-//    account" reaches the copy within a day.
-// 3. Deletes anything else that is gone from the storage (a deleted draft, a queue marker) only backup_keep_days
-//    (site.json) after it was first seen missing. Until then it can be brought back (restore): that is what
-//    protects against a mistake or a fault that deletes things in the storage. The copy remembers since when
-//    each object is missing in mirror/missing.json.
+// 1. Deletes at once, in the copy, what a volunteer whose account was deleted had: whatever is gone from the
+//    storage and belongs to a volunteer whose erasure record (erasures/<volunteer>.json) carries the site's mark
+//    (storage.js: a keyed hash that this job checks with ERASURE_MARK_KEY) and was written since the last run,
+//    or in the last backup_keep_days. So "Delete my account" reaches the copy at the next run, also when the
+//    erasure was still under way while a run listed the storage: the run after it catches the rest.
+//    This job cannot open a record (it has no STORAGE_KEY). The mark is what tells a record the site wrote from
+//    an object that someone who broke into the storage gave that name, to make the copy delete a volunteer's
+//    recordings at once: such an object deletes nothing, and the admins are told that it appeared. An older
+//    record does nothing either: once that week is over, someone who came back after deleting their account is
+//    protected like everyone.
+//    Only an erasure itself writes a record (eraseVolunteer); the site's daily clean-up, which finishes what an
+//    interrupted erasure left, does not write it again, so nothing can be made to look like a new erasure.
+// 2. Deletes anything else that is gone from the storage (a deleted draft, a queue marker) only later: at most
+//    backup_keep_days (site.json) after it left the storage, as people are told. The copy cannot know when that
+//    was, only at which run it first saw the object missing, up to a day afterwards. So it lets the object go
+//    at the run that comes backup_keep_days minus one day after that (keepFor). The job starts at the same
+//    minute every night (quenya-voices-mirror.timer) for that reason. Until then the object can be brought back
+//    (restore): that is what protects against a mistake or a fault that deletes things in the storage. If the
+//    job does not run for some days, what left the storage meanwhile stays in the copy that much longer: the
+//    days count from the run that sees it missing, so that a loss can still be noticed.
+//    The copy remembers since when each object is missing, and when it last ran, in mirror/missing.json.
+// 3. Copies every object that is new or was written again (another size or ETag), the records included: after
+//    the deletions, so that a run that stops half-way does them again next time.
 // 4. Stops without touching the copy if the storage is empty while the copy is not: that is a lost storage, not
 //    a deletion to follow.
 // Sign-in codes and sessions (auth/) are not copied: they are short-lived, and bringing back a session that
@@ -27,12 +42,21 @@
 // change (there are no old versions, on purpose: what is erased must be gone), and a lost STORAGE_KEY.
 
 import site from "../site.json" with { type: "json" };
+import { erasureMarkTime } from "./storage.js";
 
 const STATE = "mirror/missing.json";
 const NOT_COPIED = ["auth/", "mirror/"];
 const OF_VOLUNTEER = /^(?:volunteers|recordings|queue|accepted)\/([0-9a-f]{16})\//;
 const ERASURE = /^erasures\/([0-9a-f]{16})\.json$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+
+// How long the copy keeps an object after the run that first saw it missing (milliseconds). The object had left
+// the storage up to a day before that run, and may stay keepDays in all: one day less, then. Two hours less
+// again, so that a run that starts earlier in the night than the one that saw it missing (that one was late,
+// after the machine had been off, say) still lets it go, and it does not wait another day. With less than two
+// days there is no time left to bring anything back.
+export const keepFor = (keepDays) => Math.max((keepDays - 1) * DAY_MS - 2 * HOUR_MS, 0);
 const AT_ONCE = 8;
 
 const copied = (key) => !NOT_COPIED.some((prefix) => key.startsWith(prefix));
@@ -72,19 +96,63 @@ async function copyObjects(from, to, keys) {
   return done;
 }
 
-async function readState(copy) {
+// What the copy remembers: {missing: {key: since when it is missing}, lastRun: when the last run ended (ms, or
+// null), repaired}. The copy keeps this as plain text, so whoever can write there could change it: a time that
+// cannot be read, or that lies in the future, counts as now (repaired: true, so that it is written back). That
+// only keeps an object longer, never shorter.
+async function readState(copy, now) {
   const object = await copy.get(STATE);
-  if (!object) return {};
+  if (!object) return { missing: {}, lastRun: null, repaired: false };
+  let stored;
   try {
-    return (await object.json()).missing || {};
+    stored = await object.json();
+    if (!stored || typeof stored !== "object") throw new Error("not a list");
   } catch {
-    return {}; // unreadable: every missing object starts its waiting time again, which only keeps it longer
+    return { missing: {}, lastRun: null, repaired: true }; // unreadable: every missing object starts its waiting time again
   }
+  let repaired = false;
+  const missing = {};
+  for (const [key, since] of Object.entries(stored.missing || {})) {
+    const good = typeof since === "string" && Date.parse(since) <= now;
+    missing[key] = good ? since : new Date(now).toISOString();
+    repaired ||= !good;
+  }
+  const last = typeof stored.last_run === "string" ? Date.parse(stored.last_run) : NaN;
+  return { missing, lastRun: last <= now ? last : null, repaired };
 }
 
-// One run (see above). check: only look, change nothing. Returns what was done, in numbers:
-// {copied, erased, expired, waiting, newly_missing, in_copy, warning?}.
-export async function mirror(storage, copy, { now = Date.now(), keepDays = site.backup_keep_days, check = false } = {}) {
+// The volunteers whose erasure record in the storage is the site's and recent: written since the copy's last
+// run (with a day to spare), or within keepDays. Only the records in `keys` are read. Returns {erased: Set of
+// volunteer ids, unmarked: how many of the records that are new to the copy do not carry the site's mark}.
+async function readErasures(storage, keys, newKeys, { markKey, now, keepDays, lastRun }) {
+  const erased = new Set();
+  let unmarked = 0;
+  await each(keys, async (key) => {
+    const volunteer = ERASURE.exec(key)[1];
+    const object = await storage.get(key);
+    const at = object ? await erasureMarkTime(markKey, volunteer, object.customMetadata?.erased) : null;
+    // a mark from the future is not the site's clock
+    const recent = at !== null && at <= now + DAY_MS
+      && (now - at <= keepDays * DAY_MS || (lastRun !== null && at >= lastRun - DAY_MS));
+    if (recent) erased.add(volunteer);
+    else if (at === null && object && newKeys.has(key)) unmarked += 1;
+  });
+  return { erased, unmarked };
+}
+
+// One run (see above). markKey: ERASURE_MARK_KEY. check: only look, change nothing. Returns what was done, in
+// numbers: {copied, erased, erased_accounts, expired, waiting, newly_missing, in_copy, warning?}.
+export async function mirror(storage, copy, {
+  now = Date.now(), keepDays = site.backup_keep_days, check = false, markKey,
+} = {}) {
+  if (!markKey) {
+    throw new Error("ERASURE_MARK_KEY is not set: without it the copy cannot tell which accounts the site deleted. "
+      + "Print it with: mirror.js key (see README), and put it into /etc/quenya-voices-mirror.env");
+  }
+  // said now, not at the first record that needs it
+  if (Buffer.from(markKey, "base64").byteLength !== 32) {
+    throw new Error("ERASURE_MARK_KEY is not what mirror.js key prints (32 bytes, base64-encoded): nothing was changed in the copy");
+  }
   const inStorage = await everything(storage);
   const inCopy = await everything(copy);
   const kept = [...inCopy.keys()].filter(copied);
@@ -94,48 +162,64 @@ export async function mirror(storage, copy, { now = Date.now(), keepDays = site.
   }
 
   const changed = [...inStorage.keys()].filter((key) => copied(key) && !same(inStorage.get(key), inCopy.get(key)));
-  const erasedVolunteers = new Set([...inStorage.keys()].map((key) => ERASURE.exec(key)?.[1]).filter(Boolean));
-  const before = await readState(copy);
+  const { missing: before, lastRun, repaired } = await readState(copy, now);
+  // what the copy has of volunteers and the storage no longer has; and the records worth reading: those of
+  // these volunteers, and those that are new to the copy
+  const gone = kept.filter((key) => !inStorage.has(key));
+  const goneOf = new Set(gone.map((key) => OF_VOLUNTEER.exec(key)?.[1]).filter(Boolean));
+  const newRecords = new Set(changed.filter((key) => ERASURE.test(key)));
+  const toRead = [...inStorage.keys()].filter((key) => ERASURE.test(key) && (newRecords.has(key) || goneOf.has(ERASURE.exec(key)[1])));
+  const { erased: erasedVolunteers, unmarked } = await readErasures(storage, toRead, newRecords, { markKey, now, keepDays, lastRun });
+
   const missing = {};
   const erased = [];
+  const erasedAccounts = new Set();
   const expired = [];
   let newlyMissing = 0;
-  for (const key of kept) {
-    if (inStorage.has(key)) continue;
+  for (const key of gone) {
     const volunteer = OF_VOLUNTEER.exec(key)?.[1];
     if (volunteer && erasedVolunteers.has(volunteer)) {
       erased.push(key);
+      erasedAccounts.add(volunteer);
       continue;
     }
     const since = before[key] || new Date(now).toISOString();
     if (!before[key]) newlyMissing += 1;
-    if (now - Date.parse(since) >= keepDays * DAY_MS) expired.push(key);
+    if (now - Date.parse(since) >= keepFor(keepDays)) expired.push(key);
     else missing[key] = since;
   }
 
   const result = {
     copied: changed.length,
     erased: erased.length,
+    erased_accounts: erasedAccounts.size,
     expired: expired.length,
     waiting: Object.keys(missing).length,
     newly_missing: newlyMissing,
     in_copy: kept.length,
   };
-  // Many objects gone at once that no erasure explains: worth a look while they can still be brought back.
-  if (newlyMissing > 100 && newlyMissing > kept.length / 4) {
-    result.warning = `${newlyMissing} of the ${kept.length} objects in the copy have disappeared from the storage since the last run, `
-      + `and no deleted account explains it. The copy keeps them for ${keepDays} more days. If you did not expect this, `
-      + "see README (restore) before then.";
+  const warnings = [];
+  if (unmarked) {
+    warnings.push(`${unmarked} new ${unmarked === 1 ? "object is" : "objects are"} named like the record of a deleted account `
+      + "without carrying the site's mark, so nothing was deleted in the copy because of them. Either someone else "
+      + "wrote to the storage: look at it now (see README, the second copy). Or ERASURE_MARK_KEY in the copy's settings "
+      + "is not this site's (after a new STORAGE_KEY, print it again with: mirror.js key).");
   }
+  if (newlyMissing > 100 && newlyMissing > kept.length / 4) {
+    // Many objects gone at once that no erasure explains: worth a look while they can still be brought back.
+    warnings.push(`${newlyMissing} of the ${kept.length} objects in the copy have disappeared from the storage since the last run, `
+      + `and no deleted account explains it. The copy keeps them for about ${Math.max(keepDays - 1, 0)} more days. If you did not expect this, `
+      + "see README (restore) before then.");
+  }
+  if (warnings.length) result.warning = warnings.join("\n\n");
   if (check) return result;
 
+  const deleted = [...erased, ...expired];
+  for (let i = 0; i < deleted.length; i += 1000) await copy.delete(deleted.slice(i, i + 1000));
   result.copied = await copyObjects(storage, copy, changed);
-  const gone = [...erased, ...expired];
-  for (let i = 0; i < gone.length; i += 1000) await copy.delete(gone.slice(i, i + 1000));
-  if (JSON.stringify(missing) !== JSON.stringify(before)) {
-    await copy.put(STATE, JSON.stringify({ missing }, null, 1));
-  }
-  result.in_copy = kept.length - gone.length + changed.filter((key) => !inCopy.has(key)).length;
+  // written last: a run that stopped before this point is not a run the next one may count from
+  await copy.put(STATE, JSON.stringify({ missing, last_run: new Date(now).toISOString() }, null, 1));
+  result.in_copy = kept.length - deleted.length + changed.filter((key) => !inCopy.has(key)).length;
   return result;
 }
 
@@ -143,10 +227,10 @@ export async function mirror(storage, copy, { now = Date.now(), keepDays = site.
 // overwritten or deleted, and the copy is not changed. lostAt (a time): objects that were already missing from
 // the storage before then were deleted on purpose (a draft someone deleted) and are not brought back.
 // Returns {restored, left_out}.
-export async function restore(storage, copy, { lostAt = null, check = false } = {}) {
+export async function restore(storage, copy, { lostAt = null, check = false, now = Date.now() } = {}) {
   const inStorage = await everything(storage);
   const inCopy = await everything(copy);
-  const missingSince = await readState(copy);
+  const { missing: missingSince } = await readState(copy, now);
   const wanted = [];
   let leftOut = 0;
   for (const key of inCopy.keys()) {

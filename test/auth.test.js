@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import worker, { removeOld } from "../src/worker.js";
+import worker, { finishErasures, removeOld } from "../src/worker.js";
 import { idle } from "../src/auth.js";
 import { Encrypted, FileBucket, importKey } from "../src/storage.js";
 
@@ -52,6 +52,7 @@ test("an invited address gets a code by e-mail and signs in with it", async (t) 
   assert.equal((await call("/api/auth/start", { json: { email: " Ana@Example.org " } })).status, 200);
   assert.equal(env.mails.length, 1);
   assert.equal(env.mails[0].to, "ana@example.org");
+  assert.equal(env.mails[0].subject, "Your Quenya Voices sign-in code", "the code is not in the subject, which mail providers keep in their lists");
   const response = await call("/api/auth/verify", { json: { email: "ana@example.org", code: lastCode() } });
   assert.equal(response.status, 200);
   const setCookie = response.headers.get("Set-Cookie");
@@ -265,4 +266,244 @@ test("two changes of the invitation list at the same time are both kept", async 
     changeInvite(env, "other@example.org", true),
   ]);
   assert.deepEqual(await listInvites(env), ["new@example.org", "other@example.org"], "the removed address does not come back");
+});
+
+// ---- what the review of December 2026 added ----
+
+test("signing in keeps the month, not the day, of the last sign-in", async (t) => {
+  const { env, signIn } = await setup(t);
+  const { volunteerId } = await import("../src/worker.js");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"] }));
+  await signIn("ana@example.org");
+  const seen = await (await env.TAKES.get(`volunteers/${await volunteerId(env, "ana@example.org")}/seen.json`)).json();
+  assert.deepEqual(seen, { month: new Date().toISOString().slice(0, 7) });
+});
+
+test("the times codes were sent are dropped after a day, and the record with them", async (t) => {
+  const { env, call } = await setup(t);
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"] }));
+  await call("/api/auth/start", { json: { email: "ana@example.org" } });
+  const [{ key }] = (await env.TAKES.list({ prefix: "auth/codes/" })).objects;
+  const hour = 3600 * 1000;
+  const at = Date.now() + 100 * hour; // the code itself has long expired
+  const ago = (hours) => new Date(at - hours * hour).toISOString();
+  const record = await (await env.TAKES.get(key)).json();
+  await env.TAKES.put(key, JSON.stringify({ ...record, sent: [ago(26), ago(25), ago(1)] }));
+  await removeOld(env, at);
+  assert.deepEqual((await (await env.TAKES.get(key)).json()).sent, [ago(1)], "only the last day is needed for the daily limit");
+  await removeOld(env, at + 22 * hour);
+  assert.ok(await env.TAKES.get(key), "not yet a day old");
+  await removeOld(env, at + 24 * hour);
+  assert.equal(await env.TAKES.get(key), null, "a day after the last code, nothing is left: never kept for more than two days");
+});
+
+test("a wrong try for an address that got no code keeps nothing about the address or the code", async (t) => {
+  const { env, call } = await setup(t);
+  const { createHash } = await import("node:crypto");
+  const decoy = async () => (await (await env.TAKES.get("auth/decoy.json")).json()).code_hash;
+  assert.equal((await call("/api/auth/verify", { json: { email: "stranger@example.org", code: "12345678" } })).status, 400);
+  const first = await decoy();
+  assert.match(first, /^[0-9a-f]{64}$/);
+  assert.notEqual(first, createHash("sha256").update("stranger@example.org:12345678").digest("hex"));
+  await call("/api/auth/verify", { json: { email: "stranger@example.org", code: "12345678" } });
+  assert.notEqual(await decoy(), first, "the same try writes other bytes each time");
+});
+
+test("an invitation stored without a date gets one, so that it can run out like the others", async (t) => {
+  const { env } = await setup(t);
+  const { invitations, listInvites } = await import("../src/invites.js");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["old@example.org", "dated@example.org"],
+    invited_at: { "dated@example.org": "2026-11-01T00:00:00.000Z" } }));
+  const now = Date.parse("2026-12-12T03:00:00Z");
+  assert.equal(await removeOld(env, now), 0);
+  assert.deepEqual(await invitations(env), [
+    { email: "old@example.org", invited_at: "2026-12-12T03:00:00.000Z" },
+    { email: "dated@example.org", invited_at: "2026-11-01T00:00:00.000Z" },
+  ], "counted from the day the rule came");
+  assert.equal(await removeOld(env, Date.parse("2027-05-15T03:00:00Z")), 1);
+  assert.deepEqual(await listInvites(env), ["old@example.org"]);
+  assert.equal(await removeOld(env, Date.parse("2027-06-13T03:00:00Z")), 1);
+  assert.deepEqual(await listInvites(env), []);
+});
+
+test("a sign-in that arrives while the account is being deleted leaves no session behind", async (t) => {
+  const { env, call, lastCode, signIn } = await setup(t);
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": new Date().toISOString() } }));
+  const cookie = await signIn("ana@example.org");
+  await call("/api/auth/start", { json: { email: "ana@example.org" } });
+  const code = lastCode();
+
+  // the deletion is under way (the storage is slow) when the code is typed in another window
+  const remove = env.TAKES.delete.bind(env.TAKES);
+  let started;
+  let go;
+  const erasing = new Promise((resolve) => { started = resolve; });
+  const paused = new Promise((resolve) => { go = resolve; });
+  env.TAKES.delete = async (keys) => { started(); await paused; return remove(keys); };
+  const deletion = worker.fetch(new Request(`${SITE}/api/me`, {
+    method: "DELETE", headers: { "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ confirm: "delete" }),
+  }), env);
+  await erasing;
+  const second = worker.fetch(new Request(`${SITE}/api/auth/verify`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "ana@example.org", code }),
+  }), env);
+  await new Promise((resolve) => { setTimeout(resolve, 30); }); // time for the sign-in to wait behind the deletion
+  go();
+  assert.equal((await deletion).status, 200);
+  assert.equal((await second).status, 400, "the invitation is gone: no session");
+  env.TAKES.delete = remove;
+  await idle();
+  const keys = async (prefix) => (await env.TAKES.list({ prefix })).objects.map((object) => object.key);
+  assert.deepEqual(await keys("auth/sessions/"), [], "no session record, with its address, stays behind");
+  assert.deepEqual(await keys("volunteers/"), [], "nor the month of a sign-in");
+});
+
+// A request with any method, a JSON body and a session cookie.
+const send = (env, method, path, json, cookie) => worker.fetch(new Request(`${SITE}${path}`, {
+  method, headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(json),
+}), env);
+const sessionAddresses = async (env) => Promise.all((await env.TAKES.list({ prefix: "auth/sessions/" })).objects
+  .map(async (object) => (await (await env.TAKES.get(object.key)).json()).email));
+// The storage refuses every deletion and the new invitation list, until the returned function is called.
+function refuse(env) {
+  const remove = env.TAKES.delete.bind(env.TAKES);
+  const put = env.TAKES.put.bind(env.TAKES);
+  env.TAKES.delete = async () => { throw new Error("storage: DELETE failed with HTTP 503"); };
+  env.TAKES.put = async (key, ...rest) => {
+    if (key === "config/invites.json") throw new Error("storage: PUT failed with HTTP 503");
+    return put(key, ...rest);
+  };
+  return () => { env.TAKES.delete = remove; env.TAKES.put = put; };
+}
+
+test("the record of a deletion ends the invitation and every sign-in at once, also when the storage refuses the rest", async (t) => {
+  const { env, call, signIn } = await setup(t);
+  env.receiptRetryMs = [1, 1];
+  t.mock.method(console, "error", () => {});
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: { "ana@example.org": "2026-11-01T00:00:00.000Z" } }));
+  const phone = await signIn("ana@example.org");
+  const laptop = await signIn("ana@example.org");
+
+  const works = refuse(env);
+  const answer = await send(env, "DELETE", "/api/me", { confirm: "delete" }, laptop);
+  works();
+  await idle();
+  assert.equal(answer.status, 200);
+  assert.equal((await answer.json()).pending, true);
+  assert.match(answer.headers.get("Set-Cookie"), /^__Host-qv_session=; .*Max-Age=0/);
+  // everything is still in the storage, and counts for nothing
+  assert.deepEqual(await sessionAddresses(env), ["ana@example.org", "ana@example.org"]);
+  assert.deepEqual((await (await env.TAKES.get("config/invites.json")).json()).emails, ["ana@example.org"]);
+  assert.equal((await call("/api/me", { cookie: phone })).status, 401, "her other device is signed out");
+  assert.equal((await call("/api/me", { cookie: laptop })).status, 401);
+  const before = env.mails.length;
+  await call("/api/auth/start", { json: { email: "ana@example.org" } });
+  assert.equal(env.mails.length, before, "and no code is sent to an invitation the deletion has ended");
+
+  // an admin invites her again, before the clean-up has run: a new invitation. What is from before stays ended
+  const admin = await signIn("admin@example.org");
+  await call("/api/admin/invites", { json: { email: "ana@example.org" }, cookie: admin });
+  assert.equal((await call("/api/me", { cookie: phone })).status, 401, "a session from before the deletion does not come back to life");
+  const fresh = await signIn("ana@example.org");
+  assert.equal((await call("/api/me", { cookie: fresh })).status, 200);
+
+  // the clean-up takes the old sessions, with her address, out of the storage; what is new stays
+  assert.deepEqual(await finishErasures(env, Date.now() + 1000), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual((await sessionAddresses(env)).sort(), ["admin@example.org", "ana@example.org"]);
+  assert.deepEqual((await (await env.TAKES.get("config/invites.json")).json()).emails, ["ana@example.org"]);
+  assert.equal((await call("/api/me", { cookie: fresh })).status, 200);
+  assert.deepEqual(await finishErasures(env, Date.now() + 2000), { finished: 0, markers: 0 });
+});
+
+test("an admin's end of an invitation holds, also when the storage refuses the new list", async (t) => {
+  const { env, call, signIn } = await setup(t);
+  env.receiptRetryMs = [1, 1];
+  t.mock.method(console, "error", () => {});
+  const admin = await signIn("admin@example.org");
+  await call("/api/admin/invites", { json: { email: "ana@example.org" }, cookie: admin });
+  const ana = await signIn("ana@example.org");
+  assert.equal((await call("/api/consent", { json: { accepted: { own_voice: true, training: true, terms: true } }, cookie: ana })).status, 201);
+  await idle();
+
+  const works = refuse(env);
+  const ended = await send(env, "DELETE", "/api/admin/invites", { email: "ana@example.org", data: "erase" }, admin);
+  works();
+  await idle();
+  assert.deepEqual(await ended.json(), { invites: ["ana@example.org"], erased: true, pending: true });
+  // she is still on the list, and cannot get in: not with her session, not with a new code
+  assert.equal((await call("/api/me", { cookie: ana })).status, 401);
+  assert.equal((await call("/api/consent", { json: { accepted: { own_voice: true, training: true, terms: true } }, cookie: ana })).status, 401);
+  const before = env.mails.length;
+  await call("/api/auth/start", { json: { email: "ana@example.org" } });
+  assert.equal(env.mails.length, before);
+
+  env.mails.length = 0;
+  assert.deepEqual(await finishErasures(env, Date.now() + 1000), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual((await (await call("/api/admin/invites", { cookie: admin })).json()).invites, []);
+  assert.deepEqual(await sessionAddresses(env), ["admin@example.org"]);
+  const receipt = env.mails.find((mail) => mail.to === "ana@example.org");
+  assert.match(receipt.text, /by us, because your invitation was ended\. It could not all be deleted at that moment: the site finished on /);
+});
+
+test("sign-ins that a deletion could not delete are deleted later, also when nothing else is left", async (t) => {
+  const { env, call, signIn } = await setup(t);
+  env.receiptRetryMs = [1, 1];
+  t.mock.method(console, "error", () => {});
+  const admin = await signIn("admin@example.org");
+  await call("/api/admin/invites", { json: { email: "ana@example.org" }, cookie: admin });
+  const phone = await signIn("ana@example.org");
+  const laptop = await signIn("ana@example.org");
+  // the storage refuses only the deletes under auth/: the invitation goes, her sessions stay
+  const remove = env.TAKES.delete.bind(env.TAKES);
+  env.TAKES.delete = async (keys) => {
+    if ([keys].flat().some((key) => key.startsWith("auth/"))) throw new Error("storage: DELETE failed with HTTP 503");
+    return remove(keys);
+  };
+  const answer = await send(env, "DELETE", "/api/me", { confirm: "delete" }, laptop);
+  env.TAKES.delete = remove;
+  await idle();
+  const said = await answer.json();
+  assert.deepEqual([said.deleted, said.pending], [true, true]);
+  const receipt = env.mails.at(-1).text;
+  assert.match(receipt, /Once that is done, the site has not kept your e-mail address\. This is the last e-mail it sends you\./);
+  assert.equal((await sessionAddresses(env)).filter((address) => address === "ana@example.org").length, 2);
+
+  env.mails.length = 0;
+  assert.deepEqual(await finishErasures(env, Date.now() + 1000), { finished: 1, markers: 0 });
+  await idle();
+  assert.deepEqual(await sessionAddresses(env), ["admin@example.org"], "her address is no longer in the storage");
+  assert.deepEqual(env.mails, [], "nobody to write to: her address is not kept");
+  // invited again much later: the phone she never signed out of stays signed out
+  await call("/api/admin/invites", { json: { email: "ana@example.org" }, cookie: admin });
+  assert.equal((await call("/api/me", { cookie: phone })).status, 401);
+});
+
+test("a reviewer's sign-in that waited behind the deletion of their own account is not over at once", async (t) => {
+  const { env, call, lastCode, signIn } = await setup(t);
+  env.REVIEWERS = "rev@example.org";
+  const cookie = await signIn("rev@example.org");
+  await call("/api/auth/start", { json: { email: "rev@example.org" } });
+  const code = lastCode();
+  // the deletion is under way (the storage is slow) when the code is typed in another window
+  const remove = env.TAKES.delete.bind(env.TAKES);
+  let started;
+  let go;
+  const erasing = new Promise((resolve) => { started = resolve; });
+  const paused = new Promise((resolve) => { go = resolve; });
+  env.TAKES.delete = async (keys) => { started(); await paused; return remove(keys); };
+  const deletion = send(env, "DELETE", "/api/me", { confirm: "delete" }, cookie);
+  await erasing;
+  const second = send(env, "POST", "/api/auth/verify", { email: "rev@example.org", code });
+  await new Promise((resolve) => { setTimeout(resolve, 30); }); // the sign-in waits behind the deletion
+  go();
+  assert.equal((await deletion).status, 200);
+  const signedIn = await second;
+  env.TAKES.delete = remove;
+  await idle();
+  assert.equal(signedIn.status, 200, "they are named in the settings: they may sign in again");
+  const fresh = signedIn.headers.get("Set-Cookie").split(";")[0];
+  assert.equal((await call("/api/me", { cookie: fresh })).status, 200, "and the new session is from after the deletion");
+  assert.equal((await call("/api/me", { cookie })).status, 401, "the one from before it is over");
 });

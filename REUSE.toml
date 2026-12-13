@@ -14,7 +14,7 @@ SPDX-License-Identifier = "Apache-2.0"
 
 # JSON files cannot carry a comment header.
 [[annotations]]
-path = ["package.json", "package-lock.json", "site.json"]
+path = ["package.json", "package-lock.json", "site.json", "test/legal-version.json"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Bruno Pacheco (https://bruno.pacheco.lu)"
 SPDX-License-Identifier = "Apache-2.0"

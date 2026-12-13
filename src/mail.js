@@ -23,3 +23,14 @@ export function mailerFromEnvironment(env) {
     await transport.sendMail({ from: env.MAIL_FROM, to, subject, text });
   };
 }
+
+// Tells the admins (ADMINS) something by e-mail: numbers and error codes only, never an address or a name.
+// Never throws: what cannot be sent is logged with the error's code.
+export async function tellAdmins(env, sendMail, subject, text) {
+  const admins = (env.ADMINS || "").split(",").map((entry) => entry.trim()).filter(Boolean);
+  try {
+    for (const to of admins) await sendMail({ to, subject, text });
+  } catch (err) {
+    console.error(`the admins could not be told by e-mail: ${err?.code || err?.name || "error"}`);
+  }
+}

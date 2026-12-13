@@ -142,6 +142,20 @@ class Microphone {
     };
   }
 
+  // Gives the microphone back, so that the browser's recording sign goes off. open() takes it again when needed.
+  // `closes` counts these, so that a microphone check still under way can tell that the volunteer left its page.
+  close() {
+    this.closes = (this.closes || 0) + 1;
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.context?.close();
+    this.stream = undefined;
+    this.context = undefined;
+    this.source = undefined;
+    this.node = undefined;
+    this.finish?.(); // a stop() that waits for the recorder would wait for ever
+    this.onLevel?.(0);
+  }
+
   get sampleRate() { return this.context.sampleRate; }
   get settings() { return this.stream.getAudioTracks()[0]?.getSettings() || {}; }
 
@@ -152,13 +166,17 @@ class Microphone {
     this.node.port.postMessage("start");
   }
 
-  // Waits `tail` seconds, stops, and returns the take as one Float32Array.
+  // Waits `tail` seconds, stops, and returns the take as one Float32Array (what was heard until then, if the
+  // microphone was closed meanwhile).
   async stop(tail = TAIL_SECONDS) {
     await new Promise((resolve) => setTimeout(resolve, tail * 1000));
-    await new Promise((resolve) => {
-      this.finish = resolve;
-      this.node.port.postMessage("stop");
-    });
+    const { node } = this;
+    if (node) {
+      await new Promise((resolve) => {
+        this.finish = resolve;
+        node.port.postMessage("stop");
+      });
+    }
     const wave = new Float32Array(this.chunks.reduce((n, chunk) => n + chunk.length, 0));
     let offset = 0;
     for (const chunk of this.chunks) {
@@ -175,6 +193,8 @@ class Microphone {
 class App {
   constructor(me, lines) {
     this.me = me;
+    // Until the current terms are accepted, the menu offers only the terms, My data and Sign out.
+    this.needsConsent = !me.consent_current;
     this.lines = lines;
     this.sessions = sessions(lines);
     this.mic = new Microphone();
@@ -204,17 +224,17 @@ class App {
     $("next").onclick = () => this.move(1);
     $("recheck").onclick = () => this.micCheck(() => this.openStudio(this.lineIndex));
     $("check-back").onclick = () => (this.recording ? this.openSummary() : this.home());
-    $("nav-home").onclick = () => this.state === "idle" && this.home();
+    $("nav-home").onclick = () => this.state === "idle" && (this.needsConsent ? this.askConsent() : this.home());
     $("nav-account").onclick = () => this.state === "idle" && this.account();
     $("nav-invites").onclick = () => this.state === "idle" && this.invites();
-    $("nav-invites").hidden = !this.me.admin;
     $("nav-signout").onclick = async () => {
       if (this.state !== "idle") return;
       await fetch("/api/auth/signout", { method: "POST", credentials: "same-origin" });
       location.reload();
     };
-    $("nav").hidden = false;
+    this.showNav();
     $("account-name-form").onsubmit = (event) => this.saveName(event);
+    $("account-models-form").onsubmit = (event) => this.saveModels(event);
     $("account-zip").onclick = () => this.downloadRecordings();
     $("account-delete-form").onsubmit = (event) => this.deleteAccount(event);
     $("invite-form").onsubmit = (event) => this.invite(event);
@@ -235,10 +255,54 @@ class App {
     };
   }
 
+  showNav() {
+    $("nav-home").textContent = this.needsConsent ? "The terms" : "Your recordings";
+    $("nav-invites").hidden = !this.me.admin || this.needsConsent;
+    $("nav").hidden = false;
+  }
+
+  // Asks for consent, again when the terms changed. Nobody has to accept anything to download or delete what
+  // is kept about them: My data and Sign out stay in the menu.
+  askConsent() {
+    this.stopAudio();
+    setMessage("");
+    const { intro, statements } = this.me.terms;
+    const previous = this.me.consent;
+    $("consent-title").textContent = previous ? "The terms have changed" : "Before you record";
+    $("consent-intro").replaceChildren(...intro.map((text) => element("p", {}, ...withLinks(text))));
+    // one box for each statement, none ticked in advance; the last one is a choice of its own
+    const boxes = new Map(statements.map((statement) => [statement.id, element("input", { type: "checkbox", required: statement.required })]));
+    $("statements").replaceChildren(...statements.map((statement) => element("label", {},
+      boxes.get(statement.id), element("span", {}, ...withLinks(statement.text)))));
+    $("credit-name").value = previous?.credit_name || "";
+    $("consent-error").textContent = "";
+    $("consent").onsubmit = async (event) => {
+      event.preventDefault();
+      const accepted = Object.fromEntries([...boxes].map(([id, box]) => [id, box.checked]));
+      const response = await api("/api/consent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credit_name: $("credit-name").value, accepted }),
+      });
+      if (!response.ok) {
+        $("consent-error").textContent = await errorText(response);
+        return;
+      }
+      this.me.consent = await response.json();
+      this.me.consent_current = true;
+      this.needsConsent = false;
+      this.showNav();
+      showWho(this.me);
+      await this.home();
+    };
+    show("consent");
+  }
+
   // -- recordings list --
 
   async home() {
     this.stopAudio();
+    this.mic.close();
     this.recording = null;
     setMessage("");
     const { recordings } = await apiJson("/api/recordings");
@@ -457,8 +521,11 @@ class App {
           $("check-start").disabled = false;
           return;
         }
+        // the microphone is closed when the volunteer leaves this page: then the check ends here, quietly
+        const { closes } = this.mic;
         $("check-step").textContent = "Stay quiet… measuring the room.";
         const silence = await this.mic.stop(3);
+        if (this.mic.closes !== closes) return;
         await this.mic.start();
         phase = "speaking";
         $("check-step").textContent = `Now read aloud: ${MIC_SENTENCE} Then press Stop.`;
@@ -468,7 +535,9 @@ class App {
       } else if (phase === "speaking") {
         phase = "ready";
         $("check-start").disabled = true;
+        const { closes } = this.mic;
         const sentence = await this.mic.stop();
+        if (this.mic.closes !== closes) return;
         const result = checkMicrophone(this.silence, sentence, this.mic.sampleRate, { text: MIC_SENTENCE, settings: this.mic.settings });
         this.showCheck(result, then);
       }
@@ -619,6 +688,7 @@ class App {
 
   async openReview(volunteer, id) {
     this.stopAudio();
+    this.mic.close();
     setMessage("");
     const submission = await apiJson(`/api/review/${volunteer}/${id}`);
     const takes = new Map(submission.takes.map((take) => [take.id, take]));
@@ -708,15 +778,39 @@ class App {
 
   // -- my data --
 
+  // Works without an accepted consent too: downloading and deleting must not depend on accepting anything.
   account() {
     this.stopAudio();
+    this.mic.close();
     this.recording = null;
     setMessage("");
     const { consent } = this.me;
     $("account-email").textContent = this.me.email;
-    $("account-accepted").textContent = dateAndTime(consent.accepted_at);
-    $("account-name").value = consent.credit_name || "";
+    $("account-accepted").textContent = !consent ? "not yet"
+      : `${dateAndTime(consent.accepted_at)}${this.needsConsent ? " (an earlier version of the terms)" : ""}`;
+    $("account-name-form").hidden = !consent;
+    $("account-name").value = consent?.credit_name || "";
+    // The choice about publishing the models is given under the current terms. Taking it back never waits for
+    // anything: someone who gave it under earlier terms finds it here, to untick.
+    $("account-models-form").hidden = !consent || (this.needsConsent && consent.accepted?.models !== true);
+    $("account-models").checked = consent?.accepted?.models === true;
+    $("account-models-text").textContent = (this.me.terms.statements.find((statement) => statement.id === "models")?.text || "")
+      .replace(/^Optional: /, "");
     show("account");
+  }
+
+  async saveModels(event) {
+    event.preventDefault();
+    if (this.needsConsent && $("account-models").checked) {
+      return setMessage("Nothing changed. Untick the box to take this consent back; to give it again later, accept the current terms first.");
+    }
+    const response = await api("/api/me/models", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ models: $("account-models").checked }),
+    });
+    if (!response.ok) return setMessage(await errorText(response), true);
+    this.me.consent = await response.json();
+    if (this.needsConsent) this.account(); // taken back under earlier terms: it can be given again only under the current ones
+    setMessage("Saved. We have e-mailed you a new receipt.");
   }
 
   async saveName(event) {
@@ -742,10 +836,13 @@ class App {
         if (!response.ok) throw new Error(await errorText(response));
         files.push({ name: `session-${recording.session}-${recording.id}/${take.id}.wav`, bytes: new Uint8Array(await response.arrayBuffer()) });
       }
-      const link = element("a", { href: URL.createObjectURL(zip(files)), download: "quenya-voices-my-recordings.zip" });
+      const url = URL.createObjectURL(zip(files));
+      const link = element("a", { href: url, download: "quenya-voices-my-recordings.zip" });
       document.body.append(link);
       link.click();
       link.remove();
+      // the browser has the file by now: do not keep a second copy of every recording in this tab
+      setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
       setMessage(`Downloaded ${takes.length} recordings.`);
     } catch (err) {
       if (!(err instanceof SignedOut)) setMessage(`The download failed: ${err.message}`, true);
@@ -763,18 +860,18 @@ class App {
       method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "delete" }),
     });
     if (!response.ok) return setMessage(await errorText(response), true);
-    $("nav").hidden = true;
-    $("who").textContent = "";
-    show("signed-out");
-    $("signed-out").querySelector("h2").textContent = "Your account was deleted";
-    $("signed-out-text").textContent = "Your consent and all your recordings were deleted. We have e-mailed you a receipt. Thank you for your time.";
-    $("signin-email").hidden = true;
+    // A fresh page: nothing of the recordings stays in this tab's memory, and the microphone is given back.
+    // showSignIn says what happened.
+    this.mic.close();
+    location.hash = (await response.json().catch(() => ({}))).pending ? "deleting" : "deleted";
+    location.reload();
   }
 
   // -- invitations (admins) --
 
   async invites() {
     this.stopAudio();
+    this.mic.close();
     this.recording = null;
     setMessage("");
     $("invite-error").textContent = "";
@@ -802,14 +899,42 @@ class App {
     }
     $("invite-error").textContent = "";
     $("invite-list").replaceChildren(...invites.map((email) => {
-      const remove = element("button", { type: "button", textContent: "Remove" });
-      remove.setAttribute("aria-label", `Remove the invitation of ${email}`);
-      remove.onclick = () => window.confirm(`Remove ${email}? They can no longer sign in. Their recordings stay.`)
-        && this.showInvites(() => apiJson("/api/admin/invites", {
-          method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }),
-        }));
-      return element("li", {}, element("span", { textContent: email }), remove);
+      const remove = element("button", { type: "button", textContent: "End" });
+      remove.setAttribute("aria-label", `End the invitation of ${email}`);
+      const item = element("li", {}, element("span", { textContent: email }), remove);
+      remove.onclick = () => window.confirm(`End the invitation of ${email}? They can no longer sign in.`)
+        && this.endInvitation(email, item);
+      return item;
     }));
+  }
+
+  // Ends an invitation. If that person has accepted the terms, the server asks what happens to their data, and
+  // the choice is offered in place of the list entry: erase it, or keep it. They are told by e-mail either way.
+  async endInvitation(email, item, data) {
+    const response = await api("/api/admin/invites", {
+      method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, data }),
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (response.status === 409 && answer.has_data) {
+      const choose = (label, choice) => {
+        const button = element("button", { type: "button", textContent: label });
+        button.onclick = () => this.endInvitation(email, item, choice);
+        return button;
+      };
+      const cancel = element("button", { type: "button", textContent: "Cancel" });
+      cancel.onclick = () => this.invites();
+      item.replaceChildren(element("span", { textContent: `${email} has accepted the terms. Their consent and recordings:` }),
+        choose("Erase them (they get a receipt)", "erase"), choose("Keep them (they are told how to ask)", "keep"), cancel);
+      return;
+    }
+    if (!response.ok) {
+      $("invite-error").textContent = answer.error || `HTTP ${response.status}`;
+      return;
+    }
+    await this.showInvites(async () => answer);
+    setMessage(answer.erased
+      ? `${email} was erased, and a receipt was e-mailed to them.${answer.pending ? " The storage did not answer for part of it: the site tries again every day until it is finished." : ""}`
+      : `The invitation of ${email} was ended.`);
   }
 
   async invite(event) {
@@ -920,40 +1045,22 @@ function showSignIn() {
     $("signin-error").textContent = "";
   };
   show("signed-out");
+  // after "Delete my account" (deleteAccount reloads the page with this mark)
+  if (location.hash === "#deleted" || location.hash === "#deleting") {
+    $("signed-out").querySelector("h2").textContent = "Your account was deleted";
+    $("signed-out-text").textContent = location.hash === "#deleting"
+      ? "Your account is deleted: your consent and your sign-ins have ended. Our storage did not answer for part of it: the site tries again every day until the rest is deleted. The receipt we e-mailed you says where it stands, and what is still kept. Thank you for your time."
+      : "Your account and your recordings were deleted. The receipt we e-mailed you says what is still kept, and why. Thank you for your time.";
+    $("signin-email").hidden = true;
+    history.replaceState(null, "", location.pathname);
+  }
 }
 
-// ---- consent ----
+// ---- who is signed in ----
 
 function showWho(me) {
-  const credit = me.consent.credit_name ? ` · credited as ${me.consent.credit_name}` : "";
+  const credit = me.consent?.credit_name ? ` · credited as ${me.consent.credit_name}` : "";
   $("who").textContent = `Signed in as ${me.email}${credit}`;
-}
-
-// Asks for consent, again when the terms changed.
-function askConsent(me) {
-  return new Promise((resolve) => {
-    const { intro, statements } = me.terms;
-    const previous = me.consent;
-    $("consent-title").textContent = previous ? "The terms have changed" : "Before you record";
-    $("consent-intro").replaceChildren(...intro.map((text) => element("p", {}, ...withLinks(text))));
-    $("statements").replaceChildren(...statements.map((statement) => element("label", {},
-      element("input", { type: "checkbox", required: true }), element("span", {}, ...withLinks(statement)))));
-    $("credit-name").value = previous?.credit_name || "";
-    $("consent").onsubmit = async (event) => {
-      event.preventDefault();
-      const response = await api("/api/consent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credit_name: $("credit-name").value, agree: true }),
-      });
-      if (!response.ok) {
-        $("consent-error").textContent = await errorText(response);
-        return;
-      }
-      resolve(await response.json());
-    };
-    show("consent");
-  });
 }
 
 // ---- start ----
@@ -965,14 +1072,14 @@ window.addEventListener("unhandledrejection", (event) => {
 async function main() {
   try {
     const me = await apiJson("/api/me");
-    if (!me.consent_current) me.consent = await askConsent(me);
-    showWho(me);
     show("loading");
     const lines = parseScript(await (await fetch("script.tsv")).text());
     const app = new App(me, lines);
-    await app.home();
-    // the link in the consent receipt: straight to My data, where consent is withdrawn
+    showWho(me);
+    // the link in the receipts: straight to My data, where consent is withdrawn. It needs no accepted terms.
     if (location.hash === "#my-data") app.account();
+    else if (app.needsConsent) app.askConsent();
+    else await app.home();
   } catch (err) {
     if (err instanceof SignedOut) return;
     show("signed-out");

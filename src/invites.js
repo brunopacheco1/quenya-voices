@@ -43,20 +43,57 @@ export async function isInvited(env, email) {
   return isPrivileged(env, target) || (await listInvites(env)).includes(target);
 }
 
+// Gives every invitation without a time the time `now`. One made before the times were kept would otherwise
+// never count as unused, and its address would be kept for ever. Returns how many were dated.
+// datable(email): false for an invitation that must stay without a time. A time of today would make it look
+// like a new invitation, which is wrong for one that the deletion of an account has ended (see removeOld).
+export function dateInvitations(env, now = Date.now(), datable = async () => true) {
+  return oneAtATime("invitations", async () => {
+    const { emails, invited_at: times } = await read(env);
+    const undated = [];
+    for (const email of emails) {
+      if (!times[email] && await datable(email)) undated.push(email);
+    }
+    if (undated.length) {
+      const stamp = new Date(now).toISOString();
+      const invitedAt = { ...times, ...Object.fromEntries(undated.map((email) => [email, stamp])) };
+      await env.TAKES.put(KEY, JSON.stringify({ emails, invited_at: invitedAt }));
+    }
+    return undated.length;
+  });
+}
+
 // Adds (add = true) or removes an e-mail; returns the new list. One change at a time: the list is read, changed
 // and written back, so two changes at once would lose one (and bring a removed address back).
+// Inviting someone who is on the list already is a new invitation, with a new time: it counts as unused from
+// now, and an earlier deletion of that person's account does not end it (maySignIn in auth.js).
 export function changeInvite(env, email, add, now = Date.now()) {
   const target = email.trim().toLowerCase();
   return oneAtATime("invitations", async () => {
     const { emails: current, invited_at: times } = await read(env);
     const others = current.filter((entry) => entry !== target);
     const emails = (add ? [...others, target] : others).sort();
-    if (emails.join() !== current.join()) {
+    if (add || emails.join() !== current.join()) {
       const invitedAt = Object.fromEntries(emails
         .map((entry) => [entry, entry === target ? new Date(now).toISOString() : times[entry]])
         .filter(([, time]) => time));
       await env.TAKES.put(KEY, JSON.stringify({ emails, invited_at: invitedAt }));
     }
     return emails;
+  });
+}
+
+// Ends the invitation of an address if it was made before `time` (milliseconds), or carries no time: what the
+// deletion of an account does. An invitation made since stays: it is that person being invited again. Returns
+// whether an invitation was ended.
+export function endInviteBefore(env, email, time) {
+  const target = email.trim().toLowerCase();
+  return oneAtATime("invitations", async () => {
+    const { emails: current, invited_at: times } = await read(env);
+    if (!current.includes(target) || Date.parse(times[target]) > time) return false;
+    const emails = current.filter((entry) => entry !== target);
+    const invitedAt = Object.fromEntries(emails.map((entry) => [entry, times[entry]]).filter(([, at]) => at));
+    await env.TAKES.put(KEY, JSON.stringify({ emails, invited_at: invitedAt }));
+    return true;
   });
 }

@@ -34,6 +34,9 @@ SPDX-License-Identifier: Apache-2.0
 
 * { box-sizing: border-box; }
 
+/* The hidden attribute always hides: the display rules of the rows below (nav, .bar, .controls) must not undo it. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   background: var(--bg);

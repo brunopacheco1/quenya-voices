@@ -57,6 +57,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+      # The server installs Node.js with this script: it must know the key the pinned release is signed with.
+      - name: Check that deploy/install-node.sh accepts the pinned Node.js release
+        run: bash deploy/install-node.sh --check
       - run: npm ci
       # npm test runs build.py first, which downloads the script and quenya_g2p from Quenya-TTS.
       - run: npm test

@@ -24,132 +24,212 @@ SPDX-License-Identifier: Apache-2.0
     <h2>Who is responsible</h2>
     <p>The controller is {{controller}}, {{controller_address}} ({{website}}). Contact for anything about your
       data: <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
+    <p>You do not have to give us any data. Without an e-mail address and recordings you cannot take part; the name
+      to credit you by is optional.</p>
 
     <h2>What data, why, and on what legal basis</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th scope="col">Data</th><th scope="col">Why</th><th scope="col">Legal basis</th><th scope="col">How long</th></tr></thead>
         <tbody>
+          <tr><td>What you write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>: to ask for an
+            invitation, or about your data</td><td>To invite you and to answer you.</td><td>Our legitimate interest
+            in answering you (GDPR art. 6(1)(f)); for requests about your data, a legal obligation
+            (art. 6(1)(c), art. 12).</td><td>Deleted {{request_email_months}} months after our last answer.</td></tr>
           <tr><td>Your e-mail address, and the date you were invited</td><td>To invite you, let you sign in, send
             you the receipts of your consent and of the deletion of your account, and contact you about your
             recordings. It is never published and
             reviewers do not see it.</td><td>Your consent
-            (GDPR art. 6(1)(a)); before you accept, our legitimate interest in sending the invitation you asked for
+            (art. 6(1)(a)); before you accept, our legitimate interest in sending the invitation you asked for
             (art. 6(1)(f)).</td>
             <td>Until you delete your account or ask us to. If you never accept the terms, your invitation and
-              address are deleted {{unused_invitation_months}} months after the invitation.</td></tr>
-          <tr><td>Your voice recordings</td><td>To review them and train open speech models. Never published.</td>
-            <td>Your consent (art. 6(1)(a)).</td><td>Drafts: until you delete them, and at the latest
-            {{unused_draft_months}} months after you last recorded in them; the second copy of the storage keeps
-            a deleted draft for {{backup_keep_days}} more days, in case it was deleted by a fault. Submitted and
-            accepted recordings: until you withdraw your consent.</td></tr>
+              address are deleted {{unused_invitation_months}} months after the invitation. If you do not sign in
+              for {{inactive_account_months}} months, we e-mail you; if you still have not signed in
+              {{inactive_warning_days}} days later, your account is deleted like any other, and you get the
+              receipt. If we end the project, we tell you by e-mail first and then delete everything but the proofs
+              of consent in the last row; and for as long as the site runs, the rule above ends every account that
+              nobody uses.</td></tr>
+          <tr><td>Your voice recordings</td><td>To review them and train speech models. Audio made with those
+            models is published; the models themselves only if you agreed to that separately. Your recordings are
+            never published.</td>
+            <td>Your consent (art. 6(1)(a)); for the comparison of voices before a release, your explicit consent
+            (art. 9(2)(a)), see below.</td><td>Drafts: until you delete them, and at the latest
+            {{unused_draft_months}} months after you last recorded in them. Recordings a reviewer sent back to
+            you: {{unused_redo_months}} months after they were sent back, or after you last recorded in them if
+            that is later. The second copy of
+            the storage keeps what was deleted this way for up to {{backup_keep_days}} more days, in case it was deleted
+            by a fault. Submitted and accepted recordings: until you withdraw your consent, or your account is
+            deleted because nobody used it (see the row above).</td></tr>
           <tr><td>The name you want to be credited by (optional), and the date and wording of your consent</td>
-            <td>To credit you, and show that you agreed.</td><td>Your consent (art. 6(1)(a)); keeping proof of it is a
-            legal obligation (art. 6(1)(c), art. 7(1)).</td><td>As long as we keep your recordings, and the proof of
-            consent for as long as models trained on them are published.</td></tr>
+            <td>To credit you, and show that you agreed.</td><td>Your consent (art. 6(1)(a)). Keeping proof of
+            it: our duty to be able to show it (art. 6(1)(c), art. 7(1)), and our legitimate interest in answering
+            legal claims (art. 6(1)(f), art. 17(3)(e)).</td><td>As long as we keep your recordings. A name that a
+            published voice already credits stays in that release. The proof of consent: see the last row.</td></tr>
           <tr><td>Review notes on your lines</td><td>To tell you what to record again.</td><td>Your consent
             (art. 6(1)(a)).</td><td>As long as the recording they belong to.</td></tr>
           <tr><td>Sign-in codes and sessions (your e-mail address, when you signed in; only scrambled forms of
-            the codes and session keys are kept)</td><td>To let you sign in, and limit how many codes are sent.</td>
-            <td>Legitimate interest in keeping the site secure (art. 6(1)(f)).</td>
+            the codes and session keys are kept), and the month of your last sign-in</td><td>To let you sign in,
+            limit how many codes are sent, and know which accounts nobody uses any more.</td>
+            <td>Legitimate interest in keeping the site secure and in not keeping data longer than needed
+            (art. 6(1)(f)).</td>
             <td>A code works for 15 minutes; the record of when codes were sent to you is deleted within two days.
-              Sessions: until you sign out, or 30 days (1 day for reviewers and admins). Both are deleted at once
-              when your invitation is removed or you delete your account.</td></tr>
+              Sessions: until you sign out, or 30 days (1 day for reviewers and admins). Codes and sessions are
+              deleted at once when your invitation ends or you delete your account. The month of your last
+              sign-in: as long as your account.</td></tr>
           <tr><td>A count of the requests from your network address (IP address) before you are signed in: how
             many sign-in codes were asked for, how many codes were tried, and how many requests were refused. The
             address itself is not kept, only a scrambled form of it.</td><td>To stop anyone from flooding the site
             or guessing sign-in codes.</td><td>Legitimate interest in keeping the site secure (art. 6(1)(f)).</td>
             <td>One hour at most, in the server's memory only: never written down, and gone when the server
               restarts.</td></tr>
-          <tr><td>A record that you deleted your account: a scrambled identifier made from your e-mail address with
-            a secret key, and the date. If a reviewer had accepted recordings of yours, also the date and wording
+          <tr><td>A record that your account was deleted: a scrambled identifier made from your e-mail address with
+            a secret key, the date, and the reason (you asked, nobody used the account, or we ended the
+            invitation). If a reviewer had accepted recordings of yours, also the date and wording
             of the consent you had given. No e-mail address, name or recording.</td><td>To delete the copies of
             your recordings made for training too, to prove that we did, and to show that accepted recordings
             were used with your consent.</td><td>Legal obligation to erase and to show it, and to be able to show
-            your consent (art. 6(1)(c), art. 5(2), 7(1) and 17).</td><td>As long as any copy for training or model
-            trained on the recordings exists.</td></tr>
+            your consent (art. 6(1)(c), art. 5(2), 7(1) and 17); our legitimate interest in answering legal claims
+            (art. 6(1)(f), art. 17(3)(e)).</td><td>If none of your recordings had been accepted:
+            {{erasure_marker_days}} days, and up to {{backup_keep_days}} more in the second copy of the storage. Otherwise: for as long as a model trained on your recordings is
+            published, and as long as legal claims about it can be made. For a published model this has no fixed
+            end.</td></tr>
         </tbody>
       </table>
     </div>
-    <h2>When recordings are used for training</h2>
+    <p>These times assume that the site's nightly jobs run on time. Each night that one is late or fails, what
+      is waiting to be deleted can stay up to a day longer. One case takes longer: what our storage refuses to
+      delete when an account is deleted can stay in the second copy for up to {{backup_keep_days}} days after it
+      is deleted (see <i>Your rights</i> below). A job that failed is tried again every day, and the site tells
+      us when one fails.</p>
+    <h2>When recordings are used, and what is published</h2>
     <p>Recordings are used to train a speech model only if you gave your consent to it (when you accepted the
       terms) and a reviewer accepted them, and only once the accepted recordings of all volunteers together
       reach {{minimum_training_minutes}} minutes of speech. The first training starts no earlier than
-      {{training_wait_days}} days after that minimum is reached, so everyone has time to check their data or ask for
-      erasure. Later trainings start whenever needed. The current totals are public on the
-      <a href="stats.html">progress page</a>.</p>
+      {{training_wait_days}} days after that minimum is reached. A recording is used only once it has been accepted
+      for {{recording_wait_days}} days, so you always have time to check your data or ask for erasure. The current
+      totals are public on the <a href="stats.html">progress page</a>.</p>
 
-    <p>Published models speak with an artificial voice, not yours. Before each release we compare that voice with
-      the voices of the accepted recordings, only to make sure it does not sound like any volunteer; the
-      comparison is done on the training computer and not kept. Published models are licensed so that imitating
-      real people is forbidden, and everything they produce carries a watermark that marks it as AI-generated.
-      A model still learns from every voice it hears, so it may produce speech that sounds somewhat like you.</p>
+    <p>What we publish is audio made with the trained voice, which is an artificial one, not yours. We publish
+      only when the recordings of at least {{minimum_volunteers}} volunteers trained it and none of them gave more
+      than {{maximum_share_percent}}% of the speech; with fewer, only if each of them agreed to it separately. The
+      trained models themselves are published only if every volunteer whose recordings trained them agreed to
+      that: it is a separate choice when you accept the terms, and you can give it or take it back later under
+      <i>My data</i>. A published model cannot be recalled.</p>
+
+    <p><b>The comparison of voices.</b> Before anything is published, a speaker-recognition model computes numbers
+      that describe the sound of each volunteer's voice (a voiceprint) from their accepted recordings, and compares
+      them with the artificial voice and with audio made by the model. If they are close, nothing is published.
+      This is done only to make sure that what we publish does not sound like you. The voiceprints are computed on
+      the training computer and not kept; only the result (how close the closest one was, and how many volunteers
+      were compared) is written down. Because such use of a voice counts as biometric data, we do it only with your
+      explicit consent (art. 9(2)(a)).</p>
+
+    <p>Our own tools mark all audio they make with an inaudible watermark and a label that says it is AI-generated.
+      Published models are licensed so that imitating real people, and removing the mark, are forbidden. Someone
+      who runs a published model with other software gets audio without the mark: the licence forbids them to pass
+      it off as real, but no technique prevents it. A model still learns from every voice it hears, so it may
+      produce speech that sounds somewhat like you, and anyone who has a sample of your voice can try to imitate it
+      with a published model, as with other tools.</p>
 
     <p>We do not use your voice to identify you, we do not profile you, and we make no automated decisions that
       affect you. The automatic checks on each take only ask you to record it again when it is clipped, silent or
-      empty. We collect no special categories of data and no data about anyone else.</p>
+      empty. Apart from the comparison of voices described above, we process no special categories of data. We
+      want no data about anyone else: a recording found to be another person's voice is deleted.</p>
 
     <h2>Who receives your data</h2>
     <ul>
-      <li><b>Gcore</b>, a Luxembourg company, hosts the site and stores your data in its data centres in the
-        European Union, as our processor under its data processing agreement. The site encrypts everything before
-        it goes into Gcore's storage, so what is stored there cannot be read without the site's key. The site
-        itself runs on a Gcore machine and keeps that key there: the encryption protects what is stored, not
-        against Gcore as the host of the site, for which we rely on its data processing agreement.</li>
+      <li><b>Gcore</b> (G-Core Labs S.A., a Luxembourg company) hosts the site and stores your data in its data
+        centres in the European Union, as our processor under its data processing agreement. The site encrypts
+        everything before it goes into Gcore's storage, so what is stored there cannot be read without the site's
+        key: the storage shows only scrambled names, sizes and times of files. The site itself runs on a Gcore
+        machine and keeps that key there: the encryption protects what is stored, not against Gcore as the host of
+        the site, for which we rely on its data processing agreement. That agreement lets companies of the Gcore
+        group, some of them outside the European Union, help run its services, under the European Commission's
+        standard contractual clauses.</li>
       <li><b>{{backup_provider}}</b> keeps a second copy of that storage in the European Union, as our processor,
         so that a fault does not lose your recordings. The copy holds the same encrypted files and nothing else;
         the key that opens them is never sent there.</li>
-      <li><b>{{mail_provider}}</b> sends our e-mails, as our processor: your sign-in codes, the receipt of
-        your consent, and the receipt of the deletion of your account. It receives your e-mail address, the codes,
-        and what those receipts say (the date and wording of your consent and the name you want to be credited by;
-        the date of the deletion and what is still kept), nothing else. It keeps a list of the e-mails
-        it sent you for us (not their text) for one month, the shortest time it offers, and then deletes it: so
-        after you delete your account, that list still names your address for up to a month. Its data processing
-        agreement allows some of its subprocessors to be outside the European Union (for example in the United
-        States), under the safeguards that agreement sets out.</li>
+      <li><b>{{mail_provider}}</b> sends our e-mails, as our processor: your sign-in codes, the receipts of
+        your consent and of the deletion of your account, and the e-mails about an account nobody uses or an
+        invitation that was ended. It receives your e-mail address, the codes, and what those e-mails say (the date
+        and wording of your consent and the name you want to be credited by; the date of a deletion and what is
+        still kept), nothing else. It keeps a list of the e-mails it sent you for us (with their subject lines,
+        such as "your receipt" or "your sign-in code", but not their text) for one month, the shortest time it
+        offers, and then deletes it: so after you delete your account, that list still names your address for up to a month.
+        Some of its subprocessors are outside the European Union (in the United States and in India), under the
+        European Commission's standard contractual clauses and, for the United States, the EU-US Data Privacy
+        Framework.</li>
+      <li><b>{{mailbox_provider}}</b> hosts the mailbox <a href="mailto:{{contact_email}}">{{contact_email}}</a>,
+        as our processor: it holds what you write to us there, and our answers. The European Commission has found
+        that Switzerland protects personal data adequately.</li>
       <li><b>Reviewers</b> hear your submitted recordings while they wait for review, and see the name you want
         to be credited by, but not your e-mail address. For now the only reviewer is {{controller}}, who also
         runs the site and, to invite people, sees the e-mail addresses of everyone invited. If other reviewers
         join, this notice will say so before they start. Each decision keeps a scrambled identifier of the
         reviewer who made it, not their e-mail address, and it is never shown to you.</li>
       <li><b>Gcore</b> also provides the GPU machine that trains the model. For each training, accepted recordings are copied over HTTPS to a
-        machine created for that training alone, in one of Gcore's data centres in the European Union, and deleted
-        with it, disk included, when the training ends (at the latest after a few hours). Each training copies the recordings
-        again, so erased recordings are never in it.</li>
-      <li><b>The public</b>: the trained models (with an artificial voice), audio made with them, and the name you
-        want to be credited by. Never your recordings.</li>
+        machine created for that training alone, in one of Gcore's data centres in the European Union. Everything
+        a training writes there is on a disk whose key exists only in the machine's memory: once the machine is
+        switched off, at the latest after a few hours, nothing on it can be read any more. The machine is then
+        deleted, disk included. Each training copies the recordings again, so recordings erased before that copy
+        are never in it.</li>
+      <li><b>GitHub</b>: if you say hello in the project's public issue, you do so in public, with your own GitHub
+        account and under GitHub's own terms, in the United States. You do not have to: writing to
+        <a href="mailto:{{contact_email}}">{{contact_email}}</a> is enough.</li>
+      <li><b>The public</b>: audio made with the trained voices, the name you want to be credited by, and the
+        trained models themselves if you agreed to that. Never your recordings.</li>
     </ul>
+    <p>You can ask us for a copy of the safeguards named above.</p>
 
     <h2>How we protect it</h2>
     <p>Inside the storage, your files are named with a scrambled identifier made with a secret key, so even
       someone who knows your e-mail address cannot tell from the storage whether you take part.</p>
-    <p>Your recordings and details stay in the European Union (only the sign-in e-mails and the receipts of your
-      consent and of the deletion of your account go through {{mail_provider}}, as above) and are encrypted in transit (the site and every copy for training use
+    <p>Your recordings stay in the European Union. Your e-mail address and what our e-mails to you say also go
+      through {{mail_provider}}, and what you write to us is kept by {{mailbox_provider}}, as above. Everything is
+      encrypted in transit (the site and every copy for training use
       HTTPS only) and at rest: the site encrypts every recording and every detail about you (AES-256) before storing
       it, with a key that only the site and the training have. The second copy of the storage holds only those
-      encrypted files. Copies for training are temporary and deleted with the training machine. The site keeps no visitor logs: no list of who asked for what, and no network
+      encrypted files. Copies for training are temporary. The site keeps no visitor logs: no list of who asked for what, and no network
       addresses (only the short-lived count in the table above). Only you, the reviewers (your submitted
-      recordings) and {{controller}}, who runs the site and the training and holds the key, can reach your
-      recordings.</p>
+      recordings) and {{controller}}, who runs the site and the training and holds the key, have access to your
+      recordings. Gcore, which hosts the site and the training machine, could technically reach them, and is bound
+      by its agreement.</p>
     <p>The microphone check before recording runs in your browser only: its results are not sent to the site or
       kept.</p>
 
     <h2>Your rights</h2>
-    <p>When you accept the terms, we e-mail you a receipt: what you agreed to and when, how to withdraw, and the
-      rights below. When your account is deleted, we e-mail you a second receipt: what was deleted and when, and
-      what is still kept. It is the last e-mail we send you.</p>
+    <p>When you accept the terms, or change a choice, we e-mail you a receipt: what you agreed to and when, how to
+      withdraw, and the rights below. When your account is deleted, we e-mail you a second receipt: what was
+      deleted and when, and what is still kept. It is the last e-mail the site sends you.</p>
     <p>You can, at any time and free of charge:</p>
     <ul>
       <li><b>see and download</b> all your data at any time: <i>My data</i> on the site gives you all of it, and you can download
-        your recordings (access and portability, art. 15 and 20);</li>
+        your recordings (access and portability, art. 15 and 20). You do not have to accept new terms first;</li>
       <li><b>correct</b> the name you are credited by: <i>My data</i> (rectification, art. 16);</li>
       <li><b>withdraw your consent and have your data erased</b>, at any time: <i>My data</i> → <i>Delete my
         account</i>, or by writing to us (art. 7(3) and 17). We then delete your data from our storage at once and
-        from its second copy within a day, and leave it out of every future training and release; the mail
-        provider's list of the e-mails it sent you is gone within a month. Erasure cannot reach what was already done
-        with your consent before: models already trained on your recordings stay as they are;</li>
+        from its second copy at its next nightly run, and leave it out of every training prepared afterwards (a
+        training fetches its recordings at most one day before it starts; one that had already fetched them may
+        still finish); the mail provider's list of the e-mails it sent you is gone within a month. Should our
+        storage fail while we delete, your consent and your sign-ins end at once all the same; the site tries
+        again every day until the rest is deleted, the second copy follows at the latest {{backup_keep_days}} days
+        after that, and your receipt says so. If a published model learned
+        from your recordings, we stop offering it within one month and train the next one without them. This
+        cannot reach what other people already hold: copies of a published model, audio made with it, and a
+        release that credits you by name;</li>
+      <li><b>take back only your consent to the publication of the trained models</b>: <i>My data</i>. Your
+        recordings then stay, and a published model that learned from them leaves our pages as above;</li>
       <li><b>restrict or object</b> to processing, by writing to us (art. 18 and 21).</li>
     </ul>
+    <p>If we end your invitation (for example after misuse), you can no longer sign in. We then tell you by e-mail
+      whether your data was erased or is kept, and how to get a copy of it or have it erased. If it is kept, the
+      time limits above still run: before it is deleted because the account was not used, we write to you, and
+      you can answer by e-mail.</p>
+    <p>When we delete an account ourselves, because nobody used it or because we ended its invitation, you have
+      not withdrawn your consent: a model that is already published and learned from your recordings stays
+      published, and the next one is trained without them. You can still ask us to stop offering it; we then do
+      so within one month. (If you had taken back your consent to the publication of the models before, that
+      stands: the model leaves our pages within one month of that day.)</p>
     <p>For anything else, write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>. We answer within one
       month. You can also complain to a data protection authority, in Luxembourg the
       <a href="{{supervisory_authority_url}}">{{supervisory_authority}}</a>, or the one where you live or work.</p>
@@ -163,7 +243,8 @@ SPDX-License-Identifier: Apache-2.0
 
     <h2>Changes</h2>
     <p>If this notice changes, the date above changes, and we tell you on the site before you record again.
-      For changes that need new consent, we ask for it.</p>
+      For changes that need new consent, we ask for it, and recordings of volunteers who have not given it are left
+      out of training.</p>
   </main>
   <footer class="legal-links"><a href="privacy.html">Privacy Notice</a> · <a href="cookies.html">Cookie Policy</a> ·
     <a href="terms.html">Terms and Conditions</a> · <a href="stats.html">Progress</a></footer>

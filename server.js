@@ -11,18 +11,29 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import worker, { removeOld, removeOldDrafts } from "./src/worker.js";
+import worker, {
+  checkKey, finishErasures, removeInactive, removeOld, removeOldDrafts, sendNotices, writeRules,
+} from "./src/worker.js";
 import { volunteerEmail } from "./src/auth.js";
 import { Limiter } from "./src/limit.js";
 import { bucketFromEnvironment } from "./src/storage.js";
-import { mailerFromEnvironment } from "./src/mail.js";
+import { mailerFromEnvironment, tellAdmins } from "./src/mail.js";
 
 const PUBLIC = fileURLToPath(new URL("./public/", import.meta.url));
-// How much of a request the server takes in. Only a take is large, and only signed-in people may send one: so
-// nobody else can make the server hold megabytes, and what it holds for strangers stays small.
+// How much of a request the server takes in. Strangers may only send the three small sign-in requests; anything
+// else with a body is read only from someone who is signed in; and only a take is large. So nobody can make the
+// server hold megabytes without an invitation.
 const MAX_TAKE = 13 * 1024 * 1024;
 const MAX_OTHER = 256 * 1024;
-const TAKE_UPLOAD = /^\/api\/recordings\/[^/]+\/takes\/[^/]+$/;
+const MAX_PUBLIC = 4 * 1024;
+const PUBLIC_POSTS = new Set(["/api/auth/start", "/api/auth/verify", "/api/auth/signout"]);
+const TAKE = /^\/api\/(?:recordings\/[^/]+|review\/[^/]+\/[^/]+)\/takes\/[^/]+$/;
+const REFERENCE = /^\/api\/reference\/[^/]+$/;
+// A take is held in memory several times over while it is stored or sent back (about 150 MB for the largest
+// one). So only a few are handled at once: the others wait their turn before anything of them is read. The page
+// sends and plays one at a time; someone who asks for more at once than a page ever does is refused.
+const TAKES_AT_ONCE = 4;
+const TAKES_PER_PERSON = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -87,29 +98,11 @@ function readBody(req, limit) {
   });
 }
 
-// Node's request -> a fetch Request. Caddy keeps the Host header and says in X-Forwarded-Proto that the visitor
-// used HTTPS.
-async function toRequest(req, env) {
-  const proto = req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
-  const host = req.headers.host || "localhost";
-  const url = `${proto}://${host}${req.url}`;
+// The headers of Node's request as fetch Headers.
+function headersOf(req) {
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) headers.set(name, [value].flat().join(", "));
-  let body;
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    let limit = MAX_OTHER;
-    if (req.method === "PUT" && TAKE_UPLOAD.test(new URL(url).pathname)) {
-      // the sign-in is checked before the take is read
-      if (!(await volunteerEmail(new Request(url, { headers }), env))) {
-        req.resume();
-        throw refused(401, "Not signed in.");
-      }
-      limit = MAX_TAKE;
-    }
-    const bytes = await readBody(req, limit);
-    if (bytes.length) body = bytes;
-  }
-  return new Request(url, { method: req.method, headers, body });
+  return headers;
 }
 
 async function send(res, response) {
@@ -142,13 +135,61 @@ function addressOf(req) {
 
 const LIMITED = { "/api/auth/start": "start", "/api/auth/verify": "verify" };
 
+// Turns for the requests that carry a take: at most TAKES_AT_ONCE are handled at once, the others wait; and
+// one person gets at most TAKES_PER_PERSON, waiting ones included.
+class Turns {
+  constructor(atOnce = TAKES_AT_ONCE, perPerson = TAKES_PER_PERSON) {
+    this.atOnce = atOnce;
+    this.perPerson = perPerson;
+    this.running = 0;
+    this.waiting = [];
+    this.people = new Map(); // person -> how many turns they hold or wait for
+  }
+
+  // Resolves with the function that gives the turn back, once it is this request's turn.
+  async take(person) {
+    const held = this.people.get(person) || 0;
+    if (held >= this.perPerson) throw refused(429, "Too many recordings at once. Wait for the others to finish.");
+    this.people.set(person, held + 1);
+    if (this.running < this.atOnce) this.running += 1;
+    else await new Promise((resolve) => { this.waiting.push(resolve); });
+    let given = false;
+    return () => {
+      if (given) return;
+      given = true;
+      const left = this.people.get(person) - 1;
+      if (left) this.people.set(person, left);
+      else this.people.delete(person);
+      const next = this.waiting.shift();
+      if (next) next(); // the turn passes on
+      else this.running -= 1;
+    };
+  }
+}
+
 // Answers one request of Node's HTTP server.
 export function handler(env) {
   const limiter = new Limiter();
+  const turns = new Turns();
   return async (req, res) => {
+    let giveBack = () => {};
     try {
+      // The address exactly as the router will read it, made once: the URL parser resolves "./" and "../", and
+      // the Host header is part of what it parses. The limits below look at this same path, or a request
+      // written as /api/auth/./verify (or with a path hidden in Host) would be answered but never counted.
+      // Caddy keeps the Host header and says in X-Forwarded-Proto that the visitor used HTTPS.
+      const proto = req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
+      let url;
+      let path;
+      try {
+        const parsed = new URL(`${proto}://${req.headers.host || "localhost"}${req.url}`);
+        url = parsed.href;
+        path = parsed.pathname;
+      } catch {
+        req.resume();
+        throw refused(400, "Bad request");
+      }
       // Before anything is read or looked up: has this visitor asked too often? (limit.js)
-      const path = String(req.url).split("?")[0];
       const address = addressOf(req);
       const kind = req.method === "POST" ? LIMITED[path] : undefined;
       const over = path.startsWith("/api/") && ((kind && limiter.over(kind, address)) || limiter.over("refused", address));
@@ -159,9 +200,31 @@ export function handler(env) {
         return;
       }
       if (kind) limiter.count(kind, address);
+
+      const headers = headersOf(req);
+      const reads = req.method !== "GET" && req.method !== "HEAD";
+      const carriesTake = (req.method === "PUT" && TAKE.test(path))
+        || (req.method === "GET" && (TAKE.test(path) || REFERENCE.test(path)));
       let response;
       try {
-        response = await worker.fetch(await toRequest(req, env), env);
+        let limit = MAX_PUBLIC;
+        const signedInOnly = reads && path.startsWith("/api/") && !PUBLIC_POSTS.has(path);
+        if (signedInOnly || carriesTake) {
+          // the sign-in is checked before anything is read
+          const person = await volunteerEmail(new Request(url, { headers }), env);
+          if (!person && signedInOnly) {
+            req.resume();
+            throw refused(401, "Not signed in.");
+          }
+          if (person && carriesTake) giveBack = await turns.take(person);
+          if (signedInOnly) limit = req.method === "PUT" && TAKE.test(path) ? MAX_TAKE : MAX_OTHER;
+        }
+        let body;
+        if (reads) {
+          const bytes = await readBody(req, limit);
+          if (bytes.length) body = bytes;
+        }
+        response = await worker.fetch(new Request(url, { method: req.method, headers, body }), env);
       } catch (err) {
         if (err.status === 401) limiter.count("refused", address);
         throw err;
@@ -171,23 +234,89 @@ export function handler(env) {
     } catch (err) {
       if (!err.status) console.error(err);
       // in the API's own form ({error}), so the page shows the sign-in again after a 401
+      if (err.status === 429 || err.status === 401) req.resume();
       res.writeHead(err.status || 500, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
         .end(JSON.stringify({ error: err.status ? err.message : "Server error" }));
+    } finally {
+      giveBack();
     }
   };
 }
 
-async function main() {
-  const env = await makeEnv();
-  const port = Number(env.PORT || 8787);
-  const host = env.HOST || "127.0.0.1";
-  createServer(handler(env)).listen(port, host, () => console.log(`Quenya Voices on http://${host}:${port}`));
+// What may be written to the log about something that went wrong: the storage's own short messages, otherwise
+// only the kind of error. A message from elsewhere (a mail server, for example) may hold an e-mail address.
+const forLog = (err) => (/^storage: /.test(err?.message || "") ? err.message : err?.code || err?.name || "error");
 
-  const tidy = () => removeOld(env).then((n) => n && console.log(`removed ${n} unused invitations`))
-    .then(() => removeOldDrafts(env)).then((n) => n && console.log(`removed ${n} drafts nobody recorded in for a long time`))
-    .catch((err) => console.error("daily clean-up failed:", err));
-  tidy();
-  setInterval(tidy, DAY_MS).unref();
+// The daily clean-up: what the Privacy Notice says is kept only for a while. Each step by itself, so that one
+// that fails does not stop the others; the admins are told when one fails.
+export async function tidy(env, now = Date.now()) {
+  const steps = [
+    // first: an interrupted erasure must not wait behind anything, and removeOld below gives undated
+    // invitations today's date, which would make an erased person look invited again
+    ["erasures to finish", async () => {
+      const { finished, markers } = await finishErasures(env, now);
+      if (finished) console.log(`finished ${finished} erasures that had stopped half-way`);
+      if (markers) console.log(`removed ${markers} records of deleted accounts that are no longer needed`);
+    }],
+    ["notices to the admins that could not be sent", async () => {
+      const waiting = await sendNotices(env, now);
+      if (waiting) console.log(`${waiting} notices to the admins are still waiting to be sent`);
+    }],
+    ["unused invitations, old sign-in codes and sessions", async () => {
+      const removed = await removeOld(env, now);
+      if (removed) console.log(`removed ${removed} unused invitations`);
+    }],
+    ["recordings nobody worked on for a long time", async () => {
+      const removed = await removeOldDrafts(env, now);
+      if (removed) console.log(`removed ${removed} drafts and sent-back recordings nobody recorded in for a long time`);
+    }],
+    ["accounts nobody uses", async () => {
+      const { warned, erased } = await removeInactive(env, now);
+      if (warned) console.log(`warned ${warned} people who have not signed in for a long time`);
+      if (erased) console.log(`erased ${erased} accounts nobody signed in to after the warning`);
+    }],
+  ];
+  const failed = [];
+  for (const [name, step] of steps) {
+    try {
+      await step();
+    } catch (err) {
+      console.error(`daily clean-up failed (${name}): ${forLog(err)}`);
+      failed.push(`${name}: ${forLog(err)}`);
+    }
+  }
+  if (failed.length) {
+    await tellAdmins(env, env.sendMail, "Quenya Voices: the daily clean-up failed",
+      `The site's daily clean-up could not finish:\n\n${failed.map((line) => `- ${line}`).join("\n")}\n\n`
+      + "Until it works again, data the Privacy Notice says is deleted after a while stays longer. It is tried "
+      + "again tomorrow, and at the next start. On the server: journalctl -u quenya-voices");
+  }
+  return failed;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+async function main() {
+  const env = await makeEnv();
+  // not with a wrong key: every account would look empty (checkKey)
+  await checkKey(env);
+  await writeRules(env);
+  const port = Number(env.PORT || 8787);
+  const host = env.HOST || "127.0.0.1";
+  const server = createServer(handler(env));
+  // Caddy keeps idle connections to this server for two minutes: closing them earlier here would now and then
+  // lose a request sent at that very moment. And a request must arrive whole within two minutes, so that
+  // connections left open on purpose do not pile up (a take of a full minute is 6 MB).
+  server.keepAliveTimeout = 130 * 1000;
+  server.requestTimeout = 120 * 1000;
+  server.listen(port, host, () => console.log(`Quenya Voices on http://${host}:${port}`));
+
+  const daily = () => tidy(env).catch((err) => console.error(`daily clean-up failed: ${forLog(err)}`));
+  daily();
+  setInterval(daily, DAY_MS).unref();
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+}
