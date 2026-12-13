@@ -7,4 +7,4 @@
 # then run on that version (.github/workflows/test.yml). Merging, releasing and deploying it installs it on the
 # server (deploy/install-node.sh). A new major version is a change you make here yourself, before the current one
 # reaches its end of life (https://nodejs.org/en/about/previous-releases).
-FROM node:24.23.0
+FROM node:24.24.0
