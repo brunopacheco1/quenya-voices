@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 
 import worker from "../src/worker.js";
@@ -47,6 +48,11 @@ class FakeBucket {
 
 const SCRIPT = "id\ttext\tsource\tgloss\n"
   + "s01_001\tAlla!\tbook\t\ns01_002\tAiya!\tbook\t\ns01_003\tNamárië!\tbook\t\ns02_001\tElen síla.\tbook\t\n";
+// What the page sends with every take: the checksum of the script it shows. Every request of these tests goes
+// through asPage, so a take comes from a page that shows the site's script unless a test says otherwise.
+const SHOWN = { "X-Script-Sha256": createHash("sha256").update(SCRIPT).digest("hex") };
+const asPage = (path, init = {}) => (init.method === "PUT" && path.includes("/takes/")
+  ? { ...init, headers: { ...SHOWN, ...init.headers } } : init);
 
 function setup() {
   const env = {
@@ -62,7 +68,7 @@ function setup() {
   const as = (email) => (path, init = {}) => {
     env.DEV_EMAIL = email;
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
-    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+    return worker.fetch(new Request(`http://localhost:8787${path}`, asPage(path, init)), env);
   };
   return { env, ana: as("ana@example.org"), bea: as("bea@example.org"), rev: as("rev@example.org") };
 }
@@ -165,7 +171,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
   // a mail server that fails does not undo or refuse the consent, and its error is logged without the address
   const logged = [];
   t.mock.method(console, "error", (...args) => logged.push(args.join(" ")));
-  const { bea } = { bea: (path, init) => { env.DEV_EMAIL = "bea@example.org"; return worker.fetch(new Request(`http://localhost:8787${path}`, init), env); } };
+  const { bea } = { bea: (path, init) => { env.DEV_EMAIL = "bea@example.org"; return worker.fetch(new Request(`http://localhost:8787${path}`, asPage(path, init)), env); } };
   let tries = 0;
   env.receiptRetryMs = [1, 1]; // on the site: after a minute, and after ten more
   env.sendMail = async () => { tries += 1; throw Object.assign(new Error("550 bea@example.org rejected"), { code: "EENVELOPE" }); };
@@ -200,6 +206,7 @@ test("a volunteer records a draft, plays it back, and submits it incomplete only
   const stored = [...env.TAKES.objects.entries()].find(([key]) => key.endsWith("/s01_002.wav"))[1];
   assert.equal(stored.customMetadata.licence, "training-only");
   assert.equal(stored.customMetadata.checks, "");
+  assert.equal(stored.customMetadata.text, "Aiya!", "the take keeps the text it was read from");
   const back = await ana(`/api/recordings/${recording.id}/takes/s01_002`);
   assert.equal(back.headers.get("Content-Type"), "audio/wav");
 
@@ -243,6 +250,35 @@ test("takes are checked: bad files and failing takes are refused, warnings are k
   assert.equal((await put("s01_001", clipped)).status, 422);
   const flagged = await put("s01_001", goodTake(), { "X-Take-Checks": "cut_end <script> noisy cut_end" });
   assert.equal((await body(flagged)).checks, "cut_end noisy");
+});
+
+test("a page that shows another script cannot save a take until it is reloaded", async () => {
+  const { ana, env } = setup();
+  const recording = await startRecording(ana);
+  const put = (headers) => ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake(), headers });
+  // a page opened before a release that changed a line: it shows, and sends, the checksum of the earlier script
+  const earlier = createHash("sha256").update(SCRIPT.replace("Alla!", "Aiya!")).digest("hex");
+  for (const headers of [{ "X-Script-Sha256": earlier }, { "X-Script-Sha256": "" }]) {
+    const refused = await put(headers);
+    assert.equal(refused.status, 409);
+    const answer = await body(refused);
+    assert.equal(answer.reload, true, "the page is told that only a reload helps");
+    assert.match(answer.error, /Reload the page/);
+  }
+  // a page from before this check sends no checksum at all
+  const { volunteer } = await body(await ana("/api/me"));
+  env.DEV_EMAIL = "ana@example.org";
+  const old = await worker.fetch(new Request(`http://localhost:8787/api/recordings/${recording.id}/takes/s01_001`,
+    { method: "PUT", body: goodTake() }), env);
+  assert.equal(old.status, 409);
+  assert.equal([...env.TAKES.objects.keys()].filter((key) => key.endsWith(".wav")).length, 0, "nothing was stored");
+  // after the reload the page shows the site's script, and the take is kept with its text
+  assert.equal((await put({})).status, 201);
+  assert.equal(env.TAKES.objects.get(`recordings/${volunteer}/${recording.id}/s01_001.wav`).customMetadata.text, "Alla!");
+  // a take from before the text was kept: the copy under My data says that none is known
+  await env.TAKES.put(`recordings/${volunteer}/${recording.id}/s01_002.wav`, goodTake(), { customMetadata: { seconds: "2.00" } });
+  const takes = (await body(await ana("/api/me/export"))).recordings[0].takes;
+  assert.deepEqual(takes.map((take) => [take.id, take.text]), [["s01_001", "Alla!"], ["s01_002", null]]);
 });
 
 test("volunteers only see their own recordings; only reviewers review", async () => {
@@ -333,7 +369,7 @@ test("my data: rename, export, and delete everything", async () => {
   const { recorded_at: recordedAt, ...kept } = data.recordings[0].takes[0];
   assert.ok(Date.now() - Date.parse(recordedAt) < 60000, "everything kept with a take is in the copy");
   assert.deepEqual(kept, { id: "s01_001", checks: "", seconds: 2, sample_rate: RATE, peak: kept.peak,
-    consent_version: site.last_updated, licence: "training-only", url: kept.url });
+    consent_version: site.last_updated, licence: "training-only", text: "Alla!", url: kept.url });
   assert.ok(kept.peak > 0 && kept.peak < 1);
   assert.deepEqual(data.sign_ins, []);
   assert.deepEqual(data.sign_in_codes_sent_at, []);
@@ -536,7 +572,7 @@ test("an upload or a review still under way cannot write anything back after the
   const bea = (path, init = {}) => {
     env.DEV_EMAIL = "bea@example.org";
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
-    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+    return worker.fetch(new Request(`http://localhost:8787${path}`, asPage(path, init)), env);
   };
   const second = await startRecording(bea);
   await bea(`/api/recordings/${second.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
@@ -676,7 +712,7 @@ test("ending an invitation: the admin says what happens to the data, and the per
   const cid = (path, init = {}) => {
     env.DEV_EMAIL = "cid@example.org";
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
-    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+    return worker.fetch(new Request(`http://localhost:8787${path}`, asPage(path, init)), env);
   };
   for (const email of ["bea@example.org", "cid@example.org", "dan@example.org"]) {
     await ana("/api/admin/invites", { method: "POST", json: { email } });
@@ -767,7 +803,7 @@ test("an erasure that stopped half-way is finished by the daily clean-up; record
   const boss = (path, init = {}) => {
     env.DEV_EMAIL = "boss@example.org";
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
-    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+    return worker.fetch(new Request(`http://localhost:8787${path}`, asPage(path, init)), env);
   };
   await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
   await boss("/api/admin/invites", { method: "POST", json: { email: "bea@example.org" } });
@@ -980,7 +1016,7 @@ test("a withdrawal that comes after the site's own deletion is recorded as one, 
   const boss = (path, init = {}) => {
     env.DEV_EMAIL = "boss@example.org";
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
-    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+    return worker.fetch(new Request(`http://localhost:8787${path}`, asPage(path, init)), env);
   };
   await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
   const anaId = await acceptedRecording(ana, rev, "Ana");
@@ -1258,7 +1294,7 @@ test("nobody decides on their own recording when another reviewer can", async ()
   const other = (path, init = {}) => {
     env.DEV_EMAIL = "other@example.org";
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
-    return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+    return worker.fetch(new Request(`http://localhost:8787${path}`, asPage(path, init)), env);
   };
   assert.equal((await other(`/api/review/${volunteer}/${recording.id}`, { method: "POST", json: { decision: "accept" } })).status, 200);
 
@@ -1290,7 +1326,7 @@ test("every record of a deleted account carries the site's mark", async () => {
 const asUser = (env, email) => (path, init = {}) => {
   env.DEV_EMAIL = email;
   if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
-  return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
+  return worker.fetch(new Request(`http://localhost:8787${path}`, asPage(path, init)), env);
 };
 const pause = () => new Promise((resolve) => { setTimeout(resolve, 5); });
 

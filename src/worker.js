@@ -13,7 +13,8 @@
 // Storage (env.TAKES: Gcore object storage in Luxembourg, every object encrypted by this server; see storage.js):
 //   volunteers/<volunteer>/consent.json                  the statements the volunteer accepted, and when
 //   recordings/<volunteer>/<recording>/recording.json   session, status (draft/submitted), dates
-//   recordings/<volunteer>/<recording>/<line id>.wav    the latest take of each line (a redo replaces it)
+//   recordings/<volunteer>/<recording>/<line id>.wav    the latest take of each line (a redo replaces it), with
+//                                                        the text it was read from
 //   reference/<line id>.wav                              TTS reading of a line for Listen (quenya_tts.volunteers)
 //   queue/<volunteer>/<recording>                        marker: submitted and waiting for a reviewer
 //   accepted/<volunteer>/<recording>                     marker: accepted, with its seconds of speech
@@ -54,7 +55,8 @@
 //   GET  /api/recordings/<recording>                the recording and its takes (with their check codes)
 //   DELETE /api/recordings/<recording>              throw away a draft and its takes
 //   POST /api/recordings/<recording>/submit         submit for review: {incomplete_ok} needed if lines are missing
-//   PUT  /api/recordings/<recording>/takes/<line>   upload a take (WAV body; X-Take-Checks: the page's codes)
+//   PUT  /api/recordings/<recording>/takes/<line>   upload a take (WAV body; X-Take-Checks: the page's codes;
+//                                                   X-Script-Sha256: the script the page is showing)
 //   GET  /api/recordings/<recording>/takes/<line>   play back your own take
 //   GET  /api/reference/<line>                      the TTS reading of a line, if there is one
 // Reviewers only:
@@ -114,19 +116,24 @@ function forVolunteer(recording) {
 
 let script = null;
 
-// {texts: Map(line id -> text), sessions: Map(session -> [line ids])} of the recording script.
+// {texts: Map(line id -> text), sessions: Map(session -> [line ids]), version} of the recording script. version
+// is the SHA-256 (hex) of script.tsv as the page gets it, with its lines and hints: the page sends the one of the
+// script it is showing with every take (putTake).
 async function loadScript(env) {
   if (!script) {
     const response = await env.ASSETS.fetch(new Request("https://assets.local/script.tsv"));
     if (!response.ok) throw new Error("script.tsv is missing from the static assets (see README: build step)");
-    const lines = parseScript(await response.text());
+    const bytes = await response.arrayBuffer();
+    const lines = parseScript(new TextDecoder().decode(bytes));
     const sessions = new Map();
     for (const line of lines) {
       const session = sessionOf(line.id);
       if (!sessions.has(session)) sessions.set(session, []);
       sessions.get(session).push(line.id);
     }
-    script = { texts: new Map(lines.map((line) => [line.id, line.text])), sessions };
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    const version = [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
+    script = { texts: new Map(lines.map((line) => [line.id, line.text])), sessions, version };
   }
   return script;
 }
@@ -171,7 +178,8 @@ async function listAll(env, prefix, options = {}) {
 }
 
 // Takes of one recording: [{id, checks, seconds}], by line id. details: also everything else kept with a take
-// (when it was recorded, its sample rate and peak, and the consent it was recorded under), for its owner's copy.
+// (when it was recorded, its sample rate and peak, the consent it was recorded under, and the text it was read
+// from; null for a take from before that was kept), for its owner's copy.
 async function takesOf(env, volunteer, recordingId, { details = false } = {}) {
   const prefix = `recordings/${volunteer}/${recordingId}/`;
   const objects = await listAll(env, prefix, { include: ["customMetadata"] });
@@ -187,6 +195,7 @@ async function takesOf(env, volunteer, recordingId, { details = false } = {}) {
         peak: kept.peak === undefined ? null : Number(kept.peak),
         consent_version: kept.consent_version || null,
         licence: kept.licence || null,
+        text: kept.text ?? null,
       } : {}),
     };
   }).sort((a, b) => a.id.localeCompare(b.id));
@@ -226,6 +235,14 @@ async function putTake(request, env, volunteer, recording, lineId) {
       ? "Only the lines the reviewer sent back can be recorded again."
       : "This recording was submitted, so it can no longer change. Start a new recording to record again.");
   }
+  // The page loads the script once, when it opens. One that was opened before a release that changed the script
+  // still shows the earlier lines: its takes are refused until it is reloaded, so that the text kept with a take
+  // (below) is the text its volunteer was shown. A page from before this check sends no checksum at all.
+  const { texts, version } = await loadScript(env);
+  if (request.headers.get("X-Script-Sha256") !== version) {
+    return error(409, "The lines to record have changed since you opened this page. Reload the page, then record "
+      + "this line again.", { reload: true });
+  }
   const length = Number(request.headers.get("Content-Length") || 0);
   if (length > MAX_UPLOAD_BYTES) return error(413, "The take is too large.");
   const bytes = new Uint8Array(await request.arrayBuffer());
@@ -250,6 +267,8 @@ async function putTake(request, env, volunteer, recording, lineId) {
       peak: peak.toFixed(3),
       checks,
       recorded_at: new Date().toISOString(),
+      // what the volunteer read: the script may change later, and a take keeps the words it holds
+      text: texts.get(lineId),
     },
   });
   if (recording.status === "redo" && !recording.redone.includes(lineId)) {

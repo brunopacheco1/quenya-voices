@@ -14,6 +14,10 @@ import site from "../site.json" with { type: "json" };
 import { encodeWav } from "../public/lib/audio.js";
 import { RATE, take } from "./signals.js";
 
+const SCRIPT = "id\ttext\tsource\tgloss\ns01_001\tAlla!\tbook\t\n";
+// What the page sends with every take: the checksum of the script it shows.
+const SHOWN = { "X-Script-Sha256": createHash("sha256").update(SCRIPT).digest("hex") };
+
 // A bucket as an S3 storage shows it: listings in pages, each object with the checksum of what is stored.
 class Bucket {
   constructor() { this.objects = new Map(); this.puts = []; }
@@ -181,11 +185,12 @@ test("the site, its copy and a restore together: an erased volunteer is gone fro
   const copy = new Bucket();
   const env = {
     STORAGE_KEY, REVIEWERS: "rev@example.org", TAKES: new Encrypted(raw, await importKey(STORAGE_KEY)), sendMail: async () => {},
-    ASSETS: { fetch: async () => new Response("id\ttext\tsource\tgloss\ns01_001\tAlla!\tbook\t\n") },
+    ASSETS: { fetch: async () => new Response(SCRIPT) },
   };
   const as = (email) => (path, init = {}) => {
     env.DEV_EMAIL = email;
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
+    if (init.method === "PUT" && path.includes("/takes/")) init = { ...init, headers: { ...SHOWN, ...init.headers } };
     return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
   };
   const wav = encodeWav(take([[0.4, "silence"], [1, "speech"], [0.6, "silence"]]), RATE);
@@ -446,11 +451,12 @@ test("someone who came back keeps the week also when their consent record is del
   const copy = new Bucket();
   const env = {
     STORAGE_KEY, REVIEWERS: "rev@example.org", TAKES: new Encrypted(raw, await importKey(STORAGE_KEY)), sendMail: async () => {},
-    ASSETS: { fetch: async () => new Response("id\ttext\tsource\tgloss\ns01_001\tAlla!\tbook\t\n") },
+    ASSETS: { fetch: async () => new Response(SCRIPT) },
   };
   const ana = (path, init = {}) => {
     env.DEV_EMAIL = "ana@example.org";
     if (init.json) init = { ...init, body: JSON.stringify(init.json), headers: { "Content-Type": "application/json" } };
+    if (init.method === "PUT" && path.includes("/takes/")) init = { ...init, headers: { ...SHOWN, ...init.headers } };
     return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
   };
   const wav = encodeWav(take([[0.4, "silence"], [1, "speech"], [0.6, "silence"]]), RATE);

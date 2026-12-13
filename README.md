@@ -53,9 +53,11 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   that does not fit the text are kept, flagged, and shown. Each take is uploaded as an uncompressed 48 kHz WAV,
   recorded with echo cancellation, noise suppression and automatic gain switched off. Volunteers can play every
   take back, redo it, stop, and go on later. Under each line there is a pronunciation hint in IPA from
-  Quenya-TTS's `quenya_g2p`, and *Listen* plays a computer reading if one was uploaded. A draft nobody recorded
-  in for `unused_draft_months` (12, in `site.json`) is deleted, and so is a recording a reviewer sent back that
-  nobody recorded in for `unused_redo_months` (12).
+  Quenya-TTS's `quenya_g2p`, and *Listen* plays a computer reading if one was uploaded. Each take is kept with
+  the text of its line as the volunteer was shown it. For that, the page sends with every take the checksum of
+  the script it shows: a page that was opened before a release changed the script is asked to reload before it
+  can save a take. A draft nobody recorded in for `unused_draft_months` (12, in `site.json`) is deleted, and so
+  is a recording a reviewer sent back that nobody recorded in for `unused_redo_months` (12).
 - **Submissions.** A recording can be submitted complete or not; the page warns about missing lines. A submitted
   recording is locked. Recording the same session again starts a new, separate submission.
 - **Review.** Reviewers (the `REVIEWERS` e-mails) see a queue of submissions. They accept a recording, or send
