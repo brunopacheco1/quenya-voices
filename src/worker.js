@@ -1385,6 +1385,8 @@ export async function writeRules(env) {
     recording_wait_days: site.recording_wait_days,
     minimum_volunteers: site.minimum_volunteers,
     maximum_share_percent: site.maximum_share_percent,
+    unpublished_model_months: site.unpublished_model_months,
+    replaced_model_days: site.replaced_model_days,
   };
   const key = "stats/rules.json";
   if (JSON.stringify(await readJson(env, key)) !== JSON.stringify(rules)) await writeJson(env, key, rules);
