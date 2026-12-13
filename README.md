@@ -76,7 +76,8 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   and why: withdrawn, invitation ended, or account not used), so that Quenya-TTS's
   `quenya_tts.volunteers download` deletes local copies too. If recordings of that volunteer had been accepted,
   the marker keeps what they had agreed to and when, as the proof of consent for models already trained; if not,
-  the marker is deleted after `erasure_marker_days` (30). The marker is written first, and it is what ends the
+  the marker is deleted after `erasure_marker_days` (30). For as long as the marker is kept, what ties the
+  person's address to it is kept too: a keyed hash of the address, no address. The marker is written first, and it is what ends the
   account, at that moment: the consent (nothing more is recorded, submitted, reviewed or accepted under it),
   the invitation and every sign-in from before it, even if the storage then refuses part of the deletion. The
   receipt says so when that happens, and the daily clean-up removes what is left. Only a new invitation lets
@@ -240,13 +241,17 @@ Mind the order of the two files here, the other way round than for `check`: a re
 storage, so the site's own keys must win over a read-only key in the copy's file (the file read last wins). It
 copies back what the copy has and the storage lacks, and overwrites nothing. If only part was lost, add
 `--lost-at 2026-12-07T10:00:00Z` (when it happened): what volunteers had deleted before then is left out.
+What tied an e-mail address to an account and had left the storage before the loss is always left out (a change
+of address, a deleted account): it must not lead there again. One that the fault itself lost is tied again from
+the account's consent, at the next sign-in or the next daily clean-up.
 Everyone signs in again afterwards (sign-ins are not copied). Try a restore once, into an empty test bucket,
 before you need it.
 
 What the copy cannot do:
 
 - It is as old as its last run: what was recorded since is lost, and an account deleted since comes back with
-  a restore. Volunteers who asked for erasure by e-mail in those hours must be erased again (`admin.js erase`);
+  a restore. Volunteers who asked for erasure by e-mail in those hours must be erased again (`admin.js erase`),
+  and an address changed in those hours must be changed again (`admin.js address`);
   one who used *Delete my account* in those hours cannot be known.
 - An object overwritten with something wrong is copied like any change: there are no old versions, on purpose.
 - It does not replace the copy of `STORAGE_KEY` in your password manager: without that key the storage and its
@@ -288,6 +293,31 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
   their data: they cannot sign in, so they answer the e-mail about an unused account by e-mail, and `keep`
   notes that answer like a sign-in. This is a command on the server, not a page of the site, so that a stolen
   admin sign-in cannot read or erase anybody.
+- **A change of e-mail address**: nobody can change the address of an account on the site, and *My data* and
+  the Privacy Notice say so. The person asks you by e-mail. Once you are sure the request comes from them (best:
+  it comes from the address the account has), change it on the server:
+
+  ```
+  cd /opt/quenya-voices
+  sudo node --env-file=/etc/quenya-voices.env admin.js address         # shows the account, changes nothing
+  sudo systemctl stop quenya-voices
+  sudo node --env-file=/etc/quenya-voices.env admin.js address --yes   # changes it
+  sudo systemctl start quenya-voices
+  ```
+
+  With `--yes` it runs only while the site is stopped: the storage has no atomic updates, so the site and the
+  command could each write what the other had just changed. The site is down for those few seconds.
+
+  It asks for the address the account has and then for the new one; as above, not on the command line. Their
+  consent, recordings and credited name stay as they are: a person's files are named with an identifier, not
+  with their address, and only what ties the address to that identifier changes. The invitation passes to
+  the new address, the old address is signed out and can no longer be used for the account, and both addresses
+  get an e-mail. Add `--no-notice` when the person no longer has the old mailbox. If the command stops
+  half-way, run it again with the same two addresses; the same if the daily clean-up reports "a change of
+  address is unfinished" (an older consent was put back, by a restore say). Someone who never accepted the
+  terms has nothing to
+  carry over: end their invitation and invite the new address. If the old address is named in `ADMINS` or
+  `REVIEWERS`, change that setting too.
 - **When an account with accepted recordings is deleted, or someone takes back their consent to the publication
   of the models**, the admins get an e-mail that names nobody and says what is left to do: train the next voice without those recordings and, if the person withdrew their consent
   (they deleted the account, or asked you to), stop offering a published model that learned from them within
@@ -359,7 +389,11 @@ checkout, inside its `.venv`.
   the deletion, and v0.2.0 made it, the admins get its notice now, for the first time (no earlier release
   sent one). It carries the old date, so the day it gives for taking a model down may have passed already.
   For other deletions made before v1.0.0 no notice comes: v0.1.0 kept no proof of consent, and one that
-  v0.2.0 finished leaves nothing for the clean-up to do.
+  v0.2.0 finished leaves nothing for the clean-up to do. One more thing happens by itself: before v1.0.0 a
+  person's files were named with a keyed hash of their address, and from v1.0.0 a new account gets a random
+  identifier. At its first start, v1.0.0 ties every address it knows (the invitation list, `ADMINS`,
+  `REVIEWERS` and the consent records) to the account it had. Those accounts keep their names, nothing is
+  moved, and the log says how many addresses were tied.
 
 ### Developing
 

@@ -12,7 +12,7 @@ import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import worker, {
-  checkKey, finishErasures, removeInactive, removeOld, removeOldDrafts, sendNotices, writeRules,
+  checkKey, finishErasures, removeInactive, removeOld, removeOldDrafts, sendNotices, tieOldAccounts, writeRules,
 } from "./src/worker.js";
 import { volunteerEmail } from "./src/auth.js";
 import { Limiter } from "./src/limit.js";
@@ -299,6 +299,9 @@ async function main() {
   // not with a wrong key: every account would look empty (checkKey)
   await checkKey(env);
   await writeRules(env);
+  // once, before anybody can sign in: the accounts from before v1.0.0 keep their identifier (addresses.js)
+  const tied = await tieOldAccounts(env);
+  if (tied !== null) console.log(`tied ${tied} e-mail addresses to the accounts they had`);
   const port = Number(env.PORT || 8787);
   const host = env.HOST || "127.0.0.1";
   const server = createServer(handler(env));

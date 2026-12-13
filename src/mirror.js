@@ -225,7 +225,11 @@ export async function mirror(storage, copy, {
 
 // Brings back into the storage every object the copy has and the storage lacks. Nothing in the storage is
 // overwritten or deleted, and the copy is not changed. lostAt (a time): objects that were already missing from
-// the storage before then were deleted on purpose (a draft someone deleted) and are not brought back.
+// the storage before then were deleted on purpose (a draft someone deleted) and are not brought back. What tied
+// an e-mail address to an account (addresses/, see addresses.js) and had left the storage before the loss is never
+// brought back, also without lostAt: its address was changed, or its account deleted, and it must not lead there
+// again. (Should one have been lost by the fault itself, the site ties the address again from the account's
+// consent.)
 // Returns {restored, left_out}.
 export async function restore(storage, copy, { lostAt = null, check = false, now = Date.now() } = {}) {
   const inStorage = await everything(storage);
@@ -235,7 +239,8 @@ export async function restore(storage, copy, { lostAt = null, check = false, now
   let leftOut = 0;
   for (const key of inCopy.keys()) {
     if (!copied(key) || inStorage.has(key)) continue;
-    if (lostAt !== null && missingSince[key] && Date.parse(missingSince[key]) < lostAt) leftOut += 1;
+    const before = missingSince[key] && (lostAt === null ? key.startsWith("addresses/") : Date.parse(missingSince[key]) < lostAt);
+    if (before) leftOut += 1;
     else wanted.push(key);
   }
   return { restored: check ? wanted.length : await copyObjects(copy, storage, wanted), left_out: leftOut };

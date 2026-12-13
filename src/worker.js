@@ -29,10 +29,13 @@
 //   config/key-check.json                                opens only with the right STORAGE_KEY (checkKey)
 //   notices/<id>.json                                    an e-mail to the admins that is not sent to all of them
 //                                                        yet (noticeAdmins); it names nobody
+//   addresses/<keyed hash of an address>.json            which <volunteer> an e-mail address belongs to
+//                                                        (addresses.js)
 //   config/invites.json, auth/...                         who is invited, sign-in codes and sessions (auth.js)
 // A reviewer is named in a recording's history by their own <volunteer> id, never by e-mail address.
-// <volunteer> is a keyed hash of the e-mail (volunteerId), so the e-mail itself appears only inside encrypted
-// objects, and nobody can tell from the names whether a known address takes part.
+// <volunteer> is a random identifier, and the object that ties an address to it is named with a keyed hash of
+// that address (addresses.js). So the e-mail itself appears only inside encrypted objects, and nobody can tell
+// from the names whether a known address takes part.
 //
 // Public (no sign-in):
 //   GET  /api/public/stats                          accepted minutes, volunteers, minimum and earliest training date
@@ -70,22 +73,28 @@
 //   DELETE /api/admin/invites                       {email, data}: end the invitation. data ("erase" or "keep") is
 //                                                   needed when the person has accepted the terms; they are told
 // For someone who cannot sign in any more, the admin answers a request for their data or its erasure on the server,
-// with admin.js: it calls exportVolunteer and eraseVolunteer below.
+// with admin.js: it calls exportVolunteer and eraseVolunteer below. The e-mail address of an account is changed
+// there too, and nowhere else (changeAddress).
 
 import {
-  SESSION_DAYS, codesSentTo, endSessions, removeExpired, sessionOwners, sessionsOf, signOut, startSignIn, verifySignIn,
-  volunteerEmail,
+  SESSION_DAYS, codesSentTo, endSessions, removeExpired, sessionOwners, sessionsOf, signOut, signedInVolunteer,
+  startSignIn, verifySignIn, volunteerEmail,
 } from "./auth.js";
+import {
+  addressKeysOf, findVolunteer, forgetAddress, inTurnOf, reachedIds, tieAddress, tieOldAccounts, volunteerId,
+  volunteerOf,
+} from "./addresses.js";
 import { busy, later, oneAtATime, withRetries } from "./background.js";
 import { erasureOf, isAfter, writtenAt } from "./erasures.js";
-import { erasureMark, erasureMarkKey, volunteerId } from "./storage.js";
+import { erasureMark, erasureMarkKey } from "./storage.js";
 import site from "../site.json" with { type: "json" };
 import {
   CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentProof, consentRecord, erasureMail,
   erasureNotice, inactivityMail, invitationEndedMail, modelsNotice, receiptMail, withModels,
 } from "./consent.js";
 import {
-  changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, validEmail,
+  changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, moveInvite,
+  validEmail,
 } from "./invites.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
@@ -138,7 +147,7 @@ async function loadScript(env) {
   return script;
 }
 
-export { volunteerId };
+export { findVolunteer, tieOldAccounts, volunteerId, volunteerOf };
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -341,6 +350,7 @@ async function handleRecording(request, env, volunteer, recordingId, rest) {
   return error(405, "Method not allowed.");
 }
 
+// reviewer: the id of the reviewer who is signed in.
 async function handleReview(request, env, reviewer, rest) {
   const method = request.method;
   if (rest === "" && method === "GET") {
@@ -404,7 +414,7 @@ async function handleReview(request, env, reviewer, rest) {
   // Nobody decides on their own recording when someone else can: only a site with a single reviewer (the person
   // who runs it, trying it out with their own voice) lets them.
   const reviewers = new Set((env.REVIEWERS || "").split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean));
-  if (volunteer === await volunteerId(env, reviewer) && reviewers.size > 1) {
+  if (volunteer === reviewer && reviewers.size > 1) {
     return error(403, "This is your own recording: another reviewer decides on it.");
   }
   // Nothing is accepted for training without its volunteer's consent on record, and still standing.
@@ -425,7 +435,7 @@ async function handleReview(request, env, reviewer, rest) {
     redone: [],
     reviewed_at: now,
     // by: the reviewer's id, not their e-mail address, so no address stays in someone else's records
-    history: [...(recording.history || []), { event: accepted ? "accepted" : "redo_requested", at: now, by: await volunteerId(env, reviewer), lines: accepted ? undefined : result.redo }],
+    history: [...(recording.history || []), { event: accepted ? "accepted" : "redo_requested", at: now, by: reviewer, lines: accepted ? undefined : result.redo }],
   };
   await writeJson(env, key, reviewed);
   await env.TAKES.delete(`queue/${volunteer}/${recordingId}`);
@@ -500,8 +510,10 @@ async function updateMilestones(env) {
 // Everything kept about the person with this e-mail address: what My data gives them, and what admin.js gives
 // the admin to answer a request from someone who cannot sign in. The audio itself is at each take's url.
 export async function exportVolunteer(env, email) {
-  const volunteer = await volunteerId(env, email);
-  const recordings = await Promise.all((await recordingsOf(env, volunteer)).map(async (recording) => ({
+  // an address with no account has nothing but, perhaps, an invitation and sign-in codes
+  const volunteer = await findVolunteer(env, email);
+  const kept = (key) => (volunteer ? readJson(env, key) : null);
+  const recordings = await Promise.all((volunteer ? await recordingsOf(env, volunteer) : []).map(async (recording) => ({
     ...forVolunteer(recording),
     takes: (await takesOf(env, volunteer, recording.id, { details: true })).map((take) => ({
       ...take, url: `/api/recordings/${recording.id}/takes/${take.id}`,
@@ -511,15 +523,15 @@ export async function exportVolunteer(env, email) {
     exported_at: new Date().toISOString(),
     email,
     invited_at: (await invitations(env)).find((invite) => invite.email === email)?.invited_at || null,
-    consent: await readJson(env, `volunteers/${volunteer}/consent.json`),
+    consent: await kept(`volunteers/${volunteer}/consent.json`),
     recordings,
     sign_ins: await sessionsOf(env, email),
     sign_in_codes_sent_at: await codesSentTo(env, email),
-    last_sign_in_month: (await readJson(env, `volunteers/${volunteer}/seen.json`))?.month || null,
+    last_sign_in_month: (await kept(`volunteers/${volunteer}/seen.json`))?.month || null,
     // when the e-mail about an unused account was sent, if it was (removeInactive)
-    unused_account_warning_sent_at: (await readJson(env, `volunteers/${volunteer}/seen.json`))?.warned_at || null,
+    unused_account_warning_sent_at: (await kept(`volunteers/${volunteer}/seen.json`))?.warned_at || null,
     // only for someone who deleted their account before and came back: the record of that deletion
-    earlier_erasure: await readJson(env, `erasures/${volunteer}.json`),
+    earlier_erasure: await kept(`erasures/${volunteer}.json`),
   };
 }
 
@@ -539,6 +551,14 @@ async function standingConsent(env, volunteer) {
   if (!consent) return null;
   return isAfter(await erasureOf(env, volunteer), consent.accepted_at) ? consent : null;
 }
+
+// Whether this address still leads to the volunteer, checked just before a request of it writes their consent:
+// a session of an address that an admin let go (changeAddress) writes nothing. The record then names the address
+// the request is from, which is the account's own (only addresses tied to it reach it): so a change of address
+// that was left unfinished is finished by the person's next change of their consent.
+const stillTheirs = async (env, volunteer, email) => await volunteerOf(env, email) === volunteer;
+
+const moved = () => error(401, "The e-mail address of your account was changed. Sign in with the new one.");
 
 // Whether this volunteer's account is being deleted, or was: the record is written and they have not accepted
 // the terms again since. What the storage still holds of them then is only waiting for the daily clean-up, and
@@ -583,7 +603,9 @@ async function removeFromBefore(env, volunteer, since, keepNewer) {
 
 // Erases the person with this e-mail address: consent, recordings, reviews, invitation, codes and sessions.
 // reason: "withdrawn" (they asked: a withdrawal of consent), "ended" (an admin ended their invitation) or
-// "inactive" (nobody signed in for a long time). Returns what the receipt of the deletion says (erasureMail):
+// "inactive" (nobody signed in for a long time). volunteer: their identifier, where the caller has it (a request
+// of theirs, the end of their invitation, the daily clean-up): the address need not lead to it any more by the
+// time this runs (changeAddress). admin.js has only the address. Returns what the receipt of the deletion says (erasureMail):
 // {deleted: how many stored objects were deleted, erased_at, deleted_at, reason, withdrawn_at, proof_kept,
 // pending, ...}. The caller sends the receipt; nothing here keeps the address.
 //
@@ -618,8 +640,8 @@ async function removeFromBefore(env, volunteer, since, keepNewer) {
 // Nothing else of this volunteer may be written while this runs, or it would stay behind: the API runs every
 // change to a volunteer's data, and the erasure itself, one at a time (handleApi). admin.js runs in a process of
 // its own and cannot take part in that; it is for people who cannot sign in, so who are not recording meanwhile.
-export async function eraseVolunteer(env, email, { now = new Date(), reason = "withdrawn" } = {}) {
-  const volunteer = await volunteerId(env, email);
+export async function eraseVolunteer(env, email, { now = new Date(), reason = "withdrawn", volunteer: known = null } = {}) {
+  const volunteer = known || await volunteerId(env, email);
   const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
   const previous = await readJson(env, `erasures/${volunteer}.json`);
   // everything there is to delete, found before the record is written
@@ -880,22 +902,31 @@ function afterErasure(env, email, erased, { origin, by }) {
   later(() => withRetries(() => env.sendMail(receipt), env.receiptRetryMs || RECEIPT_RETRY_MS), "a deletion receipt could not be sent");
 }
 
+// When an invitation ends and its owner never accepted the terms, nothing is kept under their identifier any
+// more: then the address is tied to it no longer. Not while the record of a deleted account is kept under it (the
+// address stays tied for as long as that record: addresses.js), and not for a reviewer or admin, who can still
+// sign in.
+async function untieIfUnused(env, email, volunteer) {
+  if (isPrivileged(env, email) || await erasureOf(env, volunteer)) return;
+  await forgetAddress(env, email);
+}
+
 // An admin ends someone's invitation. If that person has accepted the terms, the admin must say what happens to
 // their data: "erase" (what Delete my account does) or "keep" (consent and recordings stay, and accepted
 // recordings stay in use). Either way the person is told by e-mail, because they can no longer sign in to see or
 // delete it themselves. Someone who never accepted the terms has nothing but the invitation, which simply ends.
-async function endInvitation(env, target, data, origin) {
-  const targetId = await volunteerId(env, target);
+function endInvitation(env, target, data, origin) {
   const retries = env.receiptRetryMs || RECEIPT_RETRY_MS;
-  return oneAtATime(`volunteer:${targetId}`, async () => {
+  // targetId: none when nobody has signed in with this address, so that nothing is kept under it
+  return inTurnOf(env, target, async (targetId) => {
     // a consent that a deletion has already ended is nothing to keep: the invitation simply ends, and the daily
     // clean-up finishes that deletion
-    const hasData = Boolean(await standingConsent(env, targetId));
+    const hasData = Boolean(targetId && await standingConsent(env, targetId));
     if (hasData && !["erase", "keep"].includes(data)) {
       return error(409, "This person has accepted the terms. Say whether their data is erased or kept.", { has_data: true });
     }
     if (hasData && data === "erase") {
-      const erased = await eraseVolunteer(env, target, { reason: "ended" });
+      const erased = await eraseVolunteer(env, target, { reason: "ended", volunteer: targetId });
       afterErasure(env, target, erased, { origin, by: "ended" });
       return json({ invites: await listInvites(env), erased: true, ...(erased.pending ? { pending: true } : {}) });
     }
@@ -904,13 +935,80 @@ async function endInvitation(env, target, data, origin) {
     if (hasData) {
       const notice = invitationEndedMail(target);
       later(() => withRetries(() => env.sendMail(notice), retries), "a notice about an ended invitation could not be sent");
-    } else {
+    } else if (targetId) {
       // nothing but the month of a sign-in can be left of someone who never accepted the terms
       const left = (await listAll(env, `volunteers/${targetId}/`)).map((object) => object.key);
       if (left.length) await env.TAKES.delete(left);
+      await untieIfUnused(env, target, targetId);
     }
     return json({ invites });
   });
+}
+
+// Changes the e-mail address of an account, for someone whose address is wrong or is no longer theirs. Only
+// admin.js calls it, after the person asked by e-mail: no page of the site changes an address, so a sign-in that
+// someone else got hold of, an admin's included, cannot hand an account to another address.
+// It is made while the site is stopped (admin.js refuses otherwise): the storage has no atomic updates, so the
+// site and this process could each write what the other had just changed. Nobody uses the account meanwhile.
+// Nothing kept under the volunteer's identifier is moved or renamed. What names the address changes, in this
+// order:
+// 1. the new address is tied to the account (addresses.js): from here both addresses lead to it;
+// 2. the invitation passes to the new address, with its time, if the old address had one;
+// 3. the sign-in codes and sessions of the old address are deleted;
+// 4. the consent record names the new address, and notes when (address_changed_at): the site's e-mails go there
+//    from now on;
+// 5. the old address leads nowhere: invited again later, it starts as someone new.
+// A run that stops half-way is finished by running it again with the same two addresses; so is a consent that
+// names the old address again (an older one put back), which the daily clean-up reports (removeInactive).
+// Refused: an address without an account; someone who never accepted the terms, or whose account was deleted
+// (there is nothing to carry over: the invitation is changed instead); a new address that has an account of its
+// own. Returns {error}, the reason in words for the admin, or {volunteer, accepted_at, invited, was_invited,
+// still_listed}: whether the new address may sign in now (invited, or named in the site's settings), whether the
+// old one could, and whether the old one still can, as someone new, because the settings name it.
+export async function changeAddress(env, from, to, { now = new Date() } = {}) {
+  const [old, fresh] = [from, to].map((email) => (typeof email === "string" ? email.trim().toLowerCase() : ""));
+  if (!validEmail(old) || !validEmail(fresh)) return { error: "Both must be e-mail addresses." };
+  if (old === fresh) return { error: "The new address is the same as the old one." };
+  const byOld = await findVolunteer(env, old);
+  const byNew = await findVolunteer(env, fresh);
+  const ownAccount = { error: "The new address has an account of its own. Two accounts cannot be put together: one of "
+    + "them has to be erased first." };
+  if (byOld && byNew && byOld !== byNew) return ownAccount;
+  const volunteer = byOld || byNew;
+  if (!volunteer) {
+    return { error: "Nobody has signed in with the old address, so it has no account. If it is invited, end that "
+      + "invitation on the site and invite the new address." };
+  }
+  const consentKey = `volunteers/${volunteer}/consent.json`;
+  const consent = await standingConsent(env, volunteer);
+  if (!consent) {
+    return { error: "This person never accepted the terms, or their account was deleted: there is nothing to carry "
+      + "over. End the invitation of the old address on the site and invite the new one." };
+  }
+  if (!byOld) {
+    // Only the new address leads to the account: it has that address already, or its consent still names the old
+    // one (a change that stopped, or an older consent put back), which this run finishes. A consent that names a
+    // third address is someone else's.
+    if (consent.email === fresh) return { error: "The account has the new address already: there is nothing to change." };
+    if (consent.email !== old) return ownAccount;
+  }
+  if (![old, fresh].includes(consent.email)) {
+    return { error: "The consent of this account names another address than these two. Nothing was changed." };
+  }
+  const wasInvited = (await listInvites(env)).includes(old) || isPrivileged(env, old);
+  if (!byNew) await tieAddress(env, fresh, volunteer, now.getTime());
+  await moveInvite(env, old, fresh);
+  await endSessions(env, old);
+  if (consent.email === old) {
+    await writeJson(env, consentKey, {
+      ...consent, email: fresh, address_changed_at: [...(consent.address_changed_at || []), now.toISOString()],
+    });
+  }
+  await forgetAddress(env, old);
+  return {
+    volunteer, accepted_at: consent.accepted_at, invited: await isInvited(env, fresh), was_invited: wasInvited,
+    still_listed: isPrivileged(env, old),
+  };
 }
 
 function withCookie(result) {
@@ -935,7 +1033,9 @@ async function handleApi(request, env) {
   }
   const email = await volunteerEmail(request, env);
   if (!email) return error(401, "Not signed in.");
-  const volunteer = await volunteerId(env, email);
+  // the person this request is from, settled here for the whole request
+  const volunteer = await signedInVolunteer(request, env, email);
+  if (!volunteer) return error(401, "Not signed in.");
   if (["GET", "HEAD"].includes(request.method)) return handleSignedIn(request, env, email, volunteer);
   // Changing the invitation list changes nothing of the admin who does it; where it erases someone, it takes
   // that person's turn itself (endInvitation).
@@ -947,8 +1047,10 @@ async function handleApi(request, env) {
   const key = `volunteer:${reviewed ? reviewed[1] : volunteer}`;
   const waited = busy(key);
   return oneAtATime(key, async () => {
-    // whoever had to wait may have been erased meanwhile
-    if (waited && !(await volunteerEmail(request, env))) return error(401, "Not signed in.");
+    // whoever had to wait may have been erased meanwhile, or their account given another address
+    if (waited && (!(await volunteerEmail(request, env)) || await volunteerOf(env, email) !== volunteer)) {
+      return error(401, "Not signed in.");
+    }
     return handleSignedIn(request, env, email, volunteer);
   });
 }
@@ -982,6 +1084,7 @@ async function handleSignedIn(request, env, email, volunteer) {
     // Coming back after a deletion that did not get to its end: the recordings it still had to delete go now,
     // before the new consent. Otherwise an old draft would be offered again, under a consent it was not
     // recorded under.
+    if (!(await stillTheirs(env, volunteer, email))) return moved();
     const erasure = await readJson(env, `erasures/${volunteer}.json`);
     if (erasure && await removeFromBefore(env, volunteer, Date.parse(writtenAt(erasure)), true)) forgetStats(env);
     await writeJson(env, consentKey, record);
@@ -1018,7 +1121,8 @@ async function handleSignedIn(request, env, email, volunteer) {
     if (!consent) return error(403, "Accept the terms first.");
     const name = cleanName(((await requestJson(request)) || {}).credit_name);
     if (name === undefined) return error(400, "The name is too long (80 characters at most).");
-    const updated = { ...consent, credit_name: name || null, name_changed_at: new Date().toISOString() };
+    if (!(await stillTheirs(env, volunteer, email))) return moved();
+    const updated = { ...consent, email, credit_name: name || null, name_changed_at: new Date().toISOString() };
     await writeJson(env, consentKey, updated);
     return json(updated);
   }
@@ -1034,7 +1138,8 @@ async function handleSignedIn(request, env, email, volunteer) {
     if (agreed && !consentCurrent(consent)) return error(403, "Accept the terms first.");
     // nothing to change: no new record, and no receipt that says something changed
     if ((consent.accepted?.models === true) === agreed) return json(consent);
-    const updated = withModels(consent, agreed);
+    if (!(await stillTheirs(env, volunteer, email))) return moved();
+    const updated = withModels({ ...consent, email }, agreed);
     await writeJson(env, consentKey, updated);
     sendReceipt(env, consentKey, updated, new URL(request.url).origin);
     // Taken back by someone whose recordings were accepted: a published model may have learned from them, and
@@ -1058,7 +1163,7 @@ async function handleSignedIn(request, env, email, volunteer) {
   if (path === "/api/me" && method === "DELETE") {
     if (((await requestJson(request)) || {}).confirm !== "delete") return error(400, "Confirm with the word delete.");
     // The receipt says what was deleted and what is still kept; it is sent after the answer, like the consent's.
-    const erased = await eraseVolunteer(env, email);
+    const erased = await eraseVolunteer(env, email, { volunteer });
     afterErasure(env, email, erased, { origin: new URL(request.url).origin, by: "volunteer" });
     // the erasure ended every session of this address; this only clears the browser's cookie
     const out = await signOut(env, request).catch(() => signOut(env, new Request(request.url)));
@@ -1115,7 +1220,7 @@ async function handleSignedIn(request, env, email, volunteer) {
 
   if (path === "/api/review" || path.startsWith("/api/review/")) {
     if (!isReviewer(email, env)) return error(403, "Only reviewers can do this.");
-    return handleReview(request, env, email, path.slice("/api/review".length));
+    return handleReview(request, env, volunteer, path.slice("/api/review".length));
   }
 
   const recording = /^\/api\/recordings\/([^/]+)(\/.*)?$/.exec(path);
@@ -1139,21 +1244,27 @@ export async function removeOld(env, now = Date.now()) {
   // An invitation made before the times were kept would otherwise never count as unused. Not one of someone
   // whose account was deleted: that invitation ended with the deletion (maySignIn in auth.js), and the daily
   // clean-up takes it off the list (finishErasures). A date of today would bring it back to life.
-  await dateInvitations(env, now, async (email) => !(await erasureOf(env, await volunteerId(env, email))));
+  await dateInvitations(env, now, async (email) => {
+    const volunteer = await volunteerOf(env, email);
+    return !(volunteer && await erasureOf(env, volunteer));
+  });
   const cutoff = monthsBefore(now, site.unused_invitation_months);
   let removed = 0;
   for (const { email, invited_at: invitedAt } of await invitations(env)) {
     if (!invitedAt || Date.parse(invitedAt) >= cutoff) continue;
-    const volunteer = await volunteerId(env, email);
-    // one at a time with a sign-in or a consent of that person at this very moment
-    removed += await oneAtATime(`volunteer:${volunteer}`, async () => {
-      if (await readJson(env, `volunteers/${volunteer}/consent.json`)) return 0;
+    // one at a time with a sign-in or a consent of that person at this very moment. volunteer: none when nobody
+    // has signed in with this address
+    removed += await inTurnOf(env, email, async (volunteer) => {
+      if (volunteer && await readJson(env, `volunteers/${volunteer}/consent.json`)) return 0;
       // invited again a moment ago: that is a new invitation
       if (!(await endInviteBefore(env, email, cutoff))) return 0;
       await endSessions(env, email);
-      // the month of a sign-in may be left of someone who signed in but never accepted the terms
+      if (!volunteer) return 1;
+      // the month of a sign-in may be left of someone who signed in but never accepted the terms, and what
+      // tied their address to an identifier
       const left = (await listAll(env, `volunteers/${volunteer}/`)).map((object) => object.key);
       if (left.length) await env.TAKES.delete(left);
+      await untieIfUnused(env, email, volunteer);
       return 1;
     });
   }
@@ -1243,8 +1354,11 @@ export async function finishErasures(env, now = Date.now()) {
   // reviewers and admins are named in the site's settings, not invited: volunteer id -> address
   const listedAs = new Map();
   for (const email of `${env.ADMINS || ""},${env.REVIEWERS || ""}`.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean)) {
-    listedAs.set(await volunteerId(env, email), email);
+    const volunteer = await volunteerOf(env, email);
+    if (volunteer) listedAs.set(volunteer, email);
   }
+  // whose each invited address is (address -> id, or null): asked once for each address
+  const owners = new Map();
   // every session with its owner's id: read once, and only if a record is young enough to have sessions from
   // before it
   let sessions;
@@ -1258,7 +1372,7 @@ export async function finishErasures(env, now = Date.now()) {
       const mayHaveSessions = now - since <= (SESSION_DAYS + 1) * DAY_MS;
       if (mayHaveSessions) sessions ||= await sessionOwners(env);
       const stale = mayHaveSessions ? sessions.filter((session) => session.volunteer === volunteer && !isAfter(marker, session.created_at)) : [];
-      await oneAtATime(`volunteer:${volunteer}`, () => finishErasure(env, marker, { key, now, since, stale, listedAs, done }));
+      await oneAtATime(`volunteer:${volunteer}`, () => finishErasure(env, marker, { key, now, since, stale, listedAs, owners, done }));
     } catch (err) {
       failures.push(err);
     }
@@ -1268,14 +1382,15 @@ export async function finishErasures(env, now = Date.now()) {
 }
 
 // One record's part of finishErasures, inside its volunteer's turn. stale: the sessions from before the record.
-async function finishErasure(env, marker, { key, now, since, stale, listedAs, done }) {
+async function finishErasure(env, marker, { key, now, since, stale, listedAs, owners, done }) {
   const { volunteer } = marker;
   const consentKey = `volunteers/${volunteer}/consent.json`;
   const consent = await readJson(env, consentKey);
   // read here, not before the loop: an invitation made a moment ago counts
   let invite;
   for (const entry of await invitations(env)) {
-    if (await volunteerId(env, entry.email) === volunteer) invite = entry;
+    if (!owners.has(entry.email)) owners.set(entry.email, await volunteerOf(env, entry.email));
+    if (owners.get(entry.email) === volunteer) invite = entry;
   }
   const listed = listedAs.has(volunteer);
   const invitedAgain = Boolean(invite) && isAfter(marker, invite.invited_at);
@@ -1335,6 +1450,13 @@ async function finishErasure(env, marker, { key, now, since, stale, listedAs, do
   }
   const days = site.erasure_marker_days;
   if (days && !marker.consent && !marker.earlier && now - since >= days * DAY_MS) {
+    // With the record, the last thing kept under this identifier goes, unless its owner is back: then the address
+    // is tied to it no longer (addresses.js). First the address, so that a run that stops between the two
+    // leaves a record for the next run to find, not an address tied to nothing.
+    if (!back) {
+      const tied = await addressKeysOf(env, volunteer);
+      if (tied.length) await env.TAKES.delete(tied);
+    }
     await env.TAKES.delete(key);
     done.markers += 1;
   }
@@ -1355,6 +1477,7 @@ export async function removeInactive(env, now = Date.now()) {
   const failures = [];
   const cutoff = monthsBefore(now, site.inactive_account_months);
   const wait = site.inactive_warning_days * DAY_MS;
+  const reached = await reachedIds(env);
   for (const { key } of await listAll(env, "volunteers/")) {
     if (!key.endsWith("/consent.json")) continue;
     const [, volunteer] = key.split("/");
@@ -1362,6 +1485,21 @@ export async function removeInactive(env, now = Date.now()) {
       await oneAtATime(`volunteer:${volunteer}`, async () => {
         const consent = await readJson(env, key);
         if (!consent?.email) return;
+        // The address a consent names leads to that account. If it leads nowhere and no other address leads to
+        // the account, its tie went missing: it is tied again (addresses.js), so that someone who cannot sign in
+        // is not taken for someone who never does. Anything else is out of step: nobody is e-mailed and nothing
+        // is deleted on a guess, and the admins hear of it. Checked for every account, every day.
+        let tied = await volunteerOf(env, consent.email);
+        if (!tied && !reached.has(volunteer)) tied = await findVolunteer(env, consent.email);
+        if (tied && tied !== volunteer) throw new Error("storage: the address in a consent is tied to another account");
+        // Another address leads to this account and its consent names one that leads nowhere: a change of address
+        // was left unfinished, or an older consent was put back (a restore). Nobody is e-mailed at that address.
+        // Running the change again with the same two addresses finishes it; so does the person's next change of
+        // their consent, made with the new address.
+        if (!tied) {
+          throw new Error("storage: a change of address is unfinished (a consent names an address that no longer "
+            + "leads to its account): run admin.js address again with the same two addresses");
+        }
         // over already: a deletion ended it and has not got as far as removing it (finishErasures does)
         if (!isAfter(await erasureOf(env, volunteer), consent.accepted_at)) return;
         const seenKey = `volunteers/${volunteer}/seen.json`;
@@ -1381,7 +1519,7 @@ export async function removeInactive(env, now = Date.now()) {
           await writeJson(env, seenKey, { ...seen, warned_at: new Date(now).toISOString() });
           done.warned += 1;
         } else if (warnedFor >= wait) {
-          const erased = await eraseVolunteer(env, consent.email, { now: new Date(now), reason: "inactive" });
+          const erased = await eraseVolunteer(env, consent.email, { now: new Date(now), reason: "inactive", volunteer });
           done.erased += 1;
           afterErasure(env, consent.email, erased, { origin: site.site_url, by: "inactive" });
         }

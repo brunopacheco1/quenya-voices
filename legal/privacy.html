@@ -86,12 +86,16 @@ SPDX-License-Identifier: Apache-2.0
             or guessing sign-in codes.</td><td>Legitimate interest in keeping the site secure (art. 6(1)(f)).</td>
             <td>One hour at most, in the server's memory only: never written down, and gone when the server
               restarts.</td></tr>
-          <tr><td>A record that your account was deleted: a scrambled identifier made from your e-mail address with
-            a secret key, the date, and the reason (you asked, nobody used the account, or we ended the
+          <tr><td>A record that your account was deleted: the identifier your files were named with, the date,
+            and the reason (you asked, nobody used the account, or we ended the
             invitation). If a reviewer had accepted recordings of yours, also the date and wording
-            of the consent you had given. No e-mail address, name or recording.</td><td>To delete the copies of
+            of the consent you had given. And, for as long as that record is kept, a scrambled form of your
+            e-mail address, made with a secret key, that leads to it. No e-mail address, name or
+            recording.</td><td>To delete the copies of
             your recordings made for training too, to prove that we did, and to show that accepted recordings
-            were used with your consent.</td><td>Legal obligation to erase and to show it, and to be able to show
+            were used with your consent. The scrambled form of your address: so that an invitation or a sign-in
+            from before the deletion cannot be used again, and so that we find the record if you write to
+            us.</td><td>Legal obligation to erase and to show it, and to be able to show
             your consent (art. 6(1)(c), art. 5(2), 7(1) and 17); our legitimate interest in answering legal claims
             (art. 6(1)(f), art. 17(3)(e)).</td><td>If none of your recordings had been accepted:
             {{erasure_marker_days}} days, and up to {{backup_keep_days}} more in the second copy of the storage. Otherwise: for as long as a model trained on your recordings is
@@ -172,7 +176,7 @@ SPDX-License-Identifier: Apache-2.0
       <li><b>Reviewers</b> hear your submitted recordings while they wait for review, and see the name you want
         to be credited by, but not your e-mail address. For now the only reviewer is {{controller}}, who also
         runs the site and, to invite people, sees the e-mail addresses of everyone invited. If other reviewers
-        join, this notice will say so before they start. Each decision keeps a scrambled identifier of the
+        join, this notice will say so before they start. Each decision keeps an identifier of the
         reviewer who made it, not their e-mail address, and it is never shown to you.</li>
       <li><b>Gcore</b> also provides the GPU machine that trains the model. For each training, accepted recordings are copied over HTTPS to a
         machine created for that training alone, in one of Gcore's data centres in the European Union. Everything
@@ -190,8 +194,10 @@ SPDX-License-Identifier: Apache-2.0
     <p>You can ask us for a copy of the safeguards named above.</p>
 
     <h2>How we protect it</h2>
-    <p>Inside the storage, your files are named with a scrambled identifier made with a secret key, so even
-      someone who knows your e-mail address cannot tell from the storage whether you take part.</p>
+    <p>Inside the storage, your files are named with an identifier, not with your e-mail address. What
+      ties your address to that identifier is one small file, named with a scrambled form of the address made
+      with a secret key. So even someone who knows your e-mail address cannot tell from the storage whether you
+      take part, and your address can be changed without touching your recordings.</p>
     <p>Your recordings stay in the European Union. Your e-mail address and what our e-mails to you say also go
       through {{mail_provider}}, and what you write to us is kept by {{mailbox_provider}}, as above. Everything is
       encrypted in transit (the site and every copy for training use
@@ -214,6 +220,12 @@ SPDX-License-Identifier: Apache-2.0
       <li><b>see and download</b> all your data at any time: <i>My data</i> on the site gives you all of it, and you can download
         your recordings (access and portability, art. 15 and 20). You do not have to accept new terms first;</li>
       <li><b>correct</b> the name you are credited by: <i>My data</i> (rectification, art. 16);</li>
+      <li><b>have your e-mail address changed</b>, when it is wrong or no longer yours (rectification, art. 16).
+        Only we can change it, and only when you ask us by e-mail: the site has no page for it. Write to
+        <a href="mailto:{{contact_email}}">{{contact_email}}</a>, from the address you use now if you still can,
+        and name the new one. Your consent, your recordings and your name stay as they are, and the old address
+        can no longer be used for your account. We confirm the change by e-mail to the new address, and to the
+        old one unless you tell us that you no longer have it;</li>
       <li><b>withdraw your consent and have your data erased</b>, at any time: <i>My data</i> → <i>Delete my
         account</i>, or by writing to us (art. 7(3) and 17). We then delete your data from our storage at once and
         from its second copy at its next nightly run, and leave it out of every training prepared afterwards (a

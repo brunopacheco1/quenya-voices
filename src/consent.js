@@ -81,6 +81,9 @@ export function consentRecord(form, email, previous = null, now = new Date()) {
     accepted,
     accepted_at: now.toISOString(),
     ...(tookBack ? { models_withdrawn_at: tookBack } : {}),
+    // when the address of the account was changed, if it was (changeAddress in worker.js): it belongs to the
+    // account, not to one version of the terms
+    ...(previous?.address_changed_at ? { address_changed_at: previous.address_changed_at } : {}),
     earlier: previous ? [...(previous.earlier || []), {
       consent_version: previous.consent_version,
       licence: previous.licence,
@@ -190,6 +193,8 @@ export function receiptMail(record, origin) {
       "YOUR OTHER RIGHTS",
       `- See and download everything we keep about you, your recordings included: ${myData}`,
       "- Correct the name you are credited by: on the same page.",
+      `- Change the e-mail address of your account: only we can do that, and only when you ask us by e-mail. Write `
+        + `to ${site.contact_email}, from the address you use now if you still can, and name the new one.`,
       `- Ask us to restrict how your data is used, or object to it: write to ${site.contact_email}.`,
       complaint(),
       "All of this is free of charge, and we answer within one month.",
@@ -272,9 +277,13 @@ export function erasureMail(email, erased, { origin, by = "volunteer" } = {}) {
         + "recordings, at most a day before it started, may still finish.",
       "",
       "WHAT IS STILL KEPT",
-      "- A record that the account was deleted: a scrambled identifier, the time and the reason, without your e-mail "
-        + `address or name. ${proof ? "With it, the copies of your recordings made for training are deleted too."
-          : `It is deleted after ${site.erasure_marker_days} days, and from the second copy of the storage within ${site.backup_keep_days} days after that.`}`,
+      "- A record that the account was deleted: its identifier, the time and the reason, without your e-mail address "
+        + "or name. And a scrambled form of this address, made with a secret key, that leads to it, "
+        // a reviewer or admin can still sign in, so their address stays tied to their identifier
+        + `${erased.still_listed ? "for as long as this address is named in the site's settings" : "for as long as the record is kept"}: `
+        + "so that an invitation or a sign-in from before the deletion cannot be used again, and so that we find the "
+        + `record if you write to us. ${proof ? "With the record, the copies of your recordings made for training are deleted too."
+          : `${erased.still_listed ? "The record is" : "Both are"} deleted after ${site.erasure_marker_days} days, and from the second copy of the storage within ${site.backup_keep_days} days after that.`}`,
       ...(proof ? [`- With that record, what you had agreed to${erased.proof_kept ? "" : " in your earlier time here"}, and when. `
         + `A reviewer had accepted recordings of yours${erased.proof_kept ? "" : " then"}, so they may be part of a trained `
         + "model: we keep this proof of your consent for as long as such a model is published, and to answer legal claims.",
@@ -371,7 +380,7 @@ export function erasureNotice(erased) {
             + "consent. If they write and ask, erase them again with admin.js: that records the withdrawal, and a "
             + "published model must then go within one month.",
       "",
-      "This e-mail names nobody. The download for training prints the scrambled identifier of the account.",
+      "This e-mail names nobody. The download for training prints the identifier of the account.",
     ].join("\n"),
   };
 }
@@ -394,7 +403,7 @@ export function modelsNotice(since) {
       '- A model file you had prepared for publication and not published yet: "python -m quenya_tts.volunteers check '
         + '--runs <your runs folder>" deletes it (add --release <folder> for one you keep outside the runs folder).',
       "",
-      "This e-mail names nobody. The download for training prints the scrambled identifier of the account.",
+      "This e-mail names nobody. The download for training prints the identifier of the account.",
     ].join("\n"),
   };
 }
@@ -450,6 +459,69 @@ export function invitationEndedMail(email) {
         + `consent, or to have everything deleted, write to ${site.contact_email}. It is free of charge, and we `
         + "answer within one month.",
       complaint(),
+      "",
+      ...footer(),
+    ].join("\n"),
+  };
+}
+
+// E-mailed to the new address when the e-mail address of an account was changed (changeAddress in worker.js;
+// admin.js sends it): {to, subject, text}. changed: what changeAddress returned. With the receipt of the consent
+// it is the person's proof that their consent goes with this address now.
+export function addressChangedMail(email, changed) {
+  return {
+    to: email,
+    subject: "Quenya Voices: about your account",
+    text: [
+      "You asked us by e-mail to change the e-mail address of your Quenya Voices account. It is this address now.",
+      "",
+      "WHAT CHANGED",
+      changed.invited ? "- You sign in with this address from now on."
+        : changed.was_invited ? "- This address cannot sign in yet: the site's settings name the address you used "
+          + "before as a reviewer or admin, and we still have to change them."
+          : `- This address is not invited, as the one before it was not: to sign in again, write to ${site.contact_email}.`,
+      changed.still_listed
+        ? "- The address you used before can no longer be used for your account. The site's settings still name it as "
+          + "a reviewer or admin until we change them."
+        : "- The address you used before can no longer be used for your account, and the site no longer keeps it. "
+          + `The second copy of our storage lets go of it within ${site.backup_keep_days} days, our mail provider's `
+          + "list of the e-mails it sent within a month, and the e-mail in which you asked for the change stays in our "
+          + `mailbox for up to ${site.request_email_months} months after our answer, like any e-mail to us.`,
+      "- Our e-mails to you come here.",
+      "",
+      "WHAT DID NOT CHANGE",
+      `- Your consent of ${whenUtc(changed.accepted_at)} stands as you gave it. Keep this e-mail with the receipt you `
+        + "got then: together they are your own proof.",
+      "- Your recordings, their reviews and the name you are credited by.",
+      "",
+      "IF YOU DID NOT ASK FOR THIS",
+      `Write to ${site.contact_email} at once.`,
+      "",
+      "The e-mail address of an account can only be changed by us, when its owner asks us by e-mail: the site has "
+        + "no page for it.",
+      "",
+      ...footer(),
+    ].join("\n"),
+  };
+}
+
+// E-mailed to the old address, so that a change nobody asked for does not go unnoticed: {to, subject, text}. Not
+// sent when its owner no longer has that mailbox (admin.js --no-notice): whoever reads it now must not learn from
+// us that its former owner took part. It does not name the new address.
+export function addressLeftMail(email, changed) {
+  return {
+    to: email,
+    subject: "Quenya Voices: about your account",
+    text: [
+      "We were asked by e-mail to change the e-mail address of your Quenya Voices account, and we did. The account "
+        + "no longer uses this address.",
+      "",
+      changed.still_listed
+        ? "This address is named in the site's settings as a reviewer or admin, so it can still sign in, but not to that account."
+        : "This address can no longer sign in, and this is the last e-mail the site sends here.",
+      "",
+      "IF YOU DID NOT ASK FOR THIS",
+      `Write to ${site.contact_email} at once, so that we can put it right.`,
       "",
       ...footer(),
     ].join("\n"),

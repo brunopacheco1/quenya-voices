@@ -83,6 +83,24 @@ export function changeInvite(env, email, add, now = Date.now()) {
   });
 }
 
+// Passes the invitation of one address on to another, with its time: what a change of an account's address does
+// (changeAddress in worker.js). An address that is not invited passes nothing on, and a new address that has an
+// invitation of its own keeps that one. One write, so the list never holds neither or both by halves. Returns
+// whether the new address is on the list afterwards.
+export function moveInvite(env, from, to) {
+  const [old, fresh] = [from, to].map((email) => email.trim().toLowerCase());
+  return oneAtATime("invitations", async () => {
+    const { emails: current, invited_at: times } = await read(env);
+    if (!current.includes(old)) return current.includes(fresh);
+    const emails = [...new Set([...current.filter((entry) => entry !== old), fresh])].sort();
+    const invitedAt = Object.fromEntries(emails
+      .map((entry) => [entry, entry === fresh ? times[fresh] || times[old] : times[entry]])
+      .filter(([, time]) => time));
+    await env.TAKES.put(KEY, JSON.stringify({ emails, invited_at: invitedAt }));
+    return true;
+  });
+}
+
 // Ends the invitation of an address if it was made before `time` (milliseconds), or carries no time: what the
 // deletion of an account does. An invitation made since stays: it is that person being invited again. Returns
 // whether an invitation was ended.
