@@ -14,6 +14,7 @@ The script and quenya_g2p come from Quenya-TTS at the commit QUENYA_TTS_REF, dow
 .cache/ and checked against the SHA-256 of each file in QUENYA_TTS_FILES. To use a local Quenya-TTS checkout
 instead (offline, or to try a new script; not checked), set QUENYA_TTS_DIR.
 Changing QUENYA_TTS_REF changes the lines volunteers record: line ids must stay stable once people record.
+The training tools label each take from their own copy of the script, so this commit must hold the script they use.
 """
 
 import csv
@@ -27,14 +28,14 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 QUENYA_TTS_REPO = "brunopacheco1/Quenya-TTS"
-QUENYA_TTS_REF = "347c8c36cd0e1905a834322bc90bc876d57b604d"
+QUENYA_TTS_REF = "8b1d6a3523a04e6ab1bdf51b2c31ce13226836fe"
 # The files this site needs from that commit, each with its SHA-256. build.py runs quenya_g2p (on the server, as
 # root), so it runs only what was checked here: a download that differs is refused. When QUENYA_TTS_REF changes,
 # read the new files, then put their checksums here (sha256sum <file>).
 QUENYA_TTS_FILES = {
-    "recording/script.tsv": "e16f96bab25b3573225b6d68483402578082eee9ea84c10a35714c28751ded7d",
+    "recording/script.tsv": "37abc92c677780cc6724b6e54ba1434d5774be5036d8d89d5388a31cd1583c3b",
     "quenya_g2p/__init__.py": "bc6d51bd23a941be24002571e2d8d3c81e2299c27cd3ff5eecf99c3899420827",
-    "quenya_g2p/rules.py": "f28e23ec5cb960915b2f2243aa545c0c6f271c666526254b5e5a254c4212b72d",
+    "quenya_g2p/rules.py": "3cb696e12930f6dc380d473da7e90fa030289398a0153c67140745f7dd09c99c",
 }
 
 

@@ -375,6 +375,14 @@ downloads both from the commit named in `QUENYA_TTS_REF`, checks each file again
 Quenya-TTS checkout instead, set `QUENYA_TTS_DIR=/path/to/Quenya-TTS`. Update `QUENYA_TTS_REF` with care: once
 volunteers have recorded, a line id must keep meaning the same text.
 
+The training tools give each take the text that their own `recording/script.tsv` has for its line id, and they
+make the readings behind *Listen* from it. So the site and the training tools must use the same script: when the
+script or `quenya_g2p` changes in Quenya-TTS, move `QUENYA_TTS_REF` to that commit and release the site before
+the training tools download recordings or upload readings again. Takes already recorded for a line whose text
+changed keep the old words: delete them, or have them recorded again, before the next training. And make the
+readings of the lines that changed again in a new output folder: `volunteers references` keeps a file it already
+finds there, and would upload the old reading.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). To report a security or
