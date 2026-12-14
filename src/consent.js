@@ -194,7 +194,8 @@ export function receiptMail(record, origin) {
       `- See and download everything we keep about you, your recordings included: ${myData}`,
       "- Correct the name you are credited by: on the same page.",
       `- Change the e-mail address of your account: only we can do that, and only when you ask us by e-mail. Write `
-        + `to ${site.contact_email}, from the address you use now if you still can, and name the new one.`,
+        + `to ${site.contact_email} from this address and name the new one. If you no longer have this mailbox, we `
+        + "cannot change the address for now.",
       `- Ask us to restrict how your data is used, or object to it: write to ${site.contact_email}.`,
       complaint(),
       "All of this is free of charge, and we answer within one month.",
@@ -497,17 +498,17 @@ export function addressChangedMail(email, changed) {
       "IF YOU DID NOT ASK FOR THIS",
       `Write to ${site.contact_email} at once.`,
       "",
-      "The e-mail address of an account can only be changed by us, when its owner asks us by e-mail: the site has "
-        + "no page for it.",
+      "The e-mail address of an account can only be changed by us, when its owner asks us by e-mail from that "
+        + "address: the site has no page for it.",
       "",
       ...footer(),
     ].join("\n"),
   };
 }
 
-// E-mailed to the old address, so that a change nobody asked for does not go unnoticed: {to, subject, text}. Not
-// sent when its owner no longer has that mailbox (admin.js --no-notice): whoever reads it now must not learn from
-// us that its former owner took part. It does not name the new address.
+// E-mailed to the old address, so that a change nobody asked for does not go unnoticed: {to, subject, text}. A
+// change is made only on a request from that address (admin.js), so it is always sent. It does not name the new
+// address.
 export function addressLeftMail(email, changed) {
   return {
     to: email,
