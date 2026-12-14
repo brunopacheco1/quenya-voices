@@ -294,8 +294,8 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
   notes that answer like a sign-in. This is a command on the server, not a page of the site, so that a stolen
   admin sign-in cannot read or erase anybody.
 - **A change of e-mail address**: nobody can change the address of an account on the site, and *My data* and
-  the Privacy Notice say so. The person asks you by e-mail. Once you are sure the request comes from them (best:
-  it comes from the address the account has), change it on the server:
+  the Privacy Notice say so. The person asks you by e-mail, from the address the account has; only such a
+  request gets a change. Make it on the server:
 
   ```
   cd /opt/quenya-voices
@@ -312,12 +312,15 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
   consent, recordings and credited name stay as they are: a person's files are named with an identifier, not
   with their address, and only what ties the address to that identifier changes. The invitation passes to
   the new address, the old address is signed out and can no longer be used for the account, and both addresses
-  get an e-mail. Add `--no-notice` when the person no longer has the old mailbox. If the command stops
-  half-way, run it again with the same two addresses; the same if the daily clean-up reports "a change of
-  address is unfinished" (an older consent was put back, by a restore say). Someone who never accepted the
-  terms has nothing to
-  carry over: end their invitation and invite the new address. If the old address is named in `ADMINS` or
-  `REVIEWERS`, change that setting too.
+  get an e-mail, always. If the command stops half-way, run it again with the same two addresses; the same if
+  the daily clean-up reports "a change of address is unfinished" (an older consent was put back, by a restore
+  say). Someone who never accepted the terms has nothing to carry over: end their invitation and invite the new
+  address. If the old address is named in `ADMINS` or `REVIEWERS`, change that setting too.
+
+  For someone who no longer has the mailbox of that address there is no change of address for now
+  ([#25](https://github.com/brunopacheco1/quenya-voices/issues/25)); the Privacy Notice, the Terms, *My data* and
+  the receipt of a consent say so. Answer such a request all the same, within a month: say why, and that they
+  may complain to the CNPD, or to the authority where they live, or go to court (GDPR art. 12(4)).
 - **When an account with accepted recordings is deleted, or someone takes back their consent to the publication
   of the models**, the admins get an e-mail that names nobody and says what is left to do: train the next voice without those recordings and, if the person withdrew their consent
   (they deleted the account, or asked you to), stop offering a published model that learned from them within

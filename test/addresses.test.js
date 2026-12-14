@@ -702,7 +702,7 @@ test("admin.js address: shows first, changes with --yes, and tells both addresse
     "It is this address now.", "You sign in with this address from now on.", "the site no longer keeps it",
     `lets go of it within ${site.backup_keep_days} days`, `in our mailbox for up to ${site.request_email_months} months after our answer`,
     "stands as you gave it", "Your recordings, their reviews and the name you are credited by.", "IF YOU DID NOT ASK FOR THIS",
-    "can only be changed by us, when its owner asks us by e-mail: the site has no page for it", site.contact_email, site.controller,
+    "can only be changed by us, when its owner asks us by e-mail from that address: the site has no page for it", site.contact_email, site.controller,
   ]) assert.ok(toNew.text.includes(part), `the new address is told: ${part}`);
   for (const part of [
     "The account no longer uses this address.", "this is the last e-mail the site sends here", "IF YOU DID NOT ASK FOR THIS", site.contact_email,
@@ -714,15 +714,16 @@ test("admin.js address: shows first, changes with --yes, and tells both addresse
     /^ana@example\.org: nothing was changed\. The account has the new address already/, "asked twice");
 });
 
-test("admin.js address: no e-mail to a mailbox that is lost, and a mail server that is down does not undo the change", async (t) => {
+test("admin.js address: --no-notice is refused, and a mail server that is down does not undo the change", async (t) => {
   const { env, join } = await setup(t);
   const { me: ana } = await join("ana@example.org");
   const { me: bea } = await join("bea@example.org");
   env.mails.length = 0;
-  const quiet = await run(env, ["address", "ana@example.org", "--yes", "--no-notice"], { to: "ana@new.example" });
-  assert.match(quiet, /\(the new address was e-mailed; the old address was not told\)\.$/);
-  assert.deepEqual(env.mails.map((mail) => mail.to), ["ana@new.example"]);
-  assert.equal(await volunteerOf(env, "ana@new.example"), ana.volunteer);
+  await assert.rejects(run(env, ["address", "ana@example.org", "--yes", "--no-notice"], { to: "ana@new.example" }),
+    /^Error: There is no --no-notice any more: .* that address is always told\./);
+  assert.deepEqual(env.mails, [], "nobody is e-mailed");
+  assert.equal(await volunteerOf(env, "ana@new.example"), null, "nothing changed");
+  assert.equal(await volunteerOf(env, "ana@example.org"), ana.volunteer);
 
   env.sendMail = async () => { throw Object.assign(new Error("550 bea@new.example rejected"), { code: "EENVELOPE" }); };
   const failed = await run(env, ["address", "bea@example.org", "--yes"], { to: "bea@new.example" });
@@ -788,7 +789,8 @@ test("the receipt of a consent says how an address is changed, and a new consent
   assert.equal(first.address_changed_at, undefined);
   const receipt = receiptMail(first, SITE).text;
   assert.match(receipt, /Change the e-mail address of your account: only we can do that, and only when you ask us by e-mail\./);
-  assert.ok(receipt.includes(`Write to ${site.contact_email}, from the address you use now if you still can, and name the new one.`));
+  assert.ok(receipt.includes(`Write to ${site.contact_email} from this address and name the new one. If you no longer have this `
+    + "mailbox, we cannot change the address for now."));
   const changed = { ...first, email: "ana@new.example", address_changed_at: ["2026-12-13T10:00:00.000Z"], consent_version: "2026-01-01" };
   const again = consentRecord(AGREED, "ana@new.example", changed);
   assert.deepEqual(again.address_changed_at, ["2026-12-13T10:00:00.000Z"]);

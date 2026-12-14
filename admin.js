@@ -26,14 +26,14 @@
 // nobody used the account) and who now asks: from then, a published model must go within a month.
 // keep is for someone whose invitation was ended while their data was kept: they cannot sign in, so when the
 // e-mail about an unused account reaches them, they answer by e-mail. keep notes that answer like a sign-in.
-// address is for someone whose e-mail address is wrong, or is no longer theirs, and who asked by e-mail: a change
-// of address is only made here, on such a request. It asks for the address the account has and then for the new
-// one. Their consent, recordings and name stay as they are; the old address can no longer be used for the
-// account, and both addresses are told by e-mail. Add --no-notice when the person no longer has the old mailbox:
-// whoever reads it now must not learn from us that its former owner took part. Without --yes it changes nothing
-// and shows the account. With --yes it runs only while the site is stopped (sudo systemctl stop quenya-voices,
-// and start it again afterwards): the storage has no atomic updates, so the site and this command could each
-// write what the other had just changed. If it stops half-way, run it again with the same two addresses.
+// address is for someone who asked by e-mail, from the address their account has, to use another one: a change
+// of address is only made here, on such a request. For someone who no longer has that mailbox there is none for
+// now. It asks for the address the account has and then for the new one. Their consent, recordings and name stay
+// as they are; the old address can no longer be used for the account, and both addresses are told by e-mail,
+// always. Without --yes it changes nothing and shows the account. With --yes it runs only while the site is
+// stopped (sudo systemctl stop quenya-voices, and start it again afterwards): the storage has no atomic updates,
+// so the site and this command could each write what the other had just changed. If it stops half-way, run it
+// again with the same two addresses.
 
 import { mkdir, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
@@ -49,8 +49,13 @@ import { idle } from "./src/background.js";
 import { bucketFromEnvironment } from "./src/storage.js";
 import { changeAddress, eraseVolunteer, exportVolunteer, findVolunteer, tieOldAccounts } from "./src/worker.js";
 
-const USAGE = "usage: admin.js show | export <folder> | erase --yes [--no-receipt] | keep | address --yes [--no-notice]"
+const USAGE = "usage: admin.js show | export <folder> | erase --yes [--no-receipt] | keep | address --yes"
   + "   (each asks for the e-mail address)";
+
+// For someone who would add the option this command had before.
+const NO_NOTICE = "There is no --no-notice any more: a change of address is made only on a request from the address "
+  + "the account has, and that address is always told. For someone who no longer has that mailbox there is no change "
+  + "of address for now.";
 
 const COMMANDS = ["show", "export", "erase", "keep", "address"];
 
@@ -64,6 +69,7 @@ const summary = (data) => `${data.consent ? `accepted the terms on ${data.consen
 export async function run(env, [command, address, ...rest], { to } = {}) {
   const email = typeof address === "string" ? address.trim().toLowerCase() : "";
   if (!COMMANDS.includes(command) || !validEmail(email)) throw new Error(USAGE);
+  if (command === "address" && rest.includes("--no-notice")) throw new Error(NO_NOTICE);
   const data = await exportVolunteer(env, email);
   if (command === "show") return `${email}: ${summary(data)}`;
 
@@ -72,7 +78,7 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
     if (!validEmail(fresh)) throw new Error(USAGE);
     if (!rest.includes("--yes")) {
       return `${email}: ${summary(data)}.\nNothing was changed. To give this account the address ${fresh}, add --yes. `
-        + "Both addresses get an e-mail; add --no-notice if they no longer have the old mailbox.";
+        + `Both addresses get an e-mail. Do it only on a request that came from ${email}.`;
     }
     const changed = await changeAddress(env, email, fresh);
     if (changed.error) return `${email}: nothing was changed. ${changed.error}`;
@@ -80,7 +86,7 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
     // of a mail error may hold it, and the old one is no longer kept anywhere.
     const told = [];
     const mails = [["the new address", addressChangedMail(fresh, changed)],
-      ...(rest.includes("--no-notice") ? [] : [["the old address", addressLeftMail(email, changed)]])];
+      ["the old address", addressLeftMail(email, changed)]];
     for (const [who, mail] of mails) {
       try {
         await env.sendMail(mail);
@@ -89,7 +95,6 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
         told.push(`${who} could NOT be e-mailed (${err?.code || err?.name || "error"}): tell them yourself`);
       }
     }
-    if (rest.includes("--no-notice")) told.push("the old address was not told");
     return `${email}: the account has the address ${fresh} now. Their consent, recordings and name are as they were; `
       + `the old address can no longer be used for it (${told.join("; ")}).`
       + `${changed.invited || changed.was_invited ? "" : "\nThe new address is not invited, as the old one was not: invite it on the site if this person is to sign in."}`
@@ -195,6 +200,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         + `and in the shell's history. Run the command without it, and type the address when asked.\n${USAGE}`);
     }
     if (!COMMANDS.includes(command)) throw new Error(USAGE);
+    // before the site is stopped and the addresses are typed for nothing
+    if (command === "address" && rest.includes("--no-notice")) throw new Error(NO_NOTICE);
     const env = {
       ...process.env,
       TAKES: await bucketFromEnvironment(process.env),
