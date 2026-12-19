@@ -4,8 +4,10 @@
 // For the admin, on the server: answers a request for someone's data, or for its erasure, when that person cannot
 // do it under My data themselves (their invitation was removed, or they lost their mailbox). And changes the
 // e-mail address of an account, which nobody can do on the site. Check first that the request really comes from
-// that person. It is a command on the server rather than a page of the site, so that a stolen admin sign-in
-// cannot erase or read anybody, or hand an account to another address.
+// that person. It is a command on the server rather than a page of the site, so that an admin's sign-in on the
+// site cannot show or export anybody's consent and recordings, or hand an account to another address. (Erasing
+// is not only here: an admin who ends, on the site, the invitation of someone who accepted the terms chooses
+// there whether their data is erased or kept.)
 //
 //   sudo node --env-file=/etc/quenya-voices.env admin.js show              what is kept, in numbers
 //   sudo node --env-file=/etc/quenya-voices.env admin.js export <folder>   their data and recordings
