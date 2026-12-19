@@ -291,8 +291,10 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
   (their invitation was ended, or nobody used the account) and who now asks: from then, a published model that
   learned from them must go within a month. `keep` is for someone whose invitation you ended while keeping
   their data: they cannot sign in, so they answer the e-mail about an unused account by e-mail, and `keep`
-  notes that answer like a sign-in. This is a command on the server, not a page of the site, so that a stolen
-  admin sign-in cannot read or erase anybody.
+  notes that answer like a sign-in. These are commands on the server, not pages of the site, so that an admin's
+  sign-in on the site cannot show or export anybody's consent and recordings. The site's one page for admins,
+  *Invitations*, invites people and ends invitations; ending the invitation of someone who accepted the terms
+  erases their data or keeps it, as the admin chooses (see *Ending an invitation* below).
 - **A change of e-mail address**: nobody can change the address of an account on the site, and *My data* and
   the Privacy Notice say so. The person asks you by e-mail, from the address the account has; only such a
   request gets a change. Make it on the server:

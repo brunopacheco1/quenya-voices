@@ -80,12 +80,13 @@ SPDX-License-Identifier: Apache-2.0
               Sessions: until you sign out, or 30 days (1 day for reviewers and admins). Codes and sessions are
               deleted at once when your invitation ends or you delete your account. The month of your last
               sign-in: as long as your account.</td></tr>
-          <tr><td>A count of the requests from your network address (IP address) before you are signed in: how
-            many sign-in codes were asked for, how many codes were tried, and how many requests were refused. The
-            address itself is not kept, only a scrambled form of it.</td><td>To stop anyone from flooding the site
-            or guessing sign-in codes.</td><td>Legitimate interest in keeping the site secure (art. 6(1)(f)).</td>
-            <td>One hour at most, in the server's memory only: never written down, and gone when the server
-              restarts.</td></tr>
+          <tr><td>A count of the requests from your network address (IP address): how many sign-in codes were
+            asked for, how many codes were tried, and how many requests were refused because nobody was signed
+            in. That last count is made for everyone who uses the site, signed in or not. The address itself is
+            not kept, only a scrambled form of it.</td><td>To stop anyone from flooding the site or guessing
+            sign-in codes.</td><td>Legitimate interest in keeping the site secure (art. 6(1)(f)).</td>
+            <td>One hour for the codes, 10 minutes for the refused requests, in the server's memory only: never
+              written down, and gone when the server restarts.</td></tr>
           <tr><td>A record that your account was deleted: the identifier your files were named with, the date,
             and the reason (you asked, nobody used the account, or we ended the
             invitation). If a reviewer had accepted recordings of yours, also the date and wording
