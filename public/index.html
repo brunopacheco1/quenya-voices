@@ -55,11 +55,11 @@ SPDX-License-Identifier: Apache-2.0
       <h2 id="consent-title">Before you record</h2>
       <div id="consent-intro"></div>
       <p>
-        <label for="credit-name">Name to credit you by <span class="muted">(optional, for the credits of the voices)</span></label>
+        <label for="credit-name">Name to credit you by <span class="muted">(optional, for the credits)</span></label>
         <input id="credit-name" name="credit_name" maxlength="80" autocomplete="name">
       </p>
       <fieldset>
-        <legend>What you agree to (all four are needed to take part)</legend>
+        <legend>What you agree to (to record, tick every box)</legend>
         <div id="statements"></div>
       </fieldset>
       <p class="muted">We e-mail you a receipt: what you agreed to, how to withdraw, and your other rights.</p>
@@ -83,16 +83,6 @@ SPDX-License-Identifier: Apache-2.0
         <label for="account-name">Name to credit you by</label>
         <input id="account-name" maxlength="80" autocomplete="name">
         <button type="submit">Save</button>
-      </form>
-      <form id="account-models-form">
-        <h3>Publishing the trained models</h3>
-        <p><label><input id="account-models" type="checkbox"> <span id="account-models-text"></span></label></p>
-        <p class="muted">We publish audio first; a trained model follows only once it has passed our release test.
-          This consent is needed to record, and you can take it back here by itself at any time. Your recordings
-          then stay, used for training and for audio only, and you can record again once you give it again under
-          "The terms". If you take it back after a model that learned from your recordings was published, we stop
-          offering that model within one month. Copies other people already have cannot be recalled.</p>
-        <button type="submit">Save this choice</button>
       </form>
       <h3>Download</h3>
       <p>Everything we keep about you: your consent, your recordings and their reviews, and when you signed in.

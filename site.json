@@ -26,7 +26,7 @@
   "inactive_warning_days": 30,
   "erasure_marker_days": 30,
   "request_email_months": 6,
-  "consent_minimum_version": "2026-12-12",
+  "consent_minimum_version": "2026-12-20",
   "backup_provider": "Gcore (in Sines, Portugal)",
   "backup_keep_days": 7,
   "speech_targets": [

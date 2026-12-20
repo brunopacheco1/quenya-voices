@@ -45,11 +45,9 @@
 // Volunteers:
 //   GET  /api/me                                    who is signed in, their consent (or null), the consent text
 //   GET  /api/me/contribution                       the volunteer's accepted, waiting and draft minutes
-//   POST /api/consent                               accept the terms: {credit_name, accepted: {own_voice, training,
-//                                                   terms, models}}; e-mails a receipt
+//   POST /api/consent                               accept the terms: {credit_name, accepted: {own_voice,
+//                                                   open_model, terms}}; e-mails a receipt
 //   POST /api/me/name                               change the name to be credited by: {credit_name}
-//   POST /api/me/models                             give or take back the consent to publishing the trained
-//                                                   models: {models}; e-mails a receipt
 //   GET  /api/me/export                             all data kept about the volunteer (audio: the takes URLs)
 //   DELETE /api/me                                  {confirm: "delete"}: erase the account and every recording;
 //                                                   e-mails a receipt
@@ -90,7 +88,7 @@ import { erasureMark, erasureMarkKey } from "./storage.js";
 import site from "../site.json" with { type: "json" };
 import {
   CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentProof, consentRecord, erasureMail,
-  erasureNotice, inactivityMail, invitationEndedMail, modelsNotice, receiptMail, withModels,
+  erasureNotice, inactivityMail, invitationEndedMail, receiptMail,
 } from "./consent.js";
 import {
   changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, moveInvite,
@@ -703,7 +701,8 @@ export async function eraseVolunteer(env, email, { now = new Date(), reason = "w
     // a proof of the consent that ends now; or only one of an earlier time here, with the day that time ended
     proof_kept: Boolean(marker.consent),
     ...(!marker.consent && earlierProof ? { earlier_proof_at: earlierProof.erased_at } : {}),
-    // the time the consent to publishing the models was taken back, if it was (it stays in the proof)
+    // the time an earlier consent to publishing the models was taken back (terms of 2026-12-19 and before), if it
+    // was: it stays in the proof
     ...(proof?.models_withdrawn_at ? { models_withdrawn_at: proof.models_withdrawn_at } : {}),
     // The admins have something to do when accepted recordings go with this erasure (also when an earlier try
     // had begun it and this one finds a consent or recordings left), or when a deletion by the site has now
@@ -1089,11 +1088,6 @@ async function handleSignedIn(request, env, email, volunteer) {
     if (erasure && await removeFromBefore(env, volunteer, Date.parse(writtenAt(erasure)), true)) forgetStats(env);
     await writeJson(env, consentKey, record);
     sendReceipt(env, consentKey, record, new URL(request.url).origin);
-    // New terms accepted without the consent to publishing the models that the earlier consent had: it is taken
-    // back from now, and the admins must know, like under My data.
-    if (previous?.accepted?.models === true && !record.accepted.models && (await listAll(env, `accepted/${volunteer}/`)).length > 0) {
-      noticeAdmins(env, modelsNotice(record.models_withdrawn_at), "the admins could not be told of a withdrawn consent");
-    }
     return json(record, 201);
   }
 
@@ -1124,29 +1118,6 @@ async function handleSignedIn(request, env, email, volunteer) {
     if (!(await stillTheirs(env, volunteer, email))) return moved();
     const updated = { ...consent, email, credit_name: name || null, name_changed_at: new Date().toISOString() };
     await writeJson(env, consentKey, updated);
-    return json(updated);
-  }
-
-  // The consent to publishing the trained models themselves stands apart from the rest: it can be given later,
-  // and taken back, without touching the recordings.
-  if (path === "/api/me/models" && method === "POST") {
-    const consent = await standingConsent(env, volunteer);
-    if (!consent) return error(403, "Accept the terms first.");
-    const agreed = ((await requestJson(request)) || {}).models;
-    if (typeof agreed !== "boolean") return error(400, "Say yes or no.");
-    // Taking it back never depends on accepting anything new. Giving it is for the terms as they are now.
-    if (agreed && !consentCurrent(consent)) return error(403, "Accept the terms first.");
-    // nothing to change: no new record, and no receipt that says something changed
-    if ((consent.accepted?.models === true) === agreed) return json(consent);
-    if (!(await stillTheirs(env, volunteer, email))) return moved();
-    const updated = withModels({ ...consent, email }, agreed);
-    await writeJson(env, consentKey, updated);
-    sendReceipt(env, consentKey, updated, new URL(request.url).origin);
-    // Taken back by someone whose recordings were accepted: a published model may have learned from them, and
-    // must then leave the project's pages within a month. The admins are told; it names nobody.
-    if (consent.accepted?.models === true && !agreed && (await listAll(env, `accepted/${volunteer}/`)).length > 0) {
-      noticeAdmins(env, modelsNotice(updated.models_withdrawn_at), "the admins could not be told of a withdrawn consent");
-    }
     return json(updated);
   }
 
