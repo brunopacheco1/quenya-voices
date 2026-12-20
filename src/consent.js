@@ -8,9 +8,12 @@
 //
 // The statements are kept apart on purpose (GDPR art. 7(2)): a confirmation (age, own voice), the consent itself
 // (training, published audio, and the comparison of voices before a release, which this project treats as
-// needing explicit consent), the Terms (a contract), and a separate, optional consent to publishing the trained
-// models themselves, which is the one step that cannot be undone. That last one can be given or taken back
-// later under My data. Audio is published first; a model only later, once it has passed the release test.
+// needing explicit consent), the Terms (a contract), and the consent to publishing the trained models themselves,
+// which is the one step that cannot be undone. All four are needed to take part: publishing an open voice is the
+// project's purpose. The last one keeps a box of its own because it can be taken back by itself under My data,
+// like any consent (art. 7(3)): the recordings then stay, for training and audio only, and new ones wait until it
+// is given again (consentCurrent). Audio is published first; a model only later, once it has passed the release
+// test.
 //
 // Each time a consent is stored or changed, the volunteer gets a receipt by e-mail (receiptMail): what they agreed
 // to and when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
@@ -27,16 +30,17 @@ export const USE = "training-only";
 // [label](link) is shown as a link.
 export const INTRO = [
   "Your recordings stay private: we use the ones a reviewer accepts only to train Quenya voices, and never "
-    + "publish them. What we publish first is audio made with those voices. The trained voices themselves may "
-    + "follow later: only if you agree to it below, and only once they have passed our release test. A published "
-    + "voice is an artificial one, and its licence forbids imitating real people.",
+    + "publish them. What we publish first is audio made with those voices. The trained voices themselves follow "
+    + "later, once they have passed our release test: publishing them openly is the purpose of this project, so "
+    + "taking part needs your consent to it below. A published voice is an artificial one, and its licence forbids "
+    + "imitating real people.",
   "You can download your recordings (and publish them yourself if you like) and delete your account at any time "
     + "under My data: we then delete your recordings from our storage at once, from its second copy at the next "
     + "nightly run, and leave them out of all future training.",
   "How we handle your data: [Privacy Notice](privacy.html).",
 ];
 
-// What a volunteer ticks, each with its own box. required: needed to record at all.
+// What a volunteer ticks, each with its own box. required: needed to record at all (all four are).
 export const STATEMENTS = [
   { id: "own_voice", required: true, text: "I am 18 or older, and the voice I record is my own." },
   {
@@ -50,10 +54,10 @@ export const STATEMENTS = [
   { id: "terms", required: true, text: "I accept the [Terms](terms.html)." },
   {
     id: "models",
-    required: false,
-    text: "Optional: I also consent to the trained models themselves being published openly, once they have "
-      + "passed the project's release test. I understand that a published model cannot be recalled, and that it "
-      + "may still produce speech that sounds like me.",
+    required: true,
+    text: "I consent to the trained models themselves being published openly, once they have passed the "
+      + "project's release test. I understand that a published model cannot be recalled, and that it may still "
+      + "produce speech that sounds like me.",
   },
 ];
 
@@ -62,7 +66,7 @@ export const STATEMENTS = [
 export function consentRecord(form, email, previous = null, now = new Date()) {
   const ticked = form?.accepted || {};
   if (STATEMENTS.some((statement) => statement.required && ticked[statement.id] !== true)) {
-    return { error: "Tick the first three statements to go on." };
+    return { error: "Tick all four statements to go on." };
   }
   const creditName = cleanName(form.credit_name);
   if (creditName === undefined) return { error: "The name is too long (80 characters at most)." };
@@ -110,9 +114,12 @@ export function withModels(consent, agreed, now = new Date()) {
   return record;
 }
 
-// Whether a stored consent covers recording now: the current terms, for training only.
+// Whether a stored consent covers recording now: the current terms, for training only, with every required
+// statement still given. Taking back the consent to publishing the models (withModels) keeps the recordings, but
+// new ones wait until it is given again.
 export function consentCurrent(consent) {
-  return Boolean(consent) && consent.consent_version === CONSENT_VERSION && consent.licence === USE;
+  return Boolean(consent) && consent.consent_version === CONSENT_VERSION && consent.licence === USE
+    && STATEMENTS.every((statement) => !statement.required || consent.accepted?.[statement.id] === true);
 }
 
 // What is kept of a consent after an erasure, when recordings had been accepted: the proof of what was agreed
@@ -167,8 +174,8 @@ export function receiptMail(record, origin) {
     text: [
       `This is the receipt of your consent. On ${whenUtc(record.accepted_at)} you accepted the terms of Quenya Voices `
         + `(version ${record.consent_version}) with this e-mail address. Keep this e-mail: it is your own proof.`,
-      ...(record.models_changed_at ? [`On ${whenUtc(record.models_changed_at)} you changed your choice about the `
-        + "publication of the trained models; this receipt shows your choices as they are now."] : []),
+      ...(record.models_changed_at ? [`On ${whenUtc(record.models_changed_at)} you changed your consent to the `
+        + "publication of the trained models; this receipt shows your consent as it is now."] : []),
       "",
       "WHAT WE TOLD YOU",
       ...(record.intro || []).map((line) => `- ${plain(line)}`),
@@ -188,7 +195,8 @@ export function receiptMail(record, origin) {
         + "when, without your e-mail address or name. If a published model learned from your recordings, we stop "
         + "offering it within one month; copies that other people already have cannot be recalled. If you cannot "
         + `sign in, write to ${site.contact_email} and we do it for you.`,
-      ...(record.accepted?.models ? ["You can also take back only the consent to publishing the trained models, on the same page."] : []),
+      ...(record.accepted?.models ? ["You can also take back only the consent to publishing the trained models, on the same page. "
+        + "Your recordings then stay, for training and audio only, and you can record again once you give it again."] : []),
       "",
       "YOUR OTHER RIGHTS",
       `- See and download everything we keep about you, your recordings included: ${myData}`,

@@ -66,7 +66,7 @@ test("strangers cannot make the server take in large requests", async (t) => {
 
 test("a signed-in volunteer uploads takes; other requests of theirs stay small too", async (t) => {
   const { call } = await setup(t, { DEV_EMAIL: "ana@example.org" });
-  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
+  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } });
   const recording = await (await call("/api/recordings", { method: "POST", json: { session: 1 } })).json();
   const wav = goodTake();
   assert.ok(wav.byteLength > 150 * 1024);
@@ -80,7 +80,7 @@ test("a signed-in volunteer uploads takes; other requests of theirs stay small t
 
 test("admin.js: the admin exports and erases the data of someone who cannot sign in", async (t) => {
   const { env, folder, call } = await setup(t, { DEV_EMAIL: "ana@example.org" });
-  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true }, credit_name: "Ana" } });
+  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true }, credit_name: "Ana" } });
   const recording = await (await call("/api/recordings", { method: "POST", json: { session: 1 } })).json();
   const wav = goodTake();
   await call(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: wav });
@@ -113,10 +113,10 @@ test("admin.js: the admin exports and erases the data of someone who cannot sign
     "the record of the deletion, and what ties the address to it for as long as that record is kept");
 
   // someone who no longer has the mailbox gets no e-mail there; a mail server that is down does not stop the erasure
-  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
+  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } });
   assert.match(await run(env, ["erase", "ana@example.org", "--yes", "--no-receipt"]), /erased .*No receipt was sent: tell them yourself\.$/);
   assert.equal(mails.filter((mail) => /was deleted/.test(mail.text)).length, 1, "no second receipt of a deletion");
-  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
+  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } });
   await idle(); // the receipt of that consent has left
   env.sendMail = async () => { throw Object.assign(new Error("550 ana@example.org rejected"), { code: "EENVELOPE" }); };
   const failed = await run(env, ["erase", "ana@example.org", "--yes"]);
@@ -208,7 +208,7 @@ test("the limits on sign-in count every way of writing the path", async (t) => {
 
 test("takes are handled a few at a time: one person cannot send more at once than the page ever does", async (t) => {
   const { env, call } = await setup(t, { DEV_EMAIL: "ana@example.org" });
-  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
+  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } });
   const recording = await (await call("/api/recordings", { method: "POST", json: { session: 1 } })).json();
   const wav = goodTake();
   // the storage is slow, so the uploads overlap
@@ -312,7 +312,7 @@ test("erasing with admin.js says what is left to do when recordings had been acc
     DEV_EMAIL: "ana@example.org", REVIEWERS: "ana@example.org", ADMINS: "boss@example.org, chief@example.org",
     sendMail: async (mail) => { mails.push(mail); },
   });
-  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
+  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } });
   const recording = await (await call("/api/recordings", { method: "POST", json: { session: 1 } })).json();
   await call(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
   await call(`/api/recordings/${recording.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
@@ -331,7 +331,7 @@ test("erasing with admin.js says what is left to do when recordings had been acc
 
   // The mail server is down when the admin erases someone: the command tries once, says so, and the notice
   // waits in the storage for the site's daily clean-up.
-  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
+  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } });
   const second = await (await call("/api/recordings", { method: "POST", json: { session: 1 } })).json();
   await call(`/api/recordings/${second.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
   await call(`/api/recordings/${second.id}/submit`, { method: "POST", json: { incomplete_ok: true } });
@@ -385,7 +385,7 @@ test("the daily clean-up finishes an interrupted erasure before it dates old inv
   const { erasureMark, erasureMarkKey } = await import("../src/storage.js");
   // an invitation from before the times were kept, and an erasure of that person that stopped half-way
   await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"], invited_at: {} }));
-  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true } } });
+  await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } });
   await call("/api/recordings", { method: "POST", json: { session: 1 } });
   await idle();
   const volunteer = await volunteerId(env, "ana@example.org");
