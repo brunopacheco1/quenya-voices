@@ -92,10 +92,11 @@ training then waits `training_wait_days` more (30), and each recording is used o
 after it was accepted. `python -m quenya_tts.volunteers download --for-training` refuses to run before then, and
 leaves out volunteers whose consent is older than `consent_minimum_version`. A voice is released only if at
 least `minimum_volunteers` (5) trained it and none of them gave more than `maximum_share_percent` (50) of the
-speech. Audio comes first; the model itself only later, once it has passed the release test of Quenya-TTS. Up to
-the terms of 2026-12-19 the consent to publishing the model was a box of its own; those consents are older than
-`consent_minimum_version` (2026-12-21), so they no longer train. A trained model that is not published is deleted at the latest
-`unpublished_model_months` (12) after its training, and `replaced_model_days` (30) after a newer one replaced
+speech. Nothing made with a model is published before the model: the model and audio made with it are published
+together, once it has passed the release test of Quenya-TTS. Up to the terms of 2026-12-19 the consent to
+publishing the model was a box of its own; those consents are older than `consent_minimum_version` (2026-12-21),
+so they no longer train. A trained model that is not published is deleted at the latest `unpublished_model_months`
+(12) after its training, and `replaced_model_days` (30) after a newer one replaced
 it. The site writes these rules into the storage at every start (`stats/rules.json`), which is where Quenya-TTS
 reads them.
 
