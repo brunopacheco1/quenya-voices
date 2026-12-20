@@ -6,14 +6,12 @@
 // statements they ticked. The version is the date in site.json, so changing the legal pages (and that date) asks
 // everyone to accept again.
 //
-// The statements are kept apart on purpose (GDPR art. 7(2)): a confirmation (age, own voice), the consent itself
-// (training, published audio, and the comparison of voices before a release, which this project treats as
-// needing explicit consent), the Terms (a contract), and the consent to publishing the trained models themselves,
-// which is the one step that cannot be undone. All four are needed to take part: publishing an open voice is the
-// project's purpose. The last one keeps a box of its own because it can be taken back by itself under My data,
-// like any consent (art. 7(3)): the recordings then stay, for training and audio only, and new ones wait until it
-// is given again (consentCurrent). Audio is published first; a model only later, once it has passed the release
-// test.
+// The statements are kept apart on purpose (GDPR art. 7(2)): a confirmation (age, own voice), the consent itself,
+// and the Terms (a contract). The consent has one purpose: a public Quenya speech model that anyone can use. It
+// covers the training, the audio made with the model (published first), the comparison of voices before a release
+// (which this project treats as needing explicit consent), and the model itself, published once it has passed the
+// release test. Publishing the model cannot be undone, so the statement says so. It is withdrawn by deleting the
+// account (art. 7(3)).
 //
 // Each time a consent is stored or changed, the volunteer gets a receipt by e-mail (receiptMail): what they agreed
 // to and when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
@@ -29,52 +27,42 @@ export const USE = "training-only";
 
 // [label](link) is shown as a link.
 export const INTRO = [
-  "Your recordings stay private: we use the ones a reviewer accepts only to train Quenya voices, and never "
-    + "publish them. What we publish first is audio made with those voices. The trained voices themselves follow "
-    + "later, once they have passed our release test: publishing them openly is the purpose of this project, so "
-    + "taking part needs your consent to it below. A published voice is an artificial one, and its licence forbids "
-    + "imitating real people.",
-  "You can download your recordings (and publish them yourself if you like) and delete your account at any time "
-    + "under My data: we then delete your recordings from our storage at once, from its second copy at the next "
-    + "nightly run, and leave them out of all future training.",
+  "You record to help train a public Quenya speech model: a computer voice that anyone can download and use, under "
+    + "a licence that forbids imitating real people.",
+  "Your recordings stay private: we never publish them. We use the ones a reviewer accepts only to train the model. "
+    + "First we publish audio made with it. We publish the model itself only after it passes our release test, "
+    + "which checks that it does not sound like any volunteer. A published model cannot be recalled.",
+  "You can withdraw at any time: delete your account under My data. We then delete your recordings from our "
+    + "storage at once, and from its second copy the next night, and leave them out of all future training. There "
+    + "you can also download your recordings, and publish them yourself if you like.",
   "How we handle your data: [Privacy Notice](privacy.html).",
 ];
 
-// What a volunteer ticks, each with its own box. required: needed to record at all (all four are).
+// What a volunteer ticks, each with its own box. Every one is needed to record.
 export const STATEMENTS = [
-  { id: "own_voice", required: true, text: "I am 18 or older, and the voice I record is my own." },
+  { id: "own_voice", text: "I am 18 or older, and the voice I record is my own." },
   {
-    id: "training",
-    required: true,
-    text: "I consent to my submitted recordings being used to train speech models for Quenya, and to audio made "
-      + "with those models being published. I also consent to this check: before anything is published, numbers "
-      + "that describe the sound of my voice (a voiceprint) are computed from my recordings and compared with the "
-      + "published voice, only to make sure that it does not sound like me.",
+    id: "open_model",
+    text: "I consent to my submitted recordings being used to train a public Quenya speech model: once it passes "
+      + "the project's release test, it is published openly, and anyone can use it. Audio made with the model may "
+      + "be published before that. I also consent to this check: before anything is published, numbers that "
+      + "describe the sound of my voice (a voiceprint) are computed from my recordings and compared with the "
+      + "published voice, only to make sure that it does not sound like me. I understand that a published model "
+      + "cannot be recalled, and that it may still make speech that sounds like me.",
   },
-  { id: "terms", required: true, text: "I accept the [Terms](terms.html)." },
-  {
-    id: "models",
-    required: true,
-    text: "I consent to the trained models themselves being published openly, once they have passed the "
-      + "project's release test. I understand that a published model cannot be recalled, and that it may still "
-      + "produce speech that sounds like me.",
-  },
+  { id: "terms", text: "I accept the [Terms](terms.html)." },
 ];
 
-// Checks a consent form ({credit_name, accepted: {own_voice, training, terms, models}}) and returns the record
+// Checks a consent form ({credit_name, accepted: {own_voice, open_model, terms}}) and returns the record
 // to store, or {error}. previous: the volunteer's earlier consent, if any (the terms changed since).
 export function consentRecord(form, email, previous = null, now = new Date()) {
   const ticked = form?.accepted || {};
-  if (STATEMENTS.some((statement) => statement.required && ticked[statement.id] !== true)) {
-    return { error: "Tick all four statements to go on." };
-  }
+  if (STATEMENTS.some(({ id }) => ticked[id] !== true)) return { error: "To record, tick every box." };
   const creditName = cleanName(form.credit_name);
   if (creditName === undefined) return { error: "The name is too long (80 characters at most)." };
-  const accepted = Object.fromEntries(STATEMENTS.map((statement) => [statement.id, ticked[statement.id] === true]));
-  // The consent to publishing the models is taken back by not giving it again, too. Either way the time it was
-  // taken back stays on record until it is given again: a published model must go within a month of it.
-  const tookBack = !accepted.models
-    && (previous?.models_withdrawn_at || (previous?.accepted?.models === true ? now.toISOString() : null));
+  const accepted = Object.fromEntries(STATEMENTS.map(({ id }) => [id, true]));
+  // A time an earlier consent to publishing the models was taken back (models_withdrawn_at, terms of 2026-12-19
+  // and before) is not carried over: this consent gives it again.
   return {
     email,
     credit_name: creditName || null,
@@ -84,7 +72,6 @@ export function consentRecord(form, email, previous = null, now = new Date()) {
     statements: STATEMENTS.map(({ id, text }) => ({ id, text, agreed: accepted[id] })),
     accepted,
     accepted_at: now.toISOString(),
-    ...(tookBack ? { models_withdrawn_at: tookBack } : {}),
     // when the address of the account was changed, if it was (changeAddress in worker.js): it belongs to the
     // account, not to one version of the terms
     ...(previous?.address_changed_at ? { address_changed_at: previous.address_changed_at } : {}),
@@ -97,29 +84,9 @@ export function consentRecord(form, email, previous = null, now = new Date()) {
   };
 }
 
-// The record with the consent to publishing the models given (true) or taken back (false). When it is taken
-// back, models_withdrawn_at says since when: from then, a published model that learned from this volunteer must
-// leave the project's pages within a month (quenya_tts.volunteers reads it). Giving it again clears that.
-export function withModels(consent, agreed, now = new Date()) {
-  const accepted = { ...consent.accepted, models: agreed === true };
-  const { models_withdrawn_at: withdrawnBefore, ...rest } = consent;
-  const record = {
-    ...rest,
-    accepted,
-    statements: (consent.statements || []).map((statement) => (statement.id === "models" ? { ...statement, agreed: accepted.models } : statement)),
-    models_changed_at: now.toISOString(),
-  };
-  if (!accepted.models && consent.accepted?.models === true) record.models_withdrawn_at = now.toISOString();
-  else if (!accepted.models && withdrawnBefore) record.models_withdrawn_at = withdrawnBefore;
-  return record;
-}
-
-// Whether a stored consent covers recording now: the current terms, for training only, with every required
-// statement still given. Taking back the consent to publishing the models (withModels) keeps the recordings, but
-// new ones wait until it is given again.
+// Whether a stored consent covers recording now: the current terms, for training only.
 export function consentCurrent(consent) {
-  return Boolean(consent) && consent.consent_version === CONSENT_VERSION && consent.licence === USE
-    && STATEMENTS.every((statement) => !statement.required || consent.accepted?.[statement.id] === true);
+  return Boolean(consent) && consent.consent_version === CONSENT_VERSION && consent.licence === USE;
 }
 
 // What is kept of a consent after an erasure, when recordings had been accepted: the proof of what was agreed
@@ -130,9 +97,9 @@ export function consentProof(consent) {
     licence: consent.licence,
     accepted_at: consent.accepted_at,
     accepted: consent.accepted,
+    // Terms of 2026-12-19 and before had a separate consent to publishing the models, which could be taken back.
+    // When it was, the month for a published model runs from then, whatever the account was deleted for later.
     models_changed_at: consent.models_changed_at,
-    // when the consent to publishing the models was taken back, if it was: the month for a published model runs
-    // from then, whatever the account was deleted for later
     ...(consent.models_withdrawn_at ? { models_withdrawn_at: consent.models_withdrawn_at } : {}),
     intro: consent.intro,
     statements: consent.statements,
@@ -166,24 +133,18 @@ export function receiptMail(record, origin) {
   const page = (name) => `${origin}/${name}`;
   const plain = (text) => text.replace(/\[([^\]]+)\]\(([a-z-]+\.html)\)/g, (_, label, name) => `${label} (${page(name)})`);
   const myData = `${origin}/#my-data`;
-  const agreed = record.statements.filter((statement) => statement.agreed);
-  const notAgreed = record.statements.filter((statement) => !statement.agreed);
   return {
     to: record.email,
     subject: "Quenya Voices: your receipt",
     text: [
       `This is the receipt of your consent. On ${whenUtc(record.accepted_at)} you accepted the terms of Quenya Voices `
         + `(version ${record.consent_version}) with this e-mail address. Keep this e-mail: it is your own proof.`,
-      ...(record.models_changed_at ? [`On ${whenUtc(record.models_changed_at)} you changed your consent to the `
-        + "publication of the trained models; this receipt shows your consent as it is now."] : []),
       "",
       "WHAT WE TOLD YOU",
       ...(record.intro || []).map((line) => `- ${plain(line)}`),
       "",
       "WHAT YOU AGREED TO",
-      ...agreed.map((statement) => `- ${plain(statement.text)}`),
-      ...(notAgreed.length ? ["", "WHAT YOU DID NOT AGREE TO", ...notAgreed.map((statement) => `- ${plain(statement.text)}`),
-        `You can change this under My data: ${myData}`] : []),
+      ...record.statements.map((statement) => `- ${plain(statement.text)}`),
       "",
       `Name to credit you by: ${record.credit_name || "none"}`,
       "",
@@ -195,8 +156,6 @@ export function receiptMail(record, origin) {
         + "when, without your e-mail address or name. If a published model learned from your recordings, we stop "
         + "offering it within one month; copies that other people already have cannot be recalled. If you cannot "
         + `sign in, write to ${site.contact_email} and we do it for you.`,
-      ...(record.accepted?.models ? ["You can also take back only the consent to publishing the trained models, on the same page. "
-        + "Your recordings then stay, for training and audio only, and you can record again once you give it again."] : []),
       "",
       "YOUR OTHER RIGHTS",
       `- See and download everything we keep about you, your recordings included: ${myData}`,
@@ -394,28 +353,6 @@ export function erasureNotice(erased) {
   };
 }
 
-// What the admins are told when a volunteer with accepted recordings takes back only their consent to the
-// publication of the trained models: {subject, text}. since: when they did (ISO). It names nobody.
-export function modelsNotice(since) {
-  return {
-    subject: "Quenya Voices: a consent to publishing the models was taken back",
-    text: [
-      `On ${whenUtc(since)} a volunteer with accepted recordings took back their consent to the publication of the `
-        + "trained models. Their account and their recordings stay.",
-      "",
-      "WHAT TO DO",
-      `- If a published model file learned from their recordings, stop offering it by ${dayUtc(oneMonthAfter(since).toISOString())}: `
-        + "the Privacy Notice promises one month. Copies that other people already have cannot be recalled.",
-      '- Publish a model file again only if it was trained without them: "python -m quenya_tts.volunteers download '
-        + '--for-models" leaves them out. Their recordings stay in use for training, and audio made with the '
-        + "models may still be published.",
-      '- A model file you had prepared for publication and not published yet: "python -m quenya_tts.volunteers check '
-        + '--runs <your runs folder>" deletes it (add --release <folder> for one you keep outside the runs folder).',
-      "",
-      "This e-mail names nobody. The download for training prints the identifier of the account.",
-    ].join("\n"),
-  };
-}
 
 // The warning e-mailed to someone who has not signed in for a long time: {to, subject, text}. since: the month
 // of their last sign-in ("2026-12"), or of their consent; eraseOn: the day (ISO) their account is deleted unless

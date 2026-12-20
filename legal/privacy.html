@@ -24,8 +24,8 @@ SPDX-License-Identifier: Apache-2.0
     <h2>Who is responsible</h2>
     <p>The controller is {{controller}}, {{controller_address}} ({{website}}). Contact for anything about your
       data: <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
-    <p>You do not have to give us any data. Without an e-mail address and recordings you cannot take part; the name
-      to credit you by is optional.</p>
+    <p>You do not have to give us any data. But to record you need an e-mail address and your consent to training
+      a public speech model, which you give when you accept the terms. The name to credit you by is optional.</p>
 
     <h2>What data, why, and on what legal basis</h2>
     <div class="table-wrap">
@@ -49,9 +49,9 @@ SPDX-License-Identifier: Apache-2.0
               receipt. If we end the project, we tell you by e-mail first and then delete everything but the proofs
               of consent in the last row; and for as long as the site runs, the rule above ends every account that
               nobody uses.</td></tr>
-          <tr><td>Your voice recordings</td><td>To review them and train speech models. Audio made with those
-            models is published first; the models themselves only later, once they have passed the release test
-            (see below). Your recordings are never published.</td>
+          <tr><td>Your voice recordings</td><td>To review them and train a public speech model. Audio made with it
+            is published first; the model itself only later, once it has passed the release test (see below). Your
+            recordings are never published.</td>
             <td>Your consent (art. 6(1)(a)); for the comparison of voices before a release, your explicit consent
             (art. 9(2)(a)), see below.</td><td>Drafts: until you delete them, and at the latest
             {{unused_draft_months}} months after you last recorded in them. Recordings a reviewer sent back to
@@ -121,14 +121,14 @@ SPDX-License-Identifier: Apache-2.0
     <p>What we publish first is audio made with the trained voice, which is an artificial one, not yours. We
       publish only when the recordings of at least {{minimum_volunteers}} volunteers trained it and none of them
       gave more than {{maximum_share_percent}}% of the speech; with fewer, only if each of them agreed to it
-      separately. The trained models themselves are published later, if at all, and only if two things hold.
-      Every volunteer whose recordings trained a model agrees to that. Publishing an open voice is the purpose of
-      this project, so taking part needs this consent; you can still take it back by itself under <i>My data</i>
-      at any time: your recordings then stay, used for training and audio only, and you can record again once you
-      give it again. And the model passed our release
+      separately. The trained model itself is published later, if at all, and only once it has passed our release
       test: audio made with it must not sound like any volunteer, and the model must not imitate the volunteers
       clearly better than people whose recordings it never heard. Until a model has passed that test, only audio
-      is published. A published model cannot be recalled.</p>
+      is published.</p>
+    <p>A public model is the purpose of this project. When you consent, you agree that a model trained with your
+      recordings is published openly, and that anyone can download it and use it, under a licence that forbids
+      imitating real people. A published model cannot be recalled. To withdraw your consent, delete your account
+      (see <i>Your rights</i>).</p>
 
     <p><b>The comparison of voices.</b> Before anything is published, a speaker-recognition model computes numbers
       that describe the sound of each volunteer's voice (a voiceprint) from their accepted recordings, and compares
@@ -191,8 +191,7 @@ SPDX-License-Identifier: Apache-2.0
         account and under GitHub's own terms, in the United States. You do not have to: writing to
         <a href="mailto:{{contact_email}}">{{contact_email}}</a> is enough.</li>
       <li><b>The public</b>: audio made with the trained voices, the name you want to be credited by, and later
-        the trained models themselves, once they have passed the release test, unless you took back your consent
-        to that. Never your recordings.</li>
+        the trained models themselves, once they have passed the release test. Never your recordings.</li>
     </ul>
     <p>You can ask us for a copy of the safeguards named above.</p>
 
@@ -215,8 +214,8 @@ SPDX-License-Identifier: Apache-2.0
       kept.</p>
 
     <h2>Your rights</h2>
-    <p>When you accept the terms, or change a choice, we e-mail you a receipt: what you agreed to and when, how to
-      withdraw, and the rights below. When your account is deleted, we e-mail you a second receipt: what was
+    <p>When you accept the terms, we e-mail you a receipt: what you agreed to and when, how to withdraw, and the
+      rights below. When your account is deleted, we e-mail you a second receipt: what was
       deleted and when, and what is still kept. It is the last e-mail the site sends you.</p>
     <p>You can, at any time and free of charge:</p>
     <ul>
@@ -241,9 +240,6 @@ SPDX-License-Identifier: Apache-2.0
         from your recordings, we stop offering it within one month and train the next one without them. This
         cannot reach what other people already hold: copies of a published model, audio made with it, and a
         release that credits you by name;</li>
-      <li><b>take back only your consent to the publication of the trained models</b>: <i>My data</i>. Your
-        recordings then stay, and a published model that learned from them leaves our pages as above. To record
-        again, you give this consent again;</li>
       <li><b>restrict or object</b> to processing, by writing to us (art. 18 and 21).</li>
     </ul>
     <p>If we end your invitation (for example after misuse), you can no longer sign in. We then tell you by e-mail
@@ -253,8 +249,7 @@ SPDX-License-Identifier: Apache-2.0
     <p>When we delete an account ourselves, because nobody used it or because we ended its invitation, you have
       not withdrawn your consent: a model that is already published and learned from your recordings stays
       published, and the next one is trained without them. You can still ask us to stop offering it; we then do
-      so within one month. (If you had taken back your consent to the publication of the models before, that
-      stands: the model leaves our pages within one month of that day.)</p>
+      so within one month.</p>
     <p>For anything else, write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>. We answer within one
       month. You can also complain to a data protection authority, in Luxembourg the
       <a href="{{supervisory_authority_url}}">{{supervisory_authority}}</a>, or the one where you live or work.</p>

@@ -423,7 +423,7 @@ test("an admin's end of an invitation holds, also when the storage refuses the n
   const admin = await signIn("admin@example.org");
   await call("/api/admin/invites", { json: { email: "ana@example.org" }, cookie: admin });
   const ana = await signIn("ana@example.org");
-  assert.equal((await call("/api/consent", { json: { accepted: { own_voice: true, training: true, terms: true, models: true } }, cookie: ana })).status, 201);
+  assert.equal((await call("/api/consent", { json: { accepted: { own_voice: true, open_model: true, terms: true } }, cookie: ana })).status, 201);
   await idle();
 
   const works = refuse(env);
@@ -433,7 +433,7 @@ test("an admin's end of an invitation holds, also when the storage refuses the n
   assert.deepEqual(await ended.json(), { invites: ["ana@example.org"], erased: true, pending: true });
   // she is still on the list, and cannot get in: not with her session, not with a new code
   assert.equal((await call("/api/me", { cookie: ana })).status, 401);
-  assert.equal((await call("/api/consent", { json: { accepted: { own_voice: true, training: true, terms: true, models: true } }, cookie: ana })).status, 401);
+  assert.equal((await call("/api/consent", { json: { accepted: { own_voice: true, open_model: true, terms: true } }, cookie: ana })).status, 401);
   const before = env.mails.length;
   await call("/api/auth/start", { json: { email: "ana@example.org" } });
   assert.equal(env.mails.length, before);

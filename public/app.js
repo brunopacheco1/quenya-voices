@@ -236,7 +236,6 @@ class App {
     };
     this.showNav();
     $("account-name-form").onsubmit = (event) => this.saveName(event);
-    $("account-models-form").onsubmit = (event) => this.saveModels(event);
     $("account-zip").onclick = () => this.downloadRecordings();
     $("account-delete-form").onsubmit = (event) => this.deleteAccount(event);
     $("invite-form").onsubmit = (event) => this.invite(event);
@@ -270,11 +269,10 @@ class App {
     setMessage("");
     const { intro, statements } = this.me.terms;
     const previous = this.me.consent;
-    $("consent-title").textContent = !previous ? "Before you record"
-      : previous.consent_version === this.me.terms.version ? "Before you record again" : "The terms have changed";
+    $("consent-title").textContent = previous ? "The terms have changed" : "Before you record";
     $("consent-intro").replaceChildren(...intro.map((text) => element("p", {}, ...withLinks(text))));
-    // one box for each statement, none ticked in advance; all are needed to record
-    const boxes = new Map(statements.map((statement) => [statement.id, element("input", { type: "checkbox", required: statement.required })]));
+    // one box for each statement, none ticked in advance; every one is needed to record
+    const boxes = new Map(statements.map((statement) => [statement.id, element("input", { type: "checkbox", required: true })]));
     $("statements").replaceChildren(...statements.map((statement) => element("label", {},
       boxes.get(statement.id), element("span", {}, ...withLinks(statement.text)))));
     $("credit-name").value = previous?.credit_name || "";
@@ -797,42 +795,10 @@ class App {
     const { consent } = this.me;
     $("account-email").textContent = this.me.email;
     $("account-accepted").textContent = !consent ? "not yet"
-      : `${dateAndTime(consent.accepted_at)}${!this.needsConsent ? ""
-        : consent.consent_version !== this.me.terms.version ? " (an earlier version of the terms)"
-          : " (without the consent to publishing the models, which recording needs)"}`;
+      : `${dateAndTime(consent.accepted_at)}${this.needsConsent ? " (an earlier version of the terms)" : ""}`;
     $("account-name-form").hidden = !consent;
     $("account-name").value = consent?.credit_name || "";
-    // The choice about publishing the models is given under the current terms. Taking it back never waits for
-    // anything: someone who gave it under earlier terms finds it here, to untick.
-    $("account-models-form").hidden = !consent || (this.needsConsent && consent.accepted?.models !== true);
-    $("account-models").checked = consent?.accepted?.models === true;
-    $("account-models-text").textContent = (this.me.terms.statements.find((statement) => statement.id === "models")?.text || "")
-      .replace(/^Optional: /, "");
     show("account");
-  }
-
-  async saveModels(event) {
-    event.preventDefault();
-    if (this.needsConsent && $("account-models").checked) {
-      return setMessage("Nothing changed. Untick the box to take this consent back; to give it again later, accept the current terms first.");
-    }
-    const response = await api("/api/me/models", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ models: $("account-models").checked }),
-    });
-    if (!response.ok) return setMessage(await errorText(response), true);
-    this.me.consent = await response.json();
-    if (!this.me.consent.accepted?.models) {
-      // Taken back: the recordings stay, and new ones wait until the terms are accepted again with this consent.
-      // It is given again under "The terms", like the other statements.
-      this.me.consent_current = false;
-      this.needsConsent = true;
-      this.showNav();
-      this.account();
-      return setMessage("Saved. We have e-mailed you a new receipt. Your recordings stay. To record again, accept "
-        + "the terms with this consent under \"The terms\".");
-    }
-    if (this.needsConsent) this.account(); // taken back under earlier terms: it can be given again only under the current ones
-    setMessage("Saved. We have e-mailed you a new receipt.");
   }
 
   async saveName(event) {

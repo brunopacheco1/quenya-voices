@@ -78,7 +78,7 @@ const goodTake = () => encodeWav(take([[0.4, "silence"], [1, "speech"], [0.6, "s
 const body = async (response) => response.json();
 
 async function startRecording(call, session = 1, creditName = undefined) {
-  await call("/api/consent", { method: "POST", json: { credit_name: creditName, accepted: { own_voice: true, training: true, terms: true, models: true } } });
+  await call("/api/consent", { method: "POST", json: { credit_name: creditName, accepted: { own_voice: true, open_model: true, terms: true } } });
   return body(await call("/api/recordings", { method: "POST", json: { session } }));
 }
 
@@ -93,7 +93,7 @@ test("plain HTTP is sent to HTTPS, and API answers ask browsers to stay on HTTPS
 
 test("requests that change something are refused from other sites", async () => {
   const { env, ana } = setup();
-  await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } });
+  await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, open_model: true, terms: true } } });
   const from = (origin) => worker.fetch(new Request("http://localhost:8787/api/recordings", {
     method: "POST", headers: { "Content-Type": "text/plain", ...(origin ? { Origin: origin } : {}) }, body: '{"session":1}',
   }), env);
@@ -144,11 +144,11 @@ test("consent is needed before recording, given once, and always for training on
   assert.equal(me.terms.licences, undefined, "no sharing choice");
   assert.equal((await ana("/api/recordings", { method: "POST", json: { session: 1 } })).status, 403);
   assert.equal((await ana("/api/consent", { method: "POST", json: { credit_name: "Ana" } })).status, 400, "must agree");
-  const consent = await ana("/api/consent", { method: "POST", json: { licence: "CC-BY-4.0", credit_name: " Ana  Silva ", accepted: { own_voice: true, training: true, terms: true, models: true } } });
+  const consent = await ana("/api/consent", { method: "POST", json: { licence: "CC-BY-4.0", credit_name: " Ana  Silva ", accepted: { own_voice: true, open_model: true, terms: true } } });
   const record = await body(consent);
   assert.equal(record.credit_name, "Ana Silva");
   assert.equal(record.licence, "training-only", "a requested open licence is ignored");
-  assert.equal((await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } })).status, 409);
+  assert.equal((await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, open_model: true, terms: true } } })).status, 409);
   me = await body(await ana("/api/me"));
   assert.equal(me.consent_current, true);
 });
@@ -159,7 +159,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
   await idle();
   assert.equal(env.mails.length, 0, "no consent, no receipt");
 
-  const record = await body(await ana("/api/consent", { method: "POST", json: { credit_name: "Ana Silva", accepted: { own_voice: true, training: true, terms: true, models: true } } }));
+  const record = await body(await ana("/api/consent", { method: "POST", json: { credit_name: "Ana Silva", accepted: { own_voice: true, open_model: true, terms: true } } }));
   await idle();
   assert.equal(env.mails.length, 1);
   const { to, subject, text } = env.mails[0];
@@ -172,13 +172,11 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
     "I am 18 or older, and the voice I record is my own.",
     "Terms (http://localhost:8787/terms.html)", "Privacy Notice (http://localhost:8787/privacy.html)",
     'http://localhost:8787/#my-data (sign in, then "Delete my account")', "we stop offering it within one month",
-    "WHAT WE TOLD YOU", "I consent to my submitted recordings being used to train speech models for Quenya",
-    "a voiceprint", "I consent to the trained models themselves being published",
-    "You can also take back only the consent to publishing the trained models",
+    "WHAT WE TOLD YOU", "I consent to my submitted recordings being used to train a public Quenya speech model",
+    "a voiceprint", "anyone can use it", "cannot be recalled",
     "See and download everything", "Correct the name", "restrict", "object",
     site.supervisory_authority_url, site.contact_email, site.controller,
   ]) assert.ok(text.includes(part), `the receipt says: ${part}`);
-  assert.doesNotMatch(text, /WHAT YOU DID NOT AGREE TO/, "all four are agreed");
   assert.doesNotMatch(text, /\]\(/, "links are written out, not in the page's markup");
 
   // a mail server that fails does not undo or refuse the consent, and its error is logged without the address
@@ -188,7 +186,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
   let tries = 0;
   env.receiptRetryMs = [1, 1]; // on the site: after a minute, and after ten more
   env.sendMail = async () => { tries += 1; throw Object.assign(new Error("550 bea@example.org rejected"), { code: "EENVELOPE" }); };
-  const answer = await bea("/api/consent", { method: "POST", body: JSON.stringify({ accepted: { own_voice: true, training: true, terms: true, models: true } }) });
+  const answer = await bea("/api/consent", { method: "POST", body: JSON.stringify({ accepted: { own_voice: true, open_model: true, terms: true } }) });
   assert.equal(answer.status, 201);
   await idle();
   assert.equal(tries, 3, "tried again twice");
@@ -200,7 +198,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
   let down = true;
   env.sendMail = async (mail) => { if (down) { down = false; throw new Error("down"); } env.mails.push(mail); };
   env.DEV_EMAIL = "cai@example.org";
-  await worker.fetch(new Request("http://localhost:8787/api/consent", { method: "POST", body: JSON.stringify({ accepted: { own_voice: true, training: true, terms: true, models: true } }) }), env);
+  await worker.fetch(new Request("http://localhost:8787/api/consent", { method: "POST", body: JSON.stringify({ accepted: { own_voice: true, open_model: true, terms: true } }) }), env);
   await idle();
   assert.equal(env.mails.length, 1);
   assert.equal(env.mails[0].to, "cai@example.org");
@@ -493,7 +491,7 @@ test("when the terms change, volunteers accept again before recording", async ()
   await env.TAKES.put(key, JSON.stringify({ ...old, consent_version: "2000-01-01" }));
   assert.equal((await body(await ana("/api/me"))).consent_current, false);
   assert.equal((await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 403);
-  const renewed = await body(await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } }));
+  const renewed = await body(await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, open_model: true, terms: true } } }));
   assert.equal(renewed.earlier[0].consent_version, "2000-01-01");
   assert.equal((await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 201);
 });
@@ -506,7 +504,7 @@ test("an earlier consent to publish under CC BY must be renewed for training onl
   await env.TAKES.put(key, JSON.stringify({ ...old, licence: "CC-BY-4.0" }));
   assert.equal((await body(await ana("/api/me"))).consent_current, false);
   assert.equal((await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 403);
-  const renewed = await body(await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, training: true, terms: true, models: true } } }));
+  const renewed = await body(await ana("/api/consent", { method: "POST", json: { accepted: { own_voice: true, open_model: true, terms: true } } }));
   assert.equal(renewed.licence, "training-only");
   assert.equal(renewed.earlier[0].licence, "CC-BY-4.0");
   assert.equal((await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 201);
@@ -657,7 +655,7 @@ test("the public totals are kept for a minute, so asking for them again costs th
 
 const stored = (env, key) => JSON.parse(new TextDecoder().decode(env.TAKES.objects.get(key).bytes));
 const DAY = 24 * 3600 * 1000;
-const all = { own_voice: true, training: true, terms: true, models: true };
+const all = { own_voice: true, open_model: true, terms: true };
 
 // A recording of one line by `call`, accepted by `rev`; returns the volunteer's id.
 async function acceptedRecording(call, rev, name = undefined) {
@@ -669,60 +667,33 @@ async function acceptedRecording(call, rev, name = undefined) {
   return volunteer;
 }
 
-test("the consent is four statements, each ticked by itself, all needed; the models one can be taken back by itself", async () => {
+test("the consent is three statements, each ticked by itself, all needed; the consent is to a public model anyone can use", async () => {
   const { ana, bea, env } = setup();
-  assert.deepEqual(STATEMENTS.map(({ id, required }) => [id, required]),
-    [["own_voice", true], ["training", true], ["terms", true], ["models", true]]);
-  assert.match(STATEMENTS[1].text, /voiceprint/, "the comparison of voices is named in what is ticked");
-  assert.match(STATEMENTS[3].text, /cannot be recalled/);
-  assert.doesNotMatch(STATEMENTS[3].text, /Optional/);
-  const three = { own_voice: true, training: true, terms: true };
-  for (const accepted of [undefined, {}, { own_voice: true, training: true }, three, { ...three, models: "yes" }, { ...all, terms: "yes" }, { models: true }]) {
+  assert.deepEqual(STATEMENTS.map(({ id }) => id), ["own_voice", "open_model", "terms"]);
+  const consent = STATEMENTS[1].text;
+  for (const words of [/public Quenya speech model/, /anyone can use it/, /voiceprint/, /cannot be recalled/, /release test/]) {
+    assert.match(consent, words, "the consent says what it is for");
+  }
+  const two = { own_voice: true, open_model: true };
+  for (const accepted of [undefined, {}, two, { ...two, terms: "yes" }, { ...all, open_model: "yes" }, { open_model: true }]) {
     const refused = await ana("/api/consent", { method: "POST", json: { accepted } });
     assert.equal(refused.status, 400);
-    assert.equal((await body(refused)).error, "Tick all four statements to go on.");
+    assert.equal((await body(refused)).error, "To record, tick every box.");
   }
   assert.equal((await ana("/api/consent", { method: "POST", json: { agree: true } })).status, 400, "one box for everything is not a consent");
-  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: true } })).status, 403, "not before the terms");
 
   const record = await body(await ana("/api/consent", { method: "POST", json: { accepted: all } }));
   assert.deepEqual(record.accepted, all);
-  assert.deepEqual(record.statements.map(({ id, agreed }) => [id, agreed]),
-    [["own_voice", true], ["training", true], ["terms", true], ["models", true]]);
+  assert.deepEqual(record.statements.map(({ id, agreed }) => [id, agreed]), [["own_voice", true], ["open_model", true], ["terms", true]]);
   assert.deepEqual(record.statements.map(({ text }) => text), STATEMENTS.map(({ text }) => text), "the wording shown is kept");
   assert.equal((await body(await ana("/api/me"))).consent_current, true);
-  await idle();
-  assert.doesNotMatch(env.mails.at(-1).text, /WHAT YOU DID NOT AGREE TO/);
 
-  // taken back by itself, at any time (art. 7(3)): the recordings stay, new ones wait until it is given again
-  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: "yes" } })).status, 400);
-  const back = await body(await ana("/api/me/models", { method: "POST", json: { models: false } }));
-  assert.equal(back.accepted.models, false);
-  assert.equal(back.statements.find(({ id }) => id === "models").agreed, false);
-  assert.equal(back.accepted_at, record.accepted_at, "the consent itself keeps its time");
-  assert.ok(back.models_withdrawn_at >= record.accepted_at);
-  const me = await body(await ana("/api/me"));
-  assert.equal(me.consent.accepted.models, false);
-  assert.equal(me.consent_current, false, "no new recordings without it");
-  await idle();
-  assert.equal(env.mails.at(-1).subject, "Quenya Voices: your receipt");
-  assert.match(env.mails.at(-1).text, /you changed your consent to the publication of the trained models/);
-  assert.match(env.mails.at(-1).text, /WHAT YOU DID NOT AGREE TO\n- I consent to the trained models/);
-  const waits = await ana("/api/recordings", { method: "POST", json: { session: 1 } });
-  assert.equal(waits.status, 403);
-  assert.equal((await body(waits)).error, "Accept the terms before recording.");
-
-  // given again only with the terms, like the other statements
-  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: true } })).status, 403, "only with the terms");
-  const again = await body(await ana("/api/consent", { method: "POST", json: { accepted: all } }));
-  assert.equal(again.accepted.models, true);
-  assert.equal(again.models_withdrawn_at, undefined, "given again: the month no longer runs");
-  assert.equal((await body(await ana("/api/me"))).consent_current, true);
-  assert.equal((await ana("/api/recordings", { method: "POST", json: { session: 1 } })).status, 201);
+  // there is no consent to take back by itself any more: it is withdrawn by deleting the account
+  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: false } })).status, 404);
 
   // someone else, ticked at once
   const both = await body(await bea("/api/consent", { method: "POST", json: { accepted: all } }));
-  assert.equal(both.accepted.models, true);
+  assert.equal(both.accepted.open_model, true);
 });
 
 test("a recording is not reviewed once its volunteer's consent is gone", async () => {
@@ -1087,56 +1058,6 @@ test("a withdrawal that comes after the site's own deletion is recorded as one, 
   assert.deepEqual(stored(env, `erasures/${anaId}.json`), marker);
 });
 
-test("the consent to publishing models can be taken back under older terms, and the admins are told", async () => {
-  const { ana, bea, rev, env } = setup();
-  env.ADMINS = "boss@example.org";
-  const anaId = await acceptedRecording(ana, rev, "Ana");
-  assert.equal((await body(await ana("/api/me/models", { method: "POST", json: { models: true } }))).accepted.models, true);
-  await bea("/api/consent", { method: "POST", json: { accepted: { ...all, models: true } } }); // nothing of hers was accepted
-  await idle();
-  env.mails.length = 0;
-
-  // the terms change: both consents are of an older version now
-  for (const key of [...env.TAKES.objects.keys()].filter((name) => name.endsWith("consent.json"))) {
-    await env.TAKES.put(key, JSON.stringify({ ...stored(env, key), consent_version: "2000-01-01" }));
-  }
-  assert.equal((await body(await ana("/api/me"))).consent_current, false);
-  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: true } })).status, 403, "giving it is for the terms as they are now");
-  const taken = await ana("/api/me/models", { method: "POST", json: { models: false } });
-  assert.equal(taken.status, 200, "taking it back never depends on accepting anything new");
-  const record = await body(taken);
-  assert.equal(record.accepted.models, false);
-  assert.equal(record.consent_version, "2000-01-01", "nothing else changed");
-  assert.ok(record.models_withdrawn_at);
-  await idle();
-  assert.deepEqual(env.mails.map((mail) => mail.to).sort(), ["ana@example.org", "boss@example.org"]);
-  const notice = env.mails.find((mail) => mail.to === "boss@example.org");
-  assert.equal(notice.subject, "Quenya Voices: a consent to publishing the models was taken back");
-  const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
-    .format(oneMonthAfter(record.models_withdrawn_at));
-  assert.ok(notice.text.includes(`stop offering it by ${day}`));
-  assert.doesNotMatch(`${notice.subject} ${notice.text}`, new RegExp(`ana@example|Ana|${anaId}`), "it names nobody");
-
-  // taken back twice: nothing changes, and nobody is told anything
-  env.mails.length = 0;
-  const twice = await body(await ana("/api/me/models", { method: "POST", json: { models: false } }));
-  assert.deepEqual(twice, record);
-  await idle();
-  assert.deepEqual(env.mails, []);
-
-  // nothing of bea's was accepted: no model can have learned from her, so there is nothing for the admins to do
-  env.mails.length = 0;
-  await bea("/api/me/models", { method: "POST", json: { models: false } });
-  await idle();
-  assert.deepEqual(env.mails.map((mail) => mail.to), ["bea@example.org"]);
-
-  // given again only with the current terms, like the other statements: the withdrawal is over
-  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: true } })).status, 403);
-  const given = await body(await ana("/api/consent", { method: "POST", json: { accepted: all } }));
-  assert.equal(given.accepted.models, true);
-  assert.equal(given.models_withdrawn_at, undefined);
-});
-
 test("once the record of a deletion is written nothing stops it: what the storage refuses is finished by the daily clean-up", async (t) => {
   const { ana, rev, env } = setup();
   const { finishErasures } = await import("../src/worker.js");
@@ -1194,7 +1115,6 @@ test("once the record of a deletion is written nothing stops it: what the storag
   assert.equal((await ana(`/api/recordings/${draft.id}/takes/s01_001`, { method: "PUT", body: goodTake() })).status, 403);
   assert.equal((await ana(`/api/recordings/${draft.id}/submit`, { method: "POST", json: { incomplete_ok: true } })).status, 403);
   assert.equal((await ana("/api/me/name", { method: "POST", json: { credit_name: "Ana again" } })).status, 403);
-  assert.equal((await ana("/api/me/models", { method: "POST", json: { models: true } })).status, 403);
   // what is left of hers is only waiting to be deleted: reviewers neither see nor hear it any more
   assert.equal((await rev(`/api/review/${anaId}/${waiting.id}`, { method: "POST", json: { decision: "accept" } })).status, 404);
   assert.equal((await rev(`/api/review/${anaId}/${waiting.id}`)).status, 404);
@@ -1400,31 +1320,22 @@ test("someone the site had deleted comes back and then withdraws: the earlier de
   assert.ok(notice.text.includes(`stop offering it by ${day}`));
 });
 
-test("a consent to publishing models that was taken back stays on record through new terms and a later deletion", async () => {
+test("a consent to publishing models taken back under earlier terms stays on record through a later deletion", async () => {
   const { ana, rev, env } = setup();
   const { erasureMail } = await import("../src/consent.js");
   env.ADMINS = "boss@example.org";
   const boss = asUser(env, "boss@example.org");
   await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
   const anaId = await acceptedRecording(ana, rev, "Ana");
-  await ana("/api/me/models", { method: "POST", json: { models: true } });
   const consentKey = `volunteers/${anaId}/consent.json`;
-  const older = () => env.TAKES.put(consentKey, JSON.stringify({ ...stored(env, consentKey), consent_version: "2000-01-01" }));
 
-  // she takes it back under My data: from now
-  await idle();
-  env.mails.length = 0;
-  const renewed = await body(await ana("/api/me/models", { method: "POST", json: { models: false } }));
-  assert.equal(renewed.accepted.models, false);
-  assert.ok(renewed.models_withdrawn_at, "the time it was taken back is on record");
-  await idle();
-  assert.equal(env.mails.find((mail) => mail.to === "boss@example.org").subject, "Quenya Voices: a consent to publishing the models was taken back");
-
-  // the terms change, and she does not accept them (that would give it again): the time stays on record
-  await older();
-  assert.equal(stored(env, consentKey).models_withdrawn_at, renewed.models_withdrawn_at);
-  assert.equal((await ana("/api/consent", { method: "POST", json: { accepted: { ...all, models: false } } })).status, 400,
-    "new terms are accepted with all four, never without the models one");
+  // under the terms of 2026-12-19 and before, the consent to publishing the models could be taken back by itself
+  const withdrawnAt = "2026-12-19T10:00:00.000Z";
+  await env.TAKES.put(consentKey, JSON.stringify({
+    ...stored(env, consentKey), consent_version: "2026-12-19", accepted: { own_voice: true, training: true, terms: true, models: false },
+    models_changed_at: withdrawnAt, models_withdrawn_at: withdrawnAt,
+  }));
+  assert.equal((await body(await ana("/api/me"))).consent_current, false, "older terms: accepted again before recording");
 
   // the site deletes her account for another reason: the month for the model file still runs
   await idle();
@@ -1433,17 +1344,17 @@ test("a consent to publishing models that was taken back stays on record through
   await idle();
   const marker = stored(env, `erasures/${anaId}.json`);
   assert.equal(marker.reason, "ended");
-  assert.equal(marker.consent.models_withdrawn_at, renewed.models_withdrawn_at, "the proof keeps it");
+  assert.equal(marker.consent.models_withdrawn_at, withdrawnAt, "the proof keeps it");
   const receipt = env.mails.find((mail) => mail.to === "ana@example.org").text;
   assert.match(receipt, /You had taken back your consent to the publication of the models on .*we stop offering it within one month of that day/);
   assert.doesNotMatch(receipt, /because you did not withdraw/);
   const notice = env.mails.find((mail) => mail.to === "boss@example.org").text;
   const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
-    .format(oneMonthAfter(renewed.models_withdrawn_at));
+    .format(oneMonthAfter(withdrawnAt));
   assert.ok(notice.includes(`must still go by ${day}`));
   assert.doesNotMatch(notice, /may stay/);
   // and a receipt never says "it stays published" to someone who had taken that consent back
-  const text = erasureMail("x@example.org", { erased_at: marker.erased_at, proof_kept: true, models_withdrawn_at: renewed.models_withdrawn_at }, { by: "inactive" }).text;
+  const text = erasureMail("x@example.org", { erased_at: marker.erased_at, proof_kept: true, models_withdrawn_at: withdrawnAt }, { by: "inactive" }).text;
   assert.doesNotMatch(text, /stays published/);
 });
 

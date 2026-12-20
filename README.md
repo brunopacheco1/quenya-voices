@@ -36,14 +36,12 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   after `unused_invitation_months` (6, in `site.json`); inviting someone who is on the list already renews the
   invitation, with today's date. A sign-in lasts 30 days, and 1 day for reviewers and admins. Before signing in, a visitor can ask for 10 codes and try 20 codes an hour; the site counts that per
   network address, in memory only (`src/limit.js`).
-- **Consent first.** Recordings are used only to train open voices and are never published; volunteers can
-  download their own and publish them themselves. Before recording, volunteers tick four statements, each by
-  itself (`src/consent.js`): that they are 18 or older and the voice is their own; their consent to the training,
-  to the publication of audio made with the trained voices, and to the comparison of voices before a release;
-  that they accept the [Terms](legal/terms.html); and their consent to the publication of the trained models
-  themselves, which comes after audio and only once a model has passed the release test. All four are needed to
-  take part, because an open voice is the project's purpose. The last can be taken back by itself under *My data*:
-  the recordings then stay, for training and audio only, and new ones wait until it is given again. The
+- **Consent first.** Recordings are used only to train a public voice and are never published; volunteers can
+  download their own and publish them themselves. Before recording, volunteers tick three statements, each by
+  itself (`src/consent.js`): that they are 18 or older and the voice is their own; their consent to recording for
+  a public Quenya speech model that anyone can use (the training, audio made with it, the comparison of voices
+  before a release, and the model itself once it has passed the release test, which cannot be recalled); and
+  that they accept the [Terms](legal/terms.html). The consent is withdrawn by deleting the account. The
   [Privacy Notice](legal/privacy.html) is linked above the boxes. When those pages change, everyone accepts
   again before recording; *My data* and *Sign out* stay within reach without accepting anything. Each time, the
   site e-mails the volunteer a receipt: what they agreed to and when, a link to *My data* to withdraw, and their
@@ -72,8 +70,7 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   [progress page](legal/stats.html) shows the total accepted minutes against the training minimum, and the earliest
   first-training date.
 - **GDPR self-service** under *My data*: download everything as JSON, download all recordings as a ZIP, correct
-  the credited name, take back (or give again) the consent to publishing the models, which taking part needs,
-  and delete the account. Deleting removes
+  the credited name, and delete the account. Deleting removes
   everything from the storage and ends the invitation. It also leaves a marker without the e-mail address (when,
   and why: withdrawn, invitation ended, or account not used), so that Quenya-TTS's
   `quenya_tts.volunteers download` deletes local copies too. If recordings of that volunteer had been accepted,
@@ -95,8 +92,9 @@ training then waits `training_wait_days` more (30), and each recording is used o
 after it was accepted. `python -m quenya_tts.volunteers download --for-training` refuses to run before then, and
 leaves out volunteers whose consent is older than `consent_minimum_version`. A voice is released only if at
 least `minimum_volunteers` (5) trained it and none of them gave more than `maximum_share_percent` (50) of the
-speech. Audio comes first; the model itself only later, once it has passed the release test of Quenya-TTS, and
-only if every one of them agreed to that. A trained model that is not published is deleted at the latest
+speech. Audio comes first; the model itself only later, once it has passed the release test of Quenya-TTS. Up to
+the terms of 2026-12-19 the consent to publishing the model was a box of its own; those consents are older than
+`consent_minimum_version`, so they no longer train. A trained model that is not published is deleted at the latest
 `unpublished_model_months` (12) after its training, and `replaced_model_days` (30) after a newer one replaced
 it. The site writes these rules into the storage at every start (`stats/rules.json`), which is where Quenya-TTS
 reads them.
