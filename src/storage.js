@@ -64,12 +64,22 @@ export class S3Bucket {
     return `${this.base}/${key.split("/").map(encodeURIComponent).join("/")}${query}`;
   }
 
-  async request(url, init = {}) {
+  // A request to the storage. An object that is not there answers 404, which reading, looking up and deleting one
+  // object take as "no such object" (absentOk). A bucket that is not there answers 404 too, with NoSuchBucket: that
+  // is always an error, and so is any 404 to a write or a listing. Otherwise a write into a bucket that is gone (a
+  // restore before the bucket is made again, a second copy whose bucket was deleted, the site after its storage
+  // was lost) would count as done, and a listing of it as empty. A HEAD answer has no body to tell the two apart;
+  // it only ever looks up one object, in a bucket that other requests have already reached.
+  async request(url, init = {}, { absentOk = false } = {}) {
     const response = await this.fetchImpl(await this.client.sign(url, init));
-    if (!response.ok && response.status !== 404) {
-      throw new Error(`storage: ${init.method || "GET"} failed with HTTP ${response.status}`);
+    if (response.ok) return response;
+    const method = init.method || "GET";
+    let noBucket = false;
+    if (response.status === 404) {
+      noBucket = method !== "HEAD" && /<Code>NoSuchBucket<\/Code>/.test(await response.text().catch(() => ""));
+      if (absentOk && !noBucket) return response;
     }
-    return response;
+    throw new Error(`storage: ${method} failed with HTTP ${response.status}${noBucket ? " (no such bucket)" : ""}`);
   }
 
   static metadataOf(headers) {
@@ -81,7 +91,7 @@ export class S3Bucket {
   }
 
   async get(key) {
-    const response = await this.request(this.url(key));
+    const response = await this.request(this.url(key), {}, { absentOk: true });
     if (response.status === 404) return null;
     const customMetadata = S3Bucket.metadataOf(response.headers);
     this.metadata.set(key, customMetadata);
@@ -97,14 +107,14 @@ export class S3Bucket {
 
   async delete(keys) {
     await mapLimited([keys].flat(), 16, async (key) => {
-      await this.request(this.url(key), { method: "DELETE" });
+      await this.request(this.url(key), { method: "DELETE" }, { absentOk: true });
       this.metadata.delete(key);
     });
   }
 
   async head(key) {
     if (!this.metadata.has(key)) {
-      const response = await this.request(this.url(key), { method: "HEAD" });
+      const response = await this.request(this.url(key), { method: "HEAD" }, { absentOk: true });
       if (response.status === 404) return undefined;
       this.metadata.set(key, S3Bucket.metadataOf(response.headers));
     }
