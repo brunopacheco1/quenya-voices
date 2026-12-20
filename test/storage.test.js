@@ -124,3 +124,30 @@ test("S3: signed requests, metadata headers, paged listings", async () => {
   await bucket.delete("queue/c/two");
   assert.equal(objects.has("queue/c/two"), false);
 });
+
+const s3Error = (code) => new Response(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code></Error>`,
+  { status: 404, headers: { "Content-Type": "application/xml" } });
+const s3Bucket = (fakeFetch) => new S3Bucket({ endpoint: "https://luxembourg-2.storage.gcore.dev", region: "s-ed1",
+  bucket: "quenya-restore-test", accessKeyId: "id", secretAccessKey: "secret" }, fakeFetch);
+
+test("S3: a bucket that does not exist is an error, never an empty bucket or a write that was done", async () => {
+  // what Gcore answered on 20 December 2026 for a bucket that was not created: 404, NoSuchBucket, to every request
+  const bucket = s3Bucket(async (request) => (request.method === "HEAD" ? new Response(null, { status: 404 }) : s3Error("NoSuchBucket")));
+  await assert.rejects(bucket.put("volunteers/a/consent.json", "{}"), /storage: PUT failed with HTTP 404 \(no such bucket\)/);
+  await assert.rejects(bucket.list({ prefix: "" }), /storage: GET failed with HTTP 404 \(no such bucket\)/);
+  await assert.rejects(bucket.get("volunteers/a/consent.json"), /storage: GET failed with HTTP 404 \(no such bucket\)/);
+  await assert.rejects(bucket.delete("volunteers/a/consent.json"), /storage: DELETE failed with HTTP 404 \(no such bucket\)/);
+  // a HEAD answer has no body: it reads as "no such object", as before
+  assert.equal(await bucket.head("volunteers/a/consent.json"), undefined);
+});
+
+test("S3: an object that does not exist is still no object; any other 404 to a write or a listing is an error", async () => {
+  const missingKey = s3Bucket(async (request) => (request.method === "HEAD" ? new Response(null, { status: 404 }) : s3Error("NoSuchKey")));
+  assert.equal(await missingKey.get("queue/none"), null);
+  assert.equal(await missingKey.head("queue/none"), undefined);
+  await missingKey.delete("queue/none");
+  const bare = s3Bucket(async () => new Response(null, { status: 404 })); // a 404 without a body, from anything in between
+  await assert.rejects(bare.put("queue/a", "x"), /storage: PUT failed with HTTP 404$/);
+  await assert.rejects(bare.list({ prefix: "" }), /storage: GET failed with HTTP 404$/);
+  assert.equal(await bare.get("queue/none"), null);
+});
