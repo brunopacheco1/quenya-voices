@@ -8,9 +8,9 @@ SPDX-License-Identifier: CC-BY-4.0
 
 A website where invited volunteers record their voice reading Quenya, Tolkien's High-elven, in the browser,
 with nothing to install. The recordings train open Quenya text-to-speech voices in
-[Quenya-TTS](https://github.com/brunopacheco1/Quenya-TTS). Audio made with the voices is published first; the
-model files themselves only once they pass the release test of Quenya-TTS, and only if every volunteer in them
-agreed.
+[Quenya-TTS](https://github.com/brunopacheco1/Quenya-TTS). Nothing made with a model is published before the model
+itself: the model and audio made with it are published together, once the model passes the release test of
+Quenya-TTS.
 
 It runs on Gcore, in Luxembourg: a small Node.js server behind Caddy serves the page and its API, and Gcore's
 object storage keeps the recordings, encrypted by the server before they are stored. A second bucket, in
@@ -39,8 +39,8 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
 - **Consent first.** Recordings are used only to train a public voice and are never published; volunteers can
   download their own and publish them themselves. Before recording, volunteers tick three statements, each by
   itself (`src/consent.js`): that they are 18 or older and the voice is their own; their consent to recording for
-  a public Quenya speech model that anyone can use (the training, audio made with it, the comparison of voices
-  before a release, and the model itself once it has passed the release test, which cannot be recalled); and
+  a public Quenya speech model that anyone can use (the training, the comparison of voices before a release, and
+  the model itself, with audio made with it, once it has passed the release test, which cannot be recalled); and
   that they accept the [Terms](legal/terms.html). The consent is withdrawn by deleting the account. The
   [Privacy Notice](legal/privacy.html) is linked above the boxes. When those pages change, everyone accepts
   again before recording; *My data* and *Sign out* stay within reach without accepting anything. Each time, the
@@ -94,7 +94,7 @@ leaves out volunteers whose consent is older than `consent_minimum_version`. A v
 least `minimum_volunteers` (5) trained it and none of them gave more than `maximum_share_percent` (50) of the
 speech. Audio comes first; the model itself only later, once it has passed the release test of Quenya-TTS. Up to
 the terms of 2026-12-19 the consent to publishing the model was a box of its own; those consents are older than
-`consent_minimum_version`, so they no longer train. A trained model that is not published is deleted at the latest
+`consent_minimum_version` (2026-12-21), so they no longer train. A trained model that is not published is deleted at the latest
 `unpublished_model_months` (12) after its training, and `replaced_model_days` (30) after a newer one replaced
 it. The site writes these rules into the storage at every start (`stats/rules.json`), which is where Quenya-TTS
 reads them.
