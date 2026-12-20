@@ -8,10 +8,10 @@
 //
 // The statements are kept apart on purpose (GDPR art. 7(2)): a confirmation (age, own voice), the consent itself,
 // and the Terms (a contract). The consent has one purpose: a public Quenya speech model that anyone can use. It
-// covers the training, the audio made with the model (published first), the comparison of voices before a release
-// (which this project treats as needing explicit consent), and the model itself, published once it has passed the
-// release test. Publishing the model cannot be undone, so the statement says so. It is withdrawn by deleting the
-// account (art. 7(3)).
+// covers the training, the comparison of voices before a release (which this project treats as needing explicit
+// consent), and the model itself, published with audio made with it once it has passed the release test; nothing
+// made with a model is published before it. Publishing the model cannot be undone, so the statement says so. It is
+// withdrawn by deleting the account (art. 7(3)).
 //
 // Each time a consent is stored or changed, the volunteer gets a receipt by e-mail (receiptMail): what they agreed
 // to and when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
@@ -30,8 +30,9 @@ export const INTRO = [
   "You record to help train a public Quenya speech model: a computer voice that anyone can download and use, under "
     + "a licence that forbids imitating real people.",
   "Your recordings stay private: we never publish them. We use the ones a reviewer accepts only to train the model. "
-    + "First we publish audio made with it. We publish the model itself only after it passes our release test, "
-    + "which checks that it does not sound like any volunteer. A published model cannot be recalled.",
+    + "We publish the model, and audio made with it, only after it passes our release test, which checks that it "
+    + "does not sound like any volunteer. Nothing made with it is published before that. A published model cannot "
+    + "be recalled.",
   "You can withdraw at any time: delete your account under My data. We then delete your recordings from our "
     + "storage at once, and from its second copy the next night, and leave them out of all future training. There "
     + "you can also download your recordings, and publish them yourself if you like.",
@@ -44,11 +45,11 @@ export const STATEMENTS = [
   {
     id: "open_model",
     text: "I consent to my submitted recordings being used to train a public Quenya speech model: once it passes "
-      + "the project's release test, it is published openly, and anyone can use it. Audio made with the model may "
-      + "be published before that. I also consent to this check: before anything is published, numbers that "
-      + "describe the sound of my voice (a voiceprint) are computed from my recordings and compared with the "
-      + "published voice, only to make sure that it does not sound like me. I understand that a published model "
-      + "cannot be recalled, and that it may still make speech that sounds like me.",
+      + "the project's release test, it is published openly, and anyone can use it. I also consent to this check: "
+      + "before anything is published, numbers that describe the sound of my voice (a voiceprint) are computed "
+      + "from my recordings and compared with the published voice, only to make sure that it does not sound like "
+      + "me. I understand that a published model cannot be recalled, and that it may still make speech that "
+      + "sounds like me.",
   },
   { id: "terms", text: "I accept the [Terms](terms.html)." },
 ];

@@ -36,11 +36,10 @@ SPDX-License-Identifier: Apache-2.0
       for {{recording_wait_days}} days, so every volunteer has time to check their data or ask for erasure. Only
       recordings whose volunteers consented to training are used, and a volunteer who asks for erasure is left out
       of every training prepared after that.</p>
-    <p>What is published first is audio made with the trained voice: only when the recordings of at least
-      {{minimum_volunteers}} volunteers trained it, none of whom gave more than {{maximum_share_percent}}% of the
-      speech, and after a check that it does not sound like any of them. The trained model itself is published
-      later, if at all: only once it has passed a release test, and only if every volunteer in it agreed to that
-      as well.</p>
+    <p>A trained model, and audio made with it, are published together, and only once the model has passed a
+      release test that checks it does not sound like any volunteer. Nothing made with a model is published
+      before that. And only when the recordings of at least {{minimum_volunteers}} volunteers trained it, none of
+      whom gave more than {{maximum_share_percent}}% of the speech.</p>
     <p>Want to take part? Volunteers are invited; see <a href="{{volunteers_issue_url}}">Volunteer voices</a>, or
       write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
   </main>
