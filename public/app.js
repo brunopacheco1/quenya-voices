@@ -270,9 +270,10 @@ class App {
     setMessage("");
     const { intro, statements } = this.me.terms;
     const previous = this.me.consent;
-    $("consent-title").textContent = previous ? "The terms have changed" : "Before you record";
+    $("consent-title").textContent = !previous ? "Before you record"
+      : previous.consent_version === this.me.terms.version ? "Before you record again" : "The terms have changed";
     $("consent-intro").replaceChildren(...intro.map((text) => element("p", {}, ...withLinks(text))));
-    // one box for each statement, none ticked in advance; the last one is a choice of its own
+    // one box for each statement, none ticked in advance; all are needed to record
     const boxes = new Map(statements.map((statement) => [statement.id, element("input", { type: "checkbox", required: statement.required })]));
     $("statements").replaceChildren(...statements.map((statement) => element("label", {},
       boxes.get(statement.id), element("span", {}, ...withLinks(statement.text)))));
@@ -796,7 +797,9 @@ class App {
     const { consent } = this.me;
     $("account-email").textContent = this.me.email;
     $("account-accepted").textContent = !consent ? "not yet"
-      : `${dateAndTime(consent.accepted_at)}${this.needsConsent ? " (an earlier version of the terms)" : ""}`;
+      : `${dateAndTime(consent.accepted_at)}${!this.needsConsent ? ""
+        : consent.consent_version !== this.me.terms.version ? " (an earlier version of the terms)"
+          : " (without the consent to publishing the models, which recording needs)"}`;
     $("account-name-form").hidden = !consent;
     $("account-name").value = consent?.credit_name || "";
     // The choice about publishing the models is given under the current terms. Taking it back never waits for
@@ -818,6 +821,16 @@ class App {
     });
     if (!response.ok) return setMessage(await errorText(response), true);
     this.me.consent = await response.json();
+    if (!this.me.consent.accepted?.models) {
+      // Taken back: the recordings stay, and new ones wait until the terms are accepted again with this consent.
+      // It is given again under "The terms", like the other statements.
+      this.me.consent_current = false;
+      this.needsConsent = true;
+      this.showNav();
+      this.account();
+      return setMessage("Saved. We have e-mailed you a new receipt. Your recordings stay. To record again, accept "
+        + "the terms with this consent under \"The terms\".");
+    }
     if (this.needsConsent) this.account(); // taken back under earlier terms: it can be given again only under the current ones
     setMessage("Saved. We have e-mailed you a new receipt.");
   }

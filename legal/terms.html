@@ -29,9 +29,9 @@ SPDX-License-Identifier: Apache-2.0
 
     <h2>3. How your recordings are used</h2>
     <p>When you submit a recording for review, you give {{controller}} a free, worldwide, non-exclusive licence to
-      use it to train speech models and to publish audio made with them; and, only if you agreed to it
-      separately, to publish those models under the model licence below. The licence ends for all future use when
-      you delete your account, and for the models when you take that agreement back; section 5 says what happens
+      use it to train speech models, to publish audio made with them, and to publish those models under the model
+      licence below. Taking part needs all three. The licence ends for all future use when you delete your
+      account, and for the models when you take that agreement back; section 5 says what happens
       to what was already published. Recordings you never submit, or delete as a draft, are not licensed to anyone.
       A draft you do not record in for {{unused_draft_months}} months is deleted, and so is a recording a reviewer
       sent back that you do not record in for {{unused_redo_months}} months.</p>
@@ -56,7 +56,7 @@ SPDX-License-Identifier: Apache-2.0
         voice, and none of them gave more than {{maximum_share_percent}}% of the speech; with fewer, only if each
         of them agreed to it separately;</li>
       <li>we publish <b>audio first</b>. The <b>trained models themselves</b> are published only later: once they
-        have passed our release test, if every volunteer whose recordings trained them agreed to that, and under a
+        have passed our release test, if every volunteer whose recordings trained them still agrees to that, and under a
         licence that <b>forbids imitating real people</b> without their consent, and any deceptive use;</li>
       <li>a trained model that is <b>not published</b> is deleted at the latest {{unpublished_model_months}}
         months after its training, and {{replaced_model_days}} days after a newer model replaced it;</li>
@@ -71,7 +71,7 @@ SPDX-License-Identifier: Apache-2.0
     <h2>5. Withdrawing</h2>
     <p>You can download all your data, delete your drafts, and delete your account with all your recordings at any
       time under <i>My data</i>; there you can also take back only your agreement to the publication of the
-      models. When you delete your account, we delete your recordings from our storage at once and from its second
+      models. Your recordings then stay, and you can record again once you give it again. When you delete your account, we delete your recordings from our storage at once and from its second
       copy at its next nightly run, and leave them out of every training prepared afterwards (one that had
       already fetched its recordings, at most a day before it started, may still finish). (A draft you
       delete by itself stays in that second copy for up to {{backup_keep_days}} more days, in case it was deleted by a

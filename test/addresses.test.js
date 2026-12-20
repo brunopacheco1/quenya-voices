@@ -32,7 +32,7 @@ const SCRIPT = "id\ttext\tsource\tgloss\ns01_001\tAlla!\tbook\t\ns01_002\tAiya!\
 // What the page sends with every take: the checksum of the script it shows.
 const SHOWN = { "X-Script-Sha256": createHash("sha256").update(SCRIPT).digest("hex") };
 const DAY = 24 * 3600 * 1000;
-const AGREED = { accepted: { own_voice: true, training: true, terms: true } };
+const AGREED = { accepted: { own_voice: true, training: true, terms: true, models: true } };
 const goodTake = () => encodeWav(take([[0.4, "silence"], [1, "speech"], [0.6, "silence"]]), RATE);
 
 // The site's API over a folder as storage, encrypted as on the server. People sign in with the code e-mailed to

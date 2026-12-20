@@ -40,9 +40,10 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   download their own and publish them themselves. Before recording, volunteers tick four statements, each by
   itself (`src/consent.js`): that they are 18 or older and the voice is their own; their consent to the training,
   to the publication of audio made with the trained voices, and to the comparison of voices before a release;
-  that they accept the [Terms](legal/terms.html); and, as a choice, their consent to the publication of the
-  trained models themselves, which comes after audio and only once a model has passed the release test; they can
-  give it or take it back later under *My data*. The
+  that they accept the [Terms](legal/terms.html); and their consent to the publication of the trained models
+  themselves, which comes after audio and only once a model has passed the release test. All four are needed to
+  take part, because an open voice is the project's purpose. The last can be taken back by itself under *My data*:
+  the recordings then stay, for training and audio only, and new ones wait until it is given again. The
   [Privacy Notice](legal/privacy.html) is linked above the boxes. When those pages change, everyone accepts
   again before recording; *My data* and *Sign out* stay within reach without accepting anything. Each time, the
   site e-mails the volunteer a receipt: what they agreed to and when, a link to *My data* to withdraw, and their
@@ -71,7 +72,8 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   [progress page](legal/stats.html) shows the total accepted minutes against the training minimum, and the earliest
   first-training date.
 - **GDPR self-service** under *My data*: download everything as JSON, download all recordings as a ZIP, correct
-  the credited name, change the choice about publishing the models, and delete the account. Deleting removes
+  the credited name, take back (or give again) the consent to publishing the models, which taking part needs,
+  and delete the account. Deleting removes
   everything from the storage and ends the invitation. It also leaves a marker without the e-mail address (when,
   and why: withdrawn, invitation ended, or account not used), so that Quenya-TTS's
   `quenya_tts.volunteers download` deletes local copies too. If recordings of that volunteer had been accepted,
