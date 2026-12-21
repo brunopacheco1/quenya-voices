@@ -155,7 +155,8 @@ export function receiptMail(record, origin) {
       "That ends your consent and erases your recordings and their reviews, and leaves them out of every future "
         + "training. If a reviewer had accepted recordings of yours, we keep a proof of what you had agreed to and "
         + "when, without your e-mail address or name. If a published model learned from your recordings, we stop "
-        + "offering it within one month; copies that other people already have cannot be recalled. If you cannot "
+        + "offering it within one month. Audio we published with it stays published: it speaks with an artificial "
+        + "voice, not yours. Copies that other people already have cannot be recalled. If you cannot "
         + `sign in, write to ${site.contact_email} and we do it for you.`,
       "",
       "YOUR OTHER RIGHTS",
@@ -208,7 +209,8 @@ export function erasureMail(email, erased, { origin, by = "volunteer" } = {}) {
   // its record went before: with an earlier try of this deletion, or when the site had deleted the account
   const consent = erased.consent_gone_before ? `The record of your consent had already been deleted on ${dayUtc(erased.already_erased_at)}`
     : withdrawal ? "Your consent ended, and its record was deleted" : "The record of your consent";
-  const copies = "Copies that other people already have cannot be recalled.";
+  const copies = "Audio we published with that model stays published: it speaks with an artificial voice, not yours. "
+    + "Copies that other people already have cannot be recalled.";
   // the consent to publishing the models was taken back before this withdrawal: its month began then
   const modelsFirst = Boolean(erased.models_withdrawn_at)
     && Date.parse(erased.models_withdrawn_at) < Date.parse(erased.withdrawn_at || erased.deleted_at || erased.erased_at);
@@ -336,7 +338,8 @@ export function erasureNotice(erased) {
         + "every download leaves them out.",
       withdrawn
         ? `- If a published model learned from these recordings, stop offering it by ${dayUtc(oneMonthAfter(since).toISOString())}: `
-          + "the Privacy Notice promises one month. Copies that other people already have cannot be recalled."
+          + "the Privacy Notice promises one month. Audio published with it stays. Copies that other people already "
+          + "have cannot be recalled."
           + (erased.models_withdrawn_at && Date.parse(erased.models_withdrawn_at) < Date.parse(since)
             ? ` A model file must go earlier, by ${dayUtc(oneMonthAfter(erased.models_withdrawn_at).toISOString())}: this `
               + `person had taken back their consent to the publication of the models on ${dayUtc(erased.models_withdrawn_at)}.`
