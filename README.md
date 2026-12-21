@@ -55,11 +55,12 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   that does not fit the text are kept, flagged, and shown. Each take is uploaded as an uncompressed 48 kHz WAV,
   recorded with echo cancellation, noise suppression and automatic gain switched off. Volunteers can play every
   take back, redo it, stop, and go on later. Under each line there is a pronunciation hint in IPA from
-  Quenya-TTS's `quenya_g2p`, and *Listen* plays a computer reading if one was uploaded. Each take is kept with
-  the text of its line as the volunteer was shown it. For that, the page sends with every take the checksum of
-  the script it shows: a page that was opened before a release changed the script is asked to reload before it
-  can save a take. A draft nobody recorded in for `unused_draft_months` (12, in `site.json`) is deleted, and so
-  is a recording a reviewer sent back that nobody recorded in for `unused_redo_months` (12).
+  Quenya-TTS's `quenya_g2p`, and *Listen* plays a computer reading if one was uploaded. That reading is made
+  only by a published model: today the pretrained ToucanTTS model, which learned from no volunteer's recordings.
+  Each take is kept with the text of its line as the volunteer was shown it. For that, the page sends with every
+  take the checksum of the script it shows: a page that was opened before a release changed the script is asked
+  to reload before it can save a take. A draft nobody recorded in for `unused_draft_months` (12, in `site.json`)
+  is deleted, and so is a recording a reviewer sent back that nobody recorded in for `unused_redo_months` (12).
 - **Submissions.** A recording can be submitted complete or not; the page warns about missing lines. A submitted
   recording is locked. Recording the same session again starts a new, separate submission.
 - **Review.** Reviewers (the `REVIEWERS` e-mails) see a queue of submissions. They accept a recording, or send
@@ -355,7 +356,8 @@ checkout, inside its `.venv`.
   the folder to the shell that has the storage settings, and upload it:
   `python -m quenya_tts.volunteers references --session 1 -o ~/references --upload`. The upload makes no reading
   and loads no speech model, and it stops if a reading is missing. The reader does not start where the storage's
-  keys are set.
+  keys are set. The readings are always made with the pretrained multilingual ToucanTTS model, which no
+  volunteer's recordings trained: the command accepts no `--model`.
 - **Training data**: copy the five storage settings from `/etc/quenya-voices.env` (`STORAGE_ENDPOINT`,
   `STORAGE_REGION`, `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_KEY`) into a file only you can
   read, for example `~/.quenya-voices-storage.env` (`chmod 600`), on an encrypted disk. Do not type them after

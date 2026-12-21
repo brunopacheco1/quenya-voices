@@ -15,7 +15,8 @@
 //   recordings/<volunteer>/<recording>/recording.json   session, status (draft/submitted), dates
 //   recordings/<volunteer>/<recording>/<line id>.wav    the latest take of each line (a redo replaces it), with
 //                                                        the text it was read from
-//   reference/<line id>.wav                              TTS reading of a line for Listen (quenya_tts.volunteers)
+//   reference/<line id>.wav                              TTS reading of a line for Listen (quenya_tts.volunteers),
+//                                                        made only by a published model (the pretrained one)
 //   queue/<volunteer>/<recording>                        marker: submitted and waiting for a reviewer
 //   accepted/<volunteer>/<recording>                     marker: accepted, with its seconds of speech
 //   erasures/<volunteer>.json                            an account was deleted, when and why (withdrawn, ended,
