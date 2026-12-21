@@ -172,6 +172,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
     "I am 18 or older, and the voice I record is my own.",
     "Terms (http://localhost:8787/terms.html)", "Privacy Notice (http://localhost:8787/privacy.html)",
     'http://localhost:8787/#my-data (sign in, then "Delete my account")', "we stop offering it within one month",
+    "Audio we published with it stays published",
     "WHAT WE TOLD YOU", "I consent to my submitted recordings being used to train a public Quenya speech model",
     "a voiceprint", "anyone can use it", "cannot be recalled",
     "See and download everything", "Correct the name", "restrict", "object",
@@ -1355,7 +1356,7 @@ test("a consent to publishing models taken back under earlier terms stays on rec
   assert.doesNotMatch(notice, /may stay/);
   // and a receipt never says "it stays published" to someone who had taken that consent back
   const text = erasureMail("x@example.org", { erased_at: marker.erased_at, proof_kept: true, models_withdrawn_at: withdrawnAt }, { by: "inactive" }).text;
-  assert.doesNotMatch(text, /stays published/);
+  assert.doesNotMatch(text, /it stays published, because you did not withdraw/);
 });
 
 test("deleting again what was deleted before: a note without a proof gets a new date, the receipt says what went when", async () => {
