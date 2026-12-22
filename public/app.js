@@ -160,7 +160,12 @@ class Microphone {
   get settings() { return this.stream.getAudioTracks()[0]?.getSettings() || {}; }
 
   async start() {
-    await this.open();
+    try {
+      await this.open();
+    } catch (err) {
+      this.close(); // nothing stays half open, so that the next try starts from the beginning
+      throw err;
+    }
     await this.context.resume();
     this.chunks = [];
     this.node.port.postMessage("start");
@@ -203,9 +208,9 @@ class App {
     this.micChecked = false;
     this.noiseFloor = null;
     this.audio = new Audio();
-    this.state = "idle"; // idle | recording | finishing | saving
+    this.state = "idle"; // idle | opening | recording | finishing | saving
     this.recording = null; // {id, session, status, takes: Map(line id -> {checks, seconds}), lines}
-    this.takeUrls = new Map(); // line id -> object URL of this visit's or a fetched take
+    this.takeSounds = new Map(); // line id -> Blob of this visit's or a fetched take
     this.bind();
   }
 
@@ -225,7 +230,10 @@ class App {
     $("previous").onclick = () => this.move(-1);
     $("next").onclick = () => this.move(1);
     $("recheck").onclick = () => this.micCheck(() => this.openStudio(this.lineIndex));
-    $("check-back").onclick = () => (this.recording ? this.openSummary() : this.home());
+    $("check-back").onclick = () => {
+      this.mic.close();
+      this.openSummary();
+    };
     $("nav-home").onclick = () => this.state === "idle" && (this.needsConsent ? this.askConsent() : this.home());
     $("nav-account").onclick = () => this.state === "idle" && this.account();
     $("nav-invites").onclick = () => this.state === "idle" && this.invites();
@@ -306,6 +314,17 @@ class App {
     this.mic.close();
     this.recording = null;
     setMessage("");
+    show("loading"); // the page before needs this.recording: nothing on it may be used while the list loads
+    try {
+      await this.loadHome();
+    } catch (err) {
+      $("loading").hidden = true; // the error is shown as a message; the menu tries again
+      throw err;
+    }
+    if (!$("loading").hidden) show("home"); // unless another page was opened meanwhile
+  }
+
+  async loadHome() {
     const { recordings } = await apiJson("/api/recordings");
     const body = $("recordings").tBodies[0];
     body.replaceChildren(...recordings.map((recording) => {
@@ -321,19 +340,16 @@ class App {
     }));
     $("recordings").hidden = recordings.length === 0;
     $("no-recordings").hidden = recordings.length > 0;
-    const submittedCount = (session) => recordings.filter((r) => r.session === session && r.status === "submitted").length;
-    const drafts = new Set(recordings.filter((r) => r.status === "draft").map((r) => r.session));
+    const notes = { draft: "draft open", submitted: "waiting for review", redo: "lines to redo", accepted: "accepted" };
     $("new-session").replaceChildren(...this.sessions.map(([session]) => {
-      const notes = [drafts.has(session) ? "draft open" : "", submittedCount(session) ? `submitted ${submittedCount(session)}×` : ""];
-      const note = notes.filter(Boolean).join(", ");
-      return new Option(note ? `${session} (${note})` : String(session), session);
+      const mine = recordings.filter((r) => r.session === session).map((r) => notes[r.status]);
+      return new Option(mine.length ? `${session} (${[...new Set(mine)].join(", ")})` : String(session), session);
     }));
-    const next = this.sessions.find(([session]) => !drafts.has(session) && !submittedCount(session));
+    const next = this.sessions.find(([session]) => !recordings.some((r) => r.session === session));
     if (next) $("new-session").value = next[0];
     await this.showContribution();
     $("reviewer-home").hidden = !this.me.reviewer;
     if (this.me.reviewer) await this.reviewerHome();
-    show("home");
   }
 
   async showContribution() {
@@ -385,8 +401,7 @@ class App {
 
   async openRecording(id) {
     const recording = await apiJson(`/api/recordings/${id}`);
-    for (const url of this.takeUrls.values()) URL.revokeObjectURL(url);
-    this.takeUrls.clear();
+    this.takeSounds.clear();
     const lines = this.sessions.find(([session]) => session === recording.session)[1];
     const recordable = recordableIds(recording);
     this.recording = {
@@ -403,7 +418,7 @@ class App {
 
   async deleteDraft() {
     const count = this.recording.takes.size;
-    if (!window.confirm(`Delete this draft${count ? ` and its ${count} takes` : ""}? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete this draft${count ? ` and its ${plural(count, "take")}` : ""}? This cannot be undone.`)) return;
     const response = await api(`/api/recordings/${this.recording.id}`, { method: "DELETE" });
     if (!response.ok) return setMessage(await errorText(response), true);
     await this.home();
@@ -479,7 +494,7 @@ class App {
       const missing = recording.lines.length - recording.lines.filter((line) => recording.takes.has(line.id)).length;
       if (missing) warnings.push(`${missing} of the ${recording.lines.length} lines have no recording yet. They will stay missing in this submission: to record them later you would start a new recording.`);
     }
-    const flagged = [...recording.takes.values()].filter((take) => take.checks).length;
+    const flagged = recording.studioLines.filter((line) => recording.takes.get(line.id)?.checks).length;
     if (flagged) warnings.push(`${plural(flagged, "take")} with warnings from the automatic checks; the reviewer may send them back.`);
     const question = [...warnings, "Submit this recording for review? It is locked while it waits for the review."].join("\n\n");
     if (!window.confirm(question)) return;
@@ -515,6 +530,8 @@ class App {
         $("check-start").disabled = true;
         $("check-results").replaceChildren();
         $("check-continue").hidden = true;
+        // Leaving this page closes the microphone: then the check ends here, quietly.
+        const { closes } = this.mic;
         try {
           await this.mic.start();
         } catch (err) {
@@ -522,8 +539,7 @@ class App {
           $("check-start").disabled = false;
           return;
         }
-        // the microphone is closed when the volunteer leaves this page: then the check ends here, quietly
-        const { closes } = this.mic;
+        if (this.mic.closes !== closes) return this.mic.close(); // left while it was being opened
         $("check-step").textContent = "Stay quiet… measuring the room.";
         const silence = await this.mic.stop(3);
         if (this.mic.closes !== closes) return;
@@ -561,9 +577,9 @@ class App {
       then();
     };
     if (hasErrors(problems)) {
-      $("check-step").textContent = "Please fix the problem above and check again before recording.";
+      $("check-step").textContent = "Please fix the problem below and check again before recording.";
     } else if (problems.length) {
-      $("check-step").textContent = "You can record, but fixing the notes above will make your recordings better.";
+      $("check-step").textContent = "You can record, but fixing the notes below will make your recordings better.";
       $("check-continue").hidden = false;
       $("check-continue").onclick = go;
     } else {
@@ -605,11 +621,11 @@ class App {
     const review = redo && recording.review?.[line.id];
     $("line-redo").textContent = review ? `Reviewer: ${this.me.reasons[review.reason]}. “${review.note}”` : "";
     const busy = this.state !== "idle";
-    $("record").textContent = { recording: "Stop", finishing: "Finishing…", saving: "Checking…" }[this.state]
+    $("record").textContent = { opening: "Opening…", recording: "Stop", finishing: "Finishing…", saving: "Checking…" }[this.state]
       || (take ? "Record again" : "Record");
     $("record").classList.toggle("recording", this.state === "recording");
     $("record").classList.toggle("primary", this.state !== "recording");
-    $("record").disabled = this.state === "finishing" || this.state === "saving";
+    $("record").disabled = busy && this.state !== "recording";
     $("play").disabled = busy || !take;
     $("listen").disabled = busy;
     $("previous").disabled = busy || this.lineIndex === 0;
@@ -631,9 +647,13 @@ class App {
   async toggleRecording() {
     if (this.state === "idle") {
       this.stopAudio();
+      this.state = "opening";
+      this.render();
       try {
         await this.mic.start();
       } catch (err) {
+        this.state = "idle";
+        this.render();
         setMessage(`The microphone could not be opened (${err.message}). Allow microphone access for this site and try again.`, true);
         return;
       }
@@ -670,7 +690,11 @@ class App {
         body: wav,
       });
     } catch (err) {
-      if (err instanceof SignedOut) return;
+      if (err instanceof SignedOut) {
+        this.state = "idle"; // or the browser asks "Leave site?" when the page reloads after the sign-in
+        this.mic.close();
+        return setMessage("Your sign-in has expired and the last take was NOT saved. Sign in, then record it again.", true);
+      }
       return done(`The take was NOT saved (${err.message}). Record it again.`, true);
     }
     if (!response.ok) {
@@ -682,7 +706,7 @@ class App {
     const saved = await response.json();
     this.recording.takes.set(line.id, { id: line.id, checks: saved.checks, seconds: metrics.seconds });
     if (this.recording.status === "redo" && !this.recording.redone.includes(line.id)) this.recording.redone.push(line.id);
-    this.setTakeUrl(line.id, new Blob([wav], { type: "audio/wav" }));
+    this.takeSounds.set(line.id, new Blob([wav], { type: "audio/wav" }));
     if (problems.length) {
       return done(`Saved (${seconds} s), but: ${problems.map((p) => p.message).join(" ")}`, true);
     }
@@ -762,7 +786,7 @@ class App {
     const count = this.reviewing.decisions.size;
     $("review-accept").disabled = count > 0;
     $("review-redo").disabled = count === 0;
-    $("review-redo").textContent = count ? `Send ${count} line${count === 1 ? "" : "s"} back for redo` : "Send lines back for redo";
+    $("review-redo").textContent = count ? `Send ${plural(count, "line")} back for redo` : "Send lines back for redo";
   }
 
   async sendReview(decision) {
@@ -819,7 +843,7 @@ class App {
       const files = [{ name: "my-data.json", bytes: new TextEncoder().encode(JSON.stringify(data, null, 2)) }];
       const takes = data.recordings.flatMap((recording) => recording.takes.map((take) => ({ recording, take })));
       for (const [index, { recording, take }] of takes.entries()) {
-        setMessage(`Collecting your recordings: ${index + 1} of ${takes.length}…`);
+        setMessage(`Collecting your recordings: take ${index + 1} of ${takes.length}…`);
         const response = await api(take.url);
         if (!response.ok) throw new Error(await errorText(response));
         files.push({ name: `session-${recording.session}-${recording.id}/${take.id}.wav`, bytes: new Uint8Array(await response.arrayBuffer()) });
@@ -831,7 +855,7 @@ class App {
       link.remove();
       // the browser has the file by now: do not keep a second copy of every recording in this tab
       setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
-      setMessage(`Downloaded ${takes.length} recordings.`);
+      setMessage(`Downloaded ${plural(takes.length, "take")}.`);
     } catch (err) {
       if (!(err instanceof SignedOut)) setMessage(`The download failed: ${err.message}`, true);
     } finally {
@@ -941,40 +965,43 @@ class App {
 
   stopAudio() {
     this.audio.pause();
+    this.audio = new Audio(); // a new one, so that play() sees that it was stopped
   }
 
-  setTakeUrl(id, blob) {
-    if (this.takeUrls.has(id)) URL.revokeObjectURL(this.takeUrls.get(id));
-    this.takeUrls.set(id, URL.createObjectURL(blob));
-  }
-
-  async play(url) {
+  // Plays the sound (a Blob) that load() gives. Nothing is played if, meanwhile, a recording was started, the page
+  // was left or something else was played: each of them calls stopAudio().
+  async play(load) {
     this.stopAudio();
-    this.audio = new Audio(url);
+    const { audio } = this;
+    const sound = await load();
+    if (!sound || this.audio !== audio) return;
+    if (this.soundUrl) URL.revokeObjectURL(this.soundUrl);
+    this.soundUrl = URL.createObjectURL(sound);
+    audio.src = this.soundUrl;
     try {
-      await this.audio.play();
+      await audio.play();
     } catch (err) {
-      setMessage(`Could not play the audio (${err.message}).`, true);
+      if (this.audio === audio) setMessage(`Could not play the audio (${err.message}).`, true);
     }
   }
 
-  async playTake(id) {
-    if (!this.takeUrls.has(id)) {
-      const response = await api(`/api/recordings/${this.recording.id}/takes/${id}`);
-      if (!response.ok) return setMessage(await errorText(response), true);
-      this.setTakeUrl(id, await response.blob());
-    }
-    await this.play(this.takeUrls.get(id));
+  playTake(id) {
+    return this.play(async () => {
+      if (!this.takeSounds.has(id)) {
+        const response = await api(`/api/recordings/${this.recording.id}/takes/${id}`);
+        if (!response.ok) return setMessage(await errorText(response), true);
+        this.takeSounds.set(id, await response.blob());
+      }
+      return this.takeSounds.get(id);
+    });
   }
 
-  // Plays audio the server does not let the browser keep (no-store): fetched into memory, and dropped again when
-  // the next one is played.
-  async playFetched(path, hint = "") {
-    const response = await api(path);
-    if (!response.ok) return setMessage(`${await errorText(response)}${hint}`, !hint);
-    if (this.fetchedUrl) URL.revokeObjectURL(this.fetchedUrl);
-    this.fetchedUrl = URL.createObjectURL(await response.blob());
-    await this.play(this.fetchedUrl);
+  // Plays audio the server does not let the browser keep (no-store): it is dropped when the next one is played.
+  playFetched(path, hint = "") {
+    return this.play(async () => {
+      const response = await api(path);
+      return response.ok ? response.blob() : setMessage(`${await errorText(response)}${hint}`, !hint);
+    });
   }
 
   async listen(id) {
@@ -985,7 +1012,7 @@ class App {
     if ($("studio").hidden) return;
     if (event.target.closest("input, select, textarea") || event.ctrlKey || event.metaKey || event.altKey) return;
     const actions = {
-      " ": () => !$("record").disabled && this.toggleRecording(),
+      " ": () => !event.repeat && !$("record").disabled && this.toggleRecording(),
       p: () => !$("play").disabled && this.playTake(this.line.id),
       l: () => !$("listen").disabled && this.listen(this.line.id),
       ArrowLeft: () => this.move(-1),

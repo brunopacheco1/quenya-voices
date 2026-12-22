@@ -1,10 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Bruno Pacheco (https://bruno.pacheco.lu)
 // SPDX-License-Identifier: Apache-2.0
 
-// Sends the sign-in codes and the receipts (of consent, and of the deletion of an account), through the SMTP server in SMTP_HOST (with SMTP_PORT, SMTP_USER, SMTP_PASSWORD and
-// MAIL_FROM). Without SMTP_HOST, for local development only, the e-mail is printed instead.
+// Sends every e-mail of the site (sign-in codes, receipts, notices) through the SMTP server in SMTP_HOST, with
+// SMTP_PORT, SMTP_USER, SMTP_PASSWORD and MAIL_FROM. Without SMTP_HOST, for local development only, the e-mail is
+// printed instead.
 
 import nodemailer from "nodemailer";
+
+import { listed } from "./invites.js";
 
 export function mailerFromEnvironment(env) {
   if (!env.SMTP_HOST) {
@@ -27,10 +30,11 @@ export function mailerFromEnvironment(env) {
 // Tells the admins (ADMINS) something by e-mail: numbers and error codes only, never an address or a name.
 // Never throws: what cannot be sent is logged with the error's code.
 export async function tellAdmins(env, sendMail, subject, text) {
-  const admins = (env.ADMINS || "").split(",").map((entry) => entry.trim()).filter(Boolean);
-  try {
-    for (const to of admins) await sendMail({ to, subject, text });
-  } catch (err) {
-    console.error(`the admins could not be told by e-mail: ${err?.code || err?.name || "error"}`);
+  for (const to of listed(env.ADMINS)) {
+    try {
+      await sendMail({ to, subject, text });
+    } catch (err) {
+      console.error(`an admin could not be told by e-mail: ${err?.code || err?.name || "error"}`);
+    }
   }
 }

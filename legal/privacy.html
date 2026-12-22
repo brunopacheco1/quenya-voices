@@ -25,7 +25,7 @@ SPDX-License-Identifier: Apache-2.0
     <p>The controller is {{controller}}, {{controller_address}} ({{website}}). Contact for anything about your
       data: <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
     <p>You do not have to give us any data. But to record you need an e-mail address and your consent to training
-      a public speech model, which you give when you accept the terms. The name to credit you by is optional.</p>
+      a public speech model, which you give before you record. The name to credit you by is optional.</p>
 
     <h2>What data, why, and on what legal basis</h2>
     <div class="table-wrap">
@@ -33,9 +33,12 @@ SPDX-License-Identifier: Apache-2.0
         <thead><tr><th scope="col">Data</th><th scope="col">Why</th><th scope="col">Legal basis</th><th scope="col">How long</th></tr></thead>
         <tbody>
           <tr><td>What you write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>: to ask for an
-            invitation, or about your data</td><td>To invite you and to answer you.</td><td>Our legitimate interest
+            invitation, or about your data. The e-mail we send you from there before we publish a model trained on your
+            recordings</td><td>To invite you and to answer you. To tell you in time to withdraw.</td><td>Our legitimate interest
             in answering you (GDPR art. 6(1)(f)); for requests about your data, a legal obligation
-            (art. 6(1)(c), art. 12).</td><td>Deleted {{request_email_months}} months after our last answer.</td></tr>
+            (art. 6(1)(c), art. 12); for the e-mail before a model is published, your consent
+            (art. 6(1)(a)).</td><td>Deleted {{request_email_months}} months after our last answer. The e-mail before a
+            model is published: {{request_email_months}} months after we sent it.</td></tr>
           <tr><td>Your e-mail address, and the date you were invited</td><td>To invite you, let you sign in, send
             you the receipts of your consent and of the deletion of your account, and contact you about your
             recordings. It is never published and
@@ -114,33 +117,42 @@ SPDX-License-Identifier: Apache-2.0
       is deleted (see <i>Your rights</i> below). A job that failed is tried again every day, and the site tells
       us when one fails.</p>
     <h2>When recordings are used, and what is published</h2>
-    <p>Recordings are used to train a speech model only if you gave your consent to it (when you accepted the
-      terms) and a reviewer accepted them, and only once the accepted recordings of all volunteers together
-      reach {{minimum_training_minutes}} minutes of speech. The first training starts no earlier than
-      {{training_wait_days}} days after that minimum is reached. A recording is used only once it has been accepted
-      for {{recording_wait_days}} days, so you always have time to check your data or ask for erasure. The current
-      totals are public on the <a href="stats.html">progress page</a>.</p>
-
-    <p>We publish a trained model, and audio made with it, together, and only once the model has passed our
-      release test. Nothing made with a model is published before that, and if a model never passes, nothing made
-      with it is published. The model speaks with an artificial voice, not yours. We publish it only when the
-      recordings of at least {{minimum_volunteers}} volunteers trained it and none of them gave more than
-      {{maximum_share_percent}}% of the speech; with fewer, only if each of them agreed to it separately. The
-      release test: audio made with the model must not sound like any volunteer, and the model must not imitate the
-      volunteers clearly better than people whose recordings it never heard. The audio made for that test is
-      never published.</p>
-    <p>A public model is the purpose of this project. When you consent, you agree that a model trained with your
-      recordings is published openly, and that anyone can download it and use it, under a licence that forbids
-      imitating real people. A published model cannot be recalled. To withdraw your consent, delete your account
-      (see <i>Your rights</i>).</p>
+    <p>We use a recording for training only when all of this is true:</p>
+    <ul>
+      <li>you gave your consent, and a reviewer accepted the recording;</li>
+      <li>it was accepted at least {{recording_wait_days}} days ago, so you have time to check your data or delete your
+        account;</li>
+      <li>the accepted recordings of all volunteers together reached {{minimum_training_minutes}} minutes of speech.
+        The first training starts no earlier than {{training_wait_days}} days after that. The
+        <a href="stats.html">progress page</a> shows the current totals.</li>
+    </ul>
+    <p>A public model is the purpose of this project. We publish a trained model openly: anyone can download it and use
+      it, under a licence that forbids imitating real people. It speaks with an artificial voice, not yours. A
+      published model cannot be taken back.</p>
+    <p>We publish a model, and audio made with it, together, and only when:</p>
+    <ul>
+      <li>it passed our <b>release test</b>: audio made with it must not sound like any volunteer, and it must not
+        imitate the volunteers clearly better than people whose recordings it never heard. If a model never passes,
+        nothing made with it is published. The audio made for the test is never published;</li>
+      <li>at least {{minimum_volunteers}} volunteers trained it, and none of them gave more than
+        {{maximum_share_percent}}% of the speech; with fewer, only if each of them agreed to it separately.</li>
+    </ul>
+    <p>Before we publish any model trained on your recordings, we e-mail you the results of its release test and
+      the planned date, at least 30 days ahead, so that you can still withdraw: delete your account, or write to us
+      if you cannot sign in. If you withdraw, we do not publish that model. If we had already deleted your account
+      ourselves (because nobody used it, or because we ended its invitation), we no longer have your address and
+      cannot tell you. You can still write to us to withdraw.</p>
 
     <p><b>The comparison of voices.</b> Before anything is published, a speaker-recognition model computes numbers
       that describe the sound of each volunteer's voice (a voiceprint) from their accepted recordings, and compares
       them with the artificial voice and with audio made by the model. If they are close, nothing is published.
-      This is done only to make sure that what we publish does not sound like you. The voiceprints are computed on
-      the training computer and not kept; only the result (how close the closest one was, and how many volunteers
+      This is done only to make sure that what we publish does not sound like you. These voiceprints are computed
+      on the training computer and not kept; only the result (how close the closest one was, and how many volunteers
       were compared) is written down. Because such use of a voice counts as biometric data, we do it only with your
       explicit consent (art. 9(2)(a)).</p>
+    <p>The training itself also computes voiceprints, to tell the model which voice it is hearing. They are not used to
+      recognise anyone. They stay with the temporary copies made for the training, and a model that is not published
+      can hold one of them. They are never published.</p>
 
     <p>Our own tools mark all audio they make with an inaudible watermark and a label that says it is AI-generated.
       Published models are licensed so that imitating real people, and removing the mark, are forbidden. Someone
@@ -168,8 +180,8 @@ SPDX-License-Identifier: Apache-2.0
         so that a fault does not lose your recordings. The copy holds the same encrypted files and nothing else;
         the key that opens them is never sent there.</li>
       <li><b>{{mail_provider}}</b> sends our e-mails, as our processor: your sign-in codes, the receipts of
-        your consent and of the deletion of your account, and the e-mails about an account nobody uses or an
-        invitation that was ended. It receives your e-mail address, the codes, and what those e-mails say (the date
+        your consent and of the deletion of your account, and the e-mails about an unused account, an
+        ended invitation or a change of your e-mail address. It receives your e-mail address, the codes, and what those e-mails say (the date
         and wording of your consent and the name you want to be credited by; the date of a deletion and what is
         still kept), nothing else. It keeps a list of the e-mails it sent you for us (with their subject lines,
         such as "your receipt" or "your sign-in code", but not their text) for one month, the shortest time it
@@ -178,8 +190,8 @@ SPDX-License-Identifier: Apache-2.0
         European Commission's standard contractual clauses and, for the United States, the EU-US Data Privacy
         Framework.</li>
       <li><b>{{mailbox_provider}}</b> hosts the mailbox <a href="mailto:{{contact_email}}">{{contact_email}}</a>,
-        as our processor: it holds what you write to us there, and our answers. The European Commission has found
-        that Switzerland protects personal data adequately.</li>
+        as our processor: it holds what you write to us there, our answers, and the e-mail we send you
+        before a model is published. The European Commission has found that Switzerland protects personal data adequately.</li>
       <li><b>Reviewers</b> hear your submitted recordings while they wait for review, and see the name you want
         to be credited by, but not your e-mail address. For now the only reviewer is {{controller}}, who also
         runs the site and, to invite people, sees the e-mail addresses of everyone invited. If other reviewers
@@ -240,8 +252,8 @@ SPDX-License-Identifier: Apache-2.0
         still finish); the mail provider's list of the e-mails it sent you is gone within a month. Should our
         storage fail while we delete, your consent and your sign-ins end at once all the same; the site tries
         again every day until the rest is deleted, the second copy follows at the latest {{backup_keep_days}} days
-        after that, and your receipt says so. If a published model learned
-        from your recordings, we stop offering it within one month and train the next one without them. Audio we
+        after that, and your receipt says so. If a model learned from your recordings
+        and is not published yet, we do not publish it. If it is already published, we stop offering it within one month and train the next one without them. Audio we
         published with that model stays published: it speaks with an artificial voice, not yours. And this cannot
         reach what other people already hold: copies of a published model, audio made with it, and a release that
         credits you by name;</li>
@@ -253,8 +265,9 @@ SPDX-License-Identifier: Apache-2.0
       you can answer by e-mail.</p>
     <p>When we delete an account ourselves, because nobody used it or because we ended its invitation, you have
       not withdrawn your consent: a model that is already published and learned from your recordings stays
-      published, and the next one is trained without them. You can still ask us to stop offering it; we then do
-      so within one month.</p>
+      published, and the next one is trained without them. A model that already learned from them and is not published
+      yet may still be published. You can still ask us not to publish it, or to stop offering it; we stop offering a
+      published model within one month.</p>
     <p>For anything else, write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>. We answer within one
       month. You can also complain to a data protection authority, in Luxembourg the
       <a href="{{supervisory_authority_url}}">{{supervisory_authority}}</a>, or the one where you live or work.</p>

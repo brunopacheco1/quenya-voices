@@ -22,6 +22,7 @@
 // for would otherwise go unseen. The e-mails and the log hold numbers and the error only.
 
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import { mailerFromEnvironment, tellAdmins as tell } from "./src/mail.js";
 import { mirror, restore } from "./src/mirror.js";
@@ -44,9 +45,12 @@ export async function run(storage, copy, [command, ...rest], { markKey } = {}) {
     return { line: `${command === "check" ? "a run would give" : "second copy"}: ${numbers(result)}`, warning: result.warning, notice };
   }
   if (command === "restore") {
-    const at = rest.includes("--lost-at") ? Date.parse(rest[rest.indexOf("--lost-at") + 1]) : null;
+    // strict: an option it does not know stops it (a mistyped --check must not start a real restore)
+    const { values: { check, "lost-at": time } } = parseArgs({
+      args: rest, options: { check: { type: "boolean", default: false }, "lost-at": { type: "string" } },
+    });
+    const at = time === undefined ? null : Date.parse(time);
     if (Number.isNaN(at)) throw new Error(USAGE);
-    const check = rest.includes("--check");
     const result = await restore(storage, copy, { lostAt: at, check });
     return { line: `${check ? "a restore would bring back" : "brought back into the storage"}: ${result.restored} objects`
       + (result.left_out ? ` (${result.left_out} left out: deleted before the loss)` : "") };
@@ -55,15 +59,7 @@ export async function run(storage, copy, [command, ...rest], { markKey } = {}) {
 }
 
 async function tellAdmins(env, subject, text) {
-  if (!env.SMTP_HOST) return;
-  let send;
-  try {
-    send = mailerFromEnvironment(env);
-  } catch (err) {
-    console.error(`the admins could not be told by e-mail: ${err?.code || err?.name || "error"}`);
-    return;
-  }
-  await tell(env, send, subject, text);
+  if (env.SMTP_HOST) await tell(env, mailerFromEnvironment(env), subject, text);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

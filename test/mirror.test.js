@@ -277,6 +277,7 @@ test("mirror.js: run, check and restore say what they did, in numbers only", asy
   assert.equal((await run(fresh, copy, ["restore", "--check"])).line, "a restore would bring back: 1 objects");
   assert.equal((await run(fresh, copy, ["restore", "--lost-at", "2026-12-07T10:00:00Z"])).line, "brought back into the storage: 1 objects");
   await assert.rejects(run(storage, copy, ["restore", "--lost-at", "yesterday"]), /usage/);
+  await assert.rejects(run(fresh, copy, ["restore", "--chek"]), /Unknown option/);
   await assert.rejects(run(storage, copy, ["delete"]), /usage/);
 
   // a run that followed deleted accounts says how many, for the admins

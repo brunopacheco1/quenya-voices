@@ -11,7 +11,9 @@ Thank you for wanting to help! The project is coordinated by Bruno Pacheco
 
 ## Ways to help
 
-- **Record your voice.** Ask for an invitation in the [Volunteer voices](https://github.com/brunopacheco1/quenya-voices/issues/7) issue.
+- **Record your voice.** Send the e-mail address you want to sign in with to <privacy@pacheco.lu>. The
+  [Volunteer voices](https://github.com/brunopacheco1/quenya-voices/issues/7) issue says what recording involves.
+  Never post your e-mail address there: it is public.
 - **Report a problem** with the site: open an issue saying what you did, what you expected, and your browser
   and microphone. Never paste recordings, e-mail addresses or other personal data into an issue.
 - **Improve the code or the texts** with a pull request.

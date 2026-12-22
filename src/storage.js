@@ -31,6 +31,21 @@ function stored(key, bytes, customMetadata) {
   };
 }
 
+// The object with this name, read as JSON, or null. env.TAKES is the site's storage.
+export const readJson = async (env, key) => (await (await env.TAKES.get(key))?.json()) ?? null;
+
+// Every object whose name starts with prefix, over all the pages of the listing.
+export async function listAll(env, prefix, options = {}) {
+  const objects = [];
+  let cursor;
+  do {
+    const page = await env.TAKES.list({ prefix, cursor, ...options });
+    objects.push(...page.objects);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return objects;
+}
+
 // Runs fn over items, at most limit at a time.
 async function mapLimited(items, limit, fn) {
   const results = new Array(items.length);

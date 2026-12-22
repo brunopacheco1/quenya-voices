@@ -28,14 +28,13 @@
 
 import { oneAtATime } from "./background.js";
 import { invitations } from "./invites.js";
-import { pseudonym } from "./storage.js";
+import { listAll, pseudonym, readJson } from "./storage.js";
 
 export const VOLUNTEER_ID = /^[0-9a-f]{16}$/;
 const TIED = "config/addresses.json";
 const AT_ONCE = 8;
 
 const clean = (email) => (typeof email === "string" ? email.trim().toLowerCase() : "");
-const readJson = async (env, key) => (await (await env.TAKES.get(key))?.json()) ?? null;
 
 // The name of the object that ties this address to its volunteer.
 export async function addressKey(env, email) {
@@ -84,12 +83,7 @@ export async function forgetAddress(env, email) {
 // Every object that ties an address: [{key, volunteer}].
 async function ties(env) {
   const found = [];
-  let cursor;
-  do {
-    const page = await env.TAKES.list({ prefix: "addresses/", cursor });
-    for (const { key } of page.objects) found.push({ key, volunteer: await tiedTo(env, key) });
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
+  for (const { key } of await listAll(env, "addresses/")) found.push({ key, volunteer: await tiedTo(env, key) });
   return found;
 }
 
@@ -106,14 +100,7 @@ export async function reachedIds(env) {
 
 // Every consent record: [{volunteer, email}] (email: the address it names, or undefined).
 async function consents(env) {
-  const keys = [];
-  let cursor;
-  do {
-    const page = await env.TAKES.list({ prefix: "volunteers/", cursor });
-    keys.push(...page.objects.map((object) => object.key));
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  const records = keys.map((key) => key.split("/"))
+  const records = (await listAll(env, "volunteers/")).map(({ key }) => key.split("/"))
     .filter((parts) => parts.length === 3 && VOLUNTEER_ID.test(parts[1]) && parts[2] === "consent.json");
   const found = [];
   for (let i = 0; i < records.length; i += AT_ONCE) {
@@ -160,7 +147,7 @@ async function resolve(env, email, create) {
     const meanwhile = await tiedTo(env, key);
     if (meanwhile) return meanwhile;
     const volunteer = (await lostAccountOf(env, email)) || (create ? newId() : null);
-    if (volunteer) await env.TAKES.put(key, JSON.stringify({ volunteer, since: new Date().toISOString() }));
+    if (volunteer) await tieAddress(env, email, volunteer);
     return volunteer;
   });
 }

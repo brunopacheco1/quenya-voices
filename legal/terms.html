@@ -58,6 +58,10 @@ SPDX-License-Identifier: Apache-2.0
       <li>we publish a <b>trained model and audio made with it together</b>, and nothing made with a model
         before it: only once the model has passed our release test, and under a licence that <b>forbids imitating
         real people</b> without their consent, and any deceptive use;</li>
+      <li>before we publish any model trained on your recordings, we <b>e-mail you</b> the results of its
+        release test and the planned date, at least 30 days ahead. If you withdraw then, we do not publish that model.
+        We cannot tell you if we had already deleted your account ourselves: see the
+        <a href="privacy.html">Privacy Notice</a>;</li>
       <li>a trained model that is <b>not published</b> is deleted at the latest {{unpublished_model_months}}
         months after its training, and {{replaced_model_days}} days after a newer model replaced it;</li>
       <li><b>our own tools mark everything they produce</b> with an inaudible watermark and a label saying it is
@@ -69,17 +73,22 @@ SPDX-License-Identifier: Apache-2.0
       licence forbids it.</p>
 
     <h2>5. Withdrawing</h2>
-    <p>You can download all your data, delete your drafts, and delete your account with all your recordings at any
-      time under <i>My data</i>. When you delete your account, we delete your recordings from our storage at once and from its
-      second copy at its next nightly run, and leave them out of every training prepared afterwards (one that had
-      already fetched its recordings, at most a day before it started, may still finish). (A draft you
-      delete by itself stays in that second copy for up to {{backup_keep_days}} more days, in case it was deleted by a
-      fault.) Should our storage fail at that moment, your consent ends all the same, the site tries again every
-      day until the rest is deleted, and your receipt says so. If a published model learned from your recordings,
-      we stop offering it within one month and train the next one without them. Audio we published with that model
-      stays published: it speaks with an artificial voice, not yours. And this cannot reach what other people
-      already hold: copies of a published model, audio made with it, a release that credits you by name, and
-      copies you published yourself. See the <a href="privacy.html">Privacy Notice</a>.</p>
+    <p>You can leave at any time: delete your account under <i>My data</i>, or write to
+      <a href="mailto:{{contact_email}}">{{contact_email}}</a>. Under <i>My data</i> you can also download all your data
+      and recordings first. When you delete your account:</p>
+    <ul>
+      <li>your consent ends at once, and we delete your recordings from our storage and from its second copy. The
+        <a href="privacy.html">Privacy Notice</a> says how long each step can take;</li>
+      <li>no training prepared after that uses your recordings. One that had already fetched them, at most a day
+        before it started, may still finish;</li>
+      <li>if a model learned from your recordings and is not published yet, we do not publish it. If it is already
+        published, we stop offering it within one month and train the next one without them;</li>
+      <li>audio we published with that model stays published: it speaks with an artificial voice, not yours;</li>
+      <li>we cannot take back what other people already have: copies of a published model, audio made with it, a
+        release that credits you by name, and copies you published yourself.</li>
+    </ul>
+    <p>You can also delete a single draft. It can stay in the second copy for up to {{backup_keep_days}} more days, in
+      case it was deleted by a fault.</p>
 
     <h2>6. Using the site</h2>
     <p>Your account goes with the e-mail address you sign in with. Only we can change that address, and only when

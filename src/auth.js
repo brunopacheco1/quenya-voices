@@ -33,11 +33,11 @@
 //                                         ends accounts nobody uses (removeInactive in worker.js)
 // Only hashes of the codes and tokens are stored.
 
-import { idle, later, oneAtATime } from "./background.js";
+import { later, oneAtATime } from "./background.js";
 import { erasureOf, isAfter } from "./erasures.js";
 import { invitations, isPrivileged, validEmail } from "./invites.js";
 import { findVolunteer, inTurnOf, volunteerId, volunteerOf } from "./addresses.js";
-import { pseudonym } from "./storage.js";
+import { listAll, pseudonym, readJson } from "./storage.js";
 
 // On HTTPS the cookie's name starts with __Host-: browsers then only accept it from this very site, over HTTPS,
 // so another site under the same domain (anything.pacheco.lu) cannot plant a session of its own here. Local
@@ -104,7 +104,6 @@ function cookie(request, name) {
   return null;
 }
 
-const readJson = async (env, key) => (await (await env.TAKES.get(key))?.json()) ?? null;
 const writeJson = (env, key, value) => env.TAKES.put(key, JSON.stringify(value));
 
 const https = (request) => new URL(request.url).protocol === "https:";
@@ -152,8 +151,6 @@ export async function volunteerEmail(request, env, now = Date.now()) {
 export function signedInVolunteer(request, env, email) {
   return devSignIn(request, env) ? volunteerId(env, email) : volunteerOf(env, email);
 }
-
-export { idle };
 
 // Answers at once, the same for everyone, and only then looks the address up and sends the code: see sendCode.
 // Returns {status, body}.
@@ -275,15 +272,10 @@ export async function signOut(env, request) {
 async function sessionRecords(env, email) {
   const target = normalize(email);
   const found = [];
-  let cursor;
-  do {
-    const page = await env.TAKES.list({ prefix: "auth/sessions/", cursor });
-    for (const object of page.objects) {
-      const record = await readJson(env, object.key);
-      if (record?.email === target) found.push({ key: object.key, created_at: record.created_at, expires_at: record.expires_at });
-    }
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
+  for (const { key } of await listAll(env, "auth/sessions/")) {
+    const record = await readJson(env, key);
+    if (record?.email === target) found.push({ key, created_at: record.created_at, expires_at: record.expires_at });
+  }
   return found;
 }
 
@@ -310,36 +302,22 @@ export async function endSessions(env, email) {
 export async function sessionOwners(env) {
   const found = [];
   const owners = new Map(); // address -> id: asked once for each address
-  let cursor;
-  do {
-    const page = await env.TAKES.list({ prefix: "auth/sessions/", cursor });
-    for (const object of page.objects) {
-      const record = await readJson(env, object.key);
-      if (!record?.email) continue;
-      if (!owners.has(record.email)) owners.set(record.email, await volunteerOf(env, record.email));
-      found.push({ key: object.key, volunteer: owners.get(record.email), created_at: record.created_at });
-    }
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
+  for (const { key } of await listAll(env, "auth/sessions/")) {
+    const record = await readJson(env, key);
+    if (!record?.email) continue;
+    if (!owners.has(record.email)) owners.set(record.email, await volunteerOf(env, record.email));
+    found.push({ key, volunteer: owners.get(record.email), created_at: record.created_at });
+  }
   return found;
 }
 
 // Deletes sessions that ended, and the times codes were sent once they are a day old (the daily limit needs
 // them until then): so no such time is kept for more than two days. Run daily by server.js.
 export async function removeExpired(env, now = Date.now()) {
-  for (const prefix of ["auth/codes/", "auth/sessions/"]) {
-    let cursor;
-    do {
-      const page = await env.TAKES.list({ prefix, cursor });
-      for (const object of page.objects) {
-        if (prefix === "auth/codes/") await removeOldCodeTimes(env, object.key, now);
-        else {
-          const record = await readJson(env, object.key);
-          if (!record || Date.parse(record.expires_at) < now) await env.TAKES.delete(object.key);
-        }
-      }
-      cursor = page.truncated ? page.cursor : undefined;
-    } while (cursor);
+  for (const { key } of await listAll(env, "auth/codes/")) await removeOldCodeTimes(env, key, now);
+  for (const { key } of await listAll(env, "auth/sessions/")) {
+    const record = await readJson(env, key);
+    if (!record || Date.parse(record.expires_at) < now) await env.TAKES.delete(key);
   }
 }
 

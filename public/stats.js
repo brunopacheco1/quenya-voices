@@ -27,11 +27,11 @@ function showTargets(stats) {
 export function trainingText(stats, now = new Date()) {
   // how much is still missing is in the next goal, just above
   if (!stats.minimum_reached_at) return "No training yet: it waits for the first goal. Nothing has been used for training.";
-  const earliest = new Date(stats.earliest_training_at);
-  const reached = new Date(stats.minimum_reached_at).toLocaleDateString();
-  return earliest > now
-    ? `The minimum was reached on ${reached}. The first training starts no earlier than ${earliest.toLocaleDateString()}.`
-    : `The minimum was reached on ${reached}. Training may start whenever needed.`;
+  const date = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const reached = `The minimum was reached on ${date(stats.minimum_reached_at)}.`;
+  return new Date(stats.earliest_training_at) > now
+    ? `${reached} The first training starts no earlier than ${date(stats.earliest_training_at)}.`
+    : `${reached} Training may start at any time.`;
 }
 
 async function main() {
