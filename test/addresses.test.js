@@ -720,7 +720,7 @@ test("admin.js address: --no-notice is refused, and a mail server that is down d
   const { me: bea } = await join("bea@example.org");
   env.mails.length = 0;
   await assert.rejects(run(env, ["address", "ana@example.org", "--yes", "--no-notice"], { to: "ana@new.example" }),
-    /^Error: There is no --no-notice any more: .* that address is always told\./);
+    /^Error: address has no option --no-notice\./);
   assert.deepEqual(env.mails, [], "nobody is e-mailed");
   assert.equal(await volunteerOf(env, "ana@new.example"), null, "nothing changed");
   assert.equal(await volunteerOf(env, "ana@example.org"), ana.volunteer);

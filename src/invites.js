@@ -15,7 +15,8 @@ export function validEmail(email) {
   return typeof email === "string" && email.length <= 254 && EMAIL.test(email.trim());
 }
 
-const listed = (list) => (list || "").split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
+// The addresses of a setting (REVIEWERS, ADMINS), separated by commas.
+export const listed = (list) => (list || "").split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
 
 async function read(env) {
   const stored = (await (await env.TAKES.get(KEY))?.json()) || {};

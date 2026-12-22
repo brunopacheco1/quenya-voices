@@ -54,12 +54,18 @@ import { changeAddress, eraseVolunteer, exportVolunteer, findVolunteer, tieOldAc
 const USAGE = "usage: admin.js show | export <folder> | erase --yes [--no-receipt] | keep | address --yes"
   + "   (each asks for the e-mail address)";
 
-// For someone who would add the option this command had before.
-const NO_NOTICE = "There is no --no-notice any more: a change of address is made only on a request from the address "
-  + "the account has, and that address is always told. For someone who no longer has that mailbox there is no change "
-  + "of address for now.";
+// The commands, with the options each one takes.
+const OPTIONS = { show: [], export: [], erase: ["--yes", "--no-receipt"], keep: [], address: ["--yes"] };
 
-const COMMANDS = ["show", "export", "erase", "keep", "address"];
+// Stops at a command or an option it does not know: a mistyped --no-receipt must not send the receipt.
+function checkUsage(command, rest) {
+  if (!Object.hasOwn(OPTIONS, command)) throw new Error(USAGE);
+  const unknown = rest.find((argument) => !OPTIONS[command].includes(argument));
+  // export takes a folder
+  if (unknown && (command !== "export" || unknown.startsWith("-"))) {
+    throw new Error(`${command} has no option ${unknown}.\n${USAGE}`);
+  }
+}
 
 const summary = (data) => `${data.consent ? `accepted the terms on ${data.consent.accepted_at}` : "never accepted the terms"}; `
   + `${data.invited_at ? `invited on ${data.invited_at}` : "no dated invitation"}; `
@@ -70,8 +76,8 @@ const summary = (data) => `${data.consent ? `accepted the terms on ${data.consen
 // TAKES, and sendMail for erase and address. to: the new address, for address.
 export async function run(env, [command, address, ...rest], { to } = {}) {
   const email = typeof address === "string" ? address.trim().toLowerCase() : "";
-  if (!COMMANDS.includes(command) || !validEmail(email)) throw new Error(USAGE);
-  if (command === "address" && rest.includes("--no-notice")) throw new Error(NO_NOTICE);
+  checkUsage(command, rest);
+  if (!validEmail(email)) throw new Error(USAGE);
   const data = await exportVolunteer(env, email);
   if (command === "show") return `${email}: ${summary(data)}`;
 
@@ -201,9 +207,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       throw new Error("Do not give the address on the command line: it would stay in the server's list of commands "
         + `and in the shell's history. Run the command without it, and type the address when asked.\n${USAGE}`);
     }
-    if (!COMMANDS.includes(command)) throw new Error(USAGE);
-    // before the site is stopped and the addresses are typed for nothing
-    if (command === "address" && rest.includes("--no-notice")) throw new Error(NO_NOTICE);
+    checkUsage(command, rest); // before the site is stopped and the addresses are typed for nothing
     const env = {
       ...process.env,
       TAKES: await bucketFromEnvironment(process.env),

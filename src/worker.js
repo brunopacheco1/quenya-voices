@@ -12,7 +12,7 @@
 //
 // Storage (env.TAKES: Gcore object storage in Luxembourg, every object encrypted by this server; see storage.js):
 //   volunteers/<volunteer>/consent.json                  the statements the volunteer accepted, and when
-//   recordings/<volunteer>/<recording>/recording.json   session, status (draft/submitted), dates
+//   recordings/<volunteer>/<recording>/recording.json   session, status (draft, submitted, redo, accepted), dates
 //   recordings/<volunteer>/<recording>/<line id>.wav    the latest take of each line (a redo replaces it), with
 //                                                        the text it was read from
 //   reference/<line id>.wav                              TTS reading of a line for Listen (quenya_tts.volunteers),
@@ -80,20 +80,20 @@ import {
   startSignIn, verifySignIn, volunteerEmail,
 } from "./auth.js";
 import {
-  addressKeysOf, findVolunteer, forgetAddress, inTurnOf, reachedIds, tieAddress, tieOldAccounts, volunteerId,
-  volunteerOf,
+  VOLUNTEER_ID, addressKeysOf, findVolunteer, forgetAddress, inTurnOf, reachedIds, tieAddress, tieOldAccounts,
+  volunteerId, volunteerOf,
 } from "./addresses.js";
 import { busy, later, oneAtATime, withRetries } from "./background.js";
 import { erasureOf, isAfter, writtenAt } from "./erasures.js";
-import { erasureMark, erasureMarkKey } from "./storage.js";
+import { erasureMark, erasureMarkKey, listAll, readJson } from "./storage.js";
 import site from "../site.json" with { type: "json" };
 import {
   CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentProof, consentRecord, erasureMail,
   erasureNotice, inactivityMail, invitationEndedMail, receiptMail,
 } from "./consent.js";
 import {
-  changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, moveInvite,
-  validEmail,
+  changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, listed,
+  moveInvite, validEmail,
 } from "./invites.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
@@ -106,11 +106,9 @@ const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 const CHECK_CODE = /^[a-z_]{1,20}$/;
 const RECEIPT_RETRY_MS = [60 * 1000, 10 * 60 * 1000];
 const RECORDING_ID = /^r[0-9a-z]{6,20}$/;
-const VOLUNTEER_ID = /^[0-9a-f]{16}$/;
 
-const listed = (list, email) => (list || "").split(",").map((entry) => entry.trim().toLowerCase()).includes(email);
-const isReviewer = (email, env) => listed(env.REVIEWERS, email);
-const isAdmin = (email, env) => listed(env.ADMINS, email);
+const isReviewer = (email, env) => listed(env.REVIEWERS).includes(email);
+const isAdmin = (email, env) => listed(env.ADMINS).includes(email);
 
 // Whether the volunteer may (re)record this line now.
 function canRecord(recording, lineId) {
@@ -157,13 +155,8 @@ function json(body, status = 200) {
 
 const error = (status, message, extra = {}) => json({ error: message, ...extra }, status);
 
-async function readJson(env, key) {
-  const object = await env.TAKES.get(key);
-  return object ? object.json() : null;
-}
-
 function writeJson(env, key, value) {
-  return env.TAKES.put(key, JSON.stringify(value, null, 2), { httpMetadata: { contentType: "application/json" } });
+  return env.TAKES.put(key, JSON.stringify(value, null, 2));
 }
 
 async function requestJson(request) {
@@ -172,17 +165,6 @@ async function requestJson(request) {
   } catch {
     return null;
   }
-}
-
-async function listAll(env, prefix, options = {}) {
-  const objects = [];
-  let cursor;
-  do {
-    const page = await env.TAKES.list({ prefix, cursor, ...options });
-    objects.push(...page.objects);
-    cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor);
-  return objects;
 }
 
 // Takes of one recording: [{id, checks, seconds}], by line id. details: also everything else kept with a take
@@ -212,7 +194,8 @@ async function takesOf(env, volunteer, recordingId, { details = false } = {}) {
 // Deletes a recording with its takes.
 async function deleteRecording(env, volunteer, recordingId) {
   const objects = await listAll(env, `recordings/${volunteer}/${recordingId}/`);
-  for (let i = 0; i < objects.length; i += 1000) await env.TAKES.delete(objects.slice(i, i + 1000).map((o) => o.key));
+  // a submission that failed half-way leaves a queue marker for a recording that is still a draft
+  await env.TAKES.delete([...objects.map((object) => object.key), `queue/${volunteer}/${recordingId}`]);
 }
 
 async function recordingsOf(env, volunteer) {
@@ -251,8 +234,6 @@ async function putTake(request, env, volunteer, recording, lineId) {
     return error(409, "The lines to record have changed since you opened this page. Reload the page, then record "
       + "this line again.", { reload: true });
   }
-  const length = Number(request.headers.get("Content-Length") || 0);
-  if (length > MAX_UPLOAD_BYTES) return error(413, "The take is too large.");
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.byteLength > MAX_UPLOAD_BYTES) return error(413, "The take is too large.");
   const header = readWavHeader(bytes);
@@ -266,7 +247,6 @@ async function putTake(request, env, volunteer, recording, lineId) {
   if (peak < LIMITS.silentPeak) return error(422, "Almost nothing was heard. Check the microphone, then record again.");
   const checks = [...new Set((request.headers.get("X-Take-Checks") || "").split(/\s+/).filter((code) => CHECK_CODE.test(code)))].join(" ");
   await env.TAKES.put(`recordings/${volunteer}/${recording.id}/${lineId}.wav`, bytes, {
-    httpMetadata: { contentType: "audio/wav" },
     customMetadata: {
       licence: consent.licence,
       consent_version: consent.consent_version,
@@ -328,8 +308,10 @@ async function handleRecording(request, env, volunteer, recordingId, rest) {
       missing: sessions.get(recording.session).filter((id) => !recorded.has(id)),
       history: [...(recording.history || []), { event: "submitted", at: now, not_redone: recording.status === "redo" ? missing : undefined }],
     };
-    await writeJson(env, key, submitted);
+    // The marker first: a recording that is submitted without one would never reach a reviewer, and could not be
+    // submitted again. A marker of a recording that is still open is passed over (handleReview).
     await env.TAKES.put(`queue/${volunteer}/${recordingId}`, "", { customMetadata: { submitted_at: now } });
+    await writeJson(env, key, submitted);
     return json(forVolunteer(submitted));
   }
 
@@ -412,7 +394,7 @@ async function handleReview(request, env, reviewer, rest) {
   if (method !== "POST") return error(405, "Method not allowed.");
   // Nobody decides on their own recording when someone else can: only a site with a single reviewer (the person
   // who runs it, trying it out with their own voice) lets them.
-  const reviewers = new Set((env.REVIEWERS || "").split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean));
+  const reviewers = new Set(listed(env.REVIEWERS));
   if (volunteer === reviewer && reviewers.size > 1) {
     return error(403, "This is your own recording: another reviewer decides on it.");
   }
@@ -436,15 +418,18 @@ async function handleReview(request, env, reviewer, rest) {
     // by: the reviewer's id, not their e-mail address, so no address stays in someone else's records
     history: [...(recording.history || []), { event: accepted ? "accepted" : "redo_requested", at: now, by: reviewer, lines: accepted ? undefined : result.redo }],
   };
-  await writeJson(env, key, reviewed);
-  await env.TAKES.delete(`queue/${volunteer}/${recordingId}`);
+  // The marker first: without it, an accepted recording would count for nothing, and could not be reviewed again.
+  // One that an accept left when it stopped half-way goes, if the lines are sent back now.
+  const marker = `accepted/${volunteer}/${recordingId}`;
   if (accepted) {
     const seconds = takes.filter((take) => reviewed.review[take.id]?.status === "good").reduce((sum, take) => sum + take.seconds, 0);
-    await env.TAKES.put(`accepted/${volunteer}/${recordingId}`, "", {
+    await env.TAKES.put(marker, "", {
       customMetadata: { seconds: seconds.toFixed(1), session: String(recording.session) },
     });
-    await updateMilestones(env);
-  }
+  } else await env.TAKES.delete(marker);
+  await writeJson(env, key, reviewed);
+  await env.TAKES.delete(`queue/${volunteer}/${recordingId}`);
+  if (accepted) await updateMilestones(env);
   return json(reviewed);
 }
 
@@ -512,6 +497,7 @@ export async function exportVolunteer(env, email) {
   // an address with no account has nothing but, perhaps, an invitation and sign-in codes
   const volunteer = await findVolunteer(env, email);
   const kept = (key) => (volunteer ? readJson(env, key) : null);
+  const seen = await kept(`volunteers/${volunteer}/seen.json`);
   const recordings = await Promise.all((volunteer ? await recordingsOf(env, volunteer) : []).map(async (recording) => ({
     ...forVolunteer(recording),
     takes: (await takesOf(env, volunteer, recording.id, { details: true })).map((take) => ({
@@ -526,9 +512,9 @@ export async function exportVolunteer(env, email) {
     recordings,
     sign_ins: await sessionsOf(env, email),
     sign_in_codes_sent_at: await codesSentTo(env, email),
-    last_sign_in_month: (await kept(`volunteers/${volunteer}/seen.json`))?.month || null,
+    last_sign_in_month: seen?.month || null,
     // when the e-mail about an unused account was sent, if it was (removeInactive)
-    unused_account_warning_sent_at: (await kept(`volunteers/${volunteer}/seen.json`))?.warned_at || null,
+    unused_account_warning_sent_at: seen?.warned_at || null,
     // only for someone who deleted their account before and came back: the record of that deletion
     earlier_erasure: await kept(`erasures/${volunteer}.json`),
   };
@@ -563,10 +549,7 @@ const moved = () => error(401, "The e-mail address of your account was changed. 
 // the terms again since. What the storage still holds of them then is only waiting for the daily clean-up, and
 // is nobody's to listen to any more.
 async function beingErased(env, volunteer) {
-  const erasure = await erasureOf(env, volunteer);
-  if (!erasure) return false;
-  const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
-  return !(consent && isAfter(erasure, consent.accepted_at));
+  return Boolean(await erasureOf(env, volunteer)) && !(await standingConsent(env, volunteer));
 }
 
 // Deletes the recordings a volunteer started before `since` (milliseconds), with their takes and their queue and
@@ -596,8 +579,23 @@ async function removeFromBefore(env, volunteer, since, keepNewer) {
     const names = (await listAll(env, prefix)).map((object) => object.key);
     gone.push(...names.filter((name) => !kept.has(name.split("/")[2])));
   }
-  for (let i = 0; i < gone.length; i += 1000) await env.TAKES.delete(gone.slice(i, i + 1000));
+  await env.TAKES.delete(gone);
   return gone.length;
+}
+
+// What the receipt of a deletion says of the withdrawal and of the proof of consent, from the deletion's record.
+function proofFields(marker) {
+  const earlierProof = marker.earlier?.findLast((entry) => entry.consent);
+  const proof = marker.consent || earlierProof?.consent;
+  return {
+    ...(marker.withdrawn_at ? { withdrawn_at: marker.withdrawn_at } : {}),
+    // a proof of the consent that ends now; or only one of an earlier time here, with the day that time ended
+    proof_kept: Boolean(marker.consent),
+    ...(!marker.consent && earlierProof ? { earlier_proof_at: earlierProof.erased_at } : {}),
+    // the time an earlier consent to publishing the models was taken back (terms of 2026-12-19 and before), if it
+    // was: it stays in the proof
+    ...(proof?.models_withdrawn_at ? { models_withdrawn_at: proof.models_withdrawn_at } : {}),
+  };
 }
 
 // Erases the person with this e-mail address: consent, recordings, reviews, invitation, codes and sessions.
@@ -689,8 +687,6 @@ export async function eraseVolunteer(env, email, { now = new Date(), reason = "w
   // coming back (finishErasures). Asking again when nothing is left changes nothing in the record.
   const written = something || nowWithdrawn || earlierWithdrawn || !previous ? stamp : writtenAt(previous);
   if (written !== marker.erased_at) marker.written_at = written;
-  const earlierProof = [...earlier].reverse().find((entry) => entry.consent);
-  const proof = marker.consent || earlierProof?.consent;
   const erased = {
     deleted: keys.length,
     erased_at: marker.erased_at,
@@ -698,13 +694,7 @@ export async function eraseVolunteer(env, email, { now = new Date(), reason = "w
     deleted_at: something || nowWithdrawn || earlierWithdrawn ? stamp : marker.erased_at,
     ...(same ? { already_erased_at: previous.erased_at } : {}),
     reason: marker.reason,
-    ...(marker.withdrawn_at ? { withdrawn_at: marker.withdrawn_at } : {}),
-    // a proof of the consent that ends now; or only one of an earlier time here, with the day that time ended
-    proof_kept: Boolean(marker.consent),
-    ...(!marker.consent && earlierProof ? { earlier_proof_at: earlierProof.erased_at } : {}),
-    // the time an earlier consent to publishing the models was taken back (terms of 2026-12-19 and before), if it
-    // was: it stays in the proof
-    ...(proof?.models_withdrawn_at ? { models_withdrawn_at: proof.models_withdrawn_at } : {}),
+    ...proofFields(marker),
     // The admins have something to do when accepted recordings go with this erasure (also when an earlier try
     // had begun it and this one finds a consent or recordings left), or when a deletion by the site has now
     // become a withdrawal.
@@ -731,9 +721,7 @@ export async function eraseVolunteer(env, email, { now = new Date(), reason = "w
   const steps = [
     ["invitation", () => endInviteBefore(env, email, now.getTime())],
     ["sessions", () => endSessions(env, email)],
-    ["data", async () => {
-      for (let i = 0; i < keys.length; i += 1000) await env.TAKES.delete(keys.slice(i, i + 1000));
-    }],
+    ["data", () => env.TAKES.delete(keys)],
   ];
   for (const [what, step] of steps) {
     try {
@@ -762,8 +750,6 @@ function sendReceipt(env, consentKey, record, origin) {
   later(() => withRetries(send, env.receiptRetryMs || RECEIPT_RETRY_MS), "a consent receipt could not be sent");
 }
 
-const adminsOf = (env) => (env.ADMINS || "").split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean);
-
 // Sends a notice to each of these admins, each tried again by itself, so that nobody gets it twice because
 // another one failed. Returns {left: those it could not reach, error: of the last failure}.
 async function sendNotice(env, notice, to, retries) {
@@ -787,7 +773,7 @@ async function sendNotice(env, notice, to, retries) {
 // Returns a promise of what became of it, for a caller that wants to say so (admin.js): {sent: every admin has
 // it, kept: it waits in the storage for the clean-up, nobody: no admin is named in the site's settings}.
 function noticeAdmins(env, notice, failure) {
-  const to = adminsOf(env);
+  const to = listed(env.ADMINS);
   if (!to.length) return Promise.resolve({ sent: false, kept: false, nobody: true });
   let report;
   const outcome = new Promise((resolve) => { report = resolve; });
@@ -833,7 +819,7 @@ const NOTICE_ALARM_DAYS = 3;
 // mailbox has refused for more than NOTICE_ALARM_DAYS days: the other admins should know, and can pass it on.
 // Returns how many notices are still waiting.
 export async function sendNotices(env, now = Date.now()) {
-  const admins = adminsOf(env);
+  const admins = listed(env.ADMINS);
   let waiting = 0;
   const failures = [];
   for (const { key } of await listAll(env, "notices/")) {
@@ -1325,7 +1311,7 @@ export async function finishErasures(env, now = Date.now()) {
   const done = { finished: 0, markers: 0 };
   // reviewers and admins are named in the site's settings, not invited: volunteer id -> address
   const listedAs = new Map();
-  for (const email of `${env.ADMINS || ""},${env.REVIEWERS || ""}`.split(",").map((entry) => entry.trim().toLowerCase()).filter(Boolean)) {
+  for (const email of [...listed(env.ADMINS), ...listed(env.REVIEWERS)]) {
     const volunteer = await volunteerOf(env, email);
     if (volunteer) listedAs.set(volunteer, email);
   }
@@ -1364,10 +1350,10 @@ async function finishErasure(env, marker, { key, now, since, stale, listedAs, ow
     if (!owners.has(entry.email)) owners.set(entry.email, await volunteerOf(env, entry.email));
     if (owners.get(entry.email) === volunteer) invite = entry;
   }
-  const listed = listedAs.has(volunteer);
+  const stillListed = listedAs.has(volunteer);
   const invitedAgain = Boolean(invite) && isAfter(marker, invite.invited_at);
   const cameBack = Boolean(consent) && isAfter(marker, consent.accepted_at);
-  const back = cameBack || invitedAgain || listed;
+  const back = cameBack || invitedAgain || stillListed;
   // the consent from before the erasure, and, for someone who cannot sign in any more, the month of a sign-in
   // that arrived while the account was being deleted
   const own = (await listAll(env, `volunteers/${volunteer}/`)).map((object) => object.key)
@@ -1386,17 +1372,12 @@ async function finishErasure(env, marker, { key, now, since, stale, listedAs, ow
   if (left) {
     done.finished += 1;
     forgetStats(env);
-    const earlierProof = [...(marker.earlier || [])].reverse().find((entry) => entry.consent);
-    const proof = marker.consent || earlierProof?.consent;
     const erased = {
       erased_at: marker.erased_at,
       deleted_at: writtenAt(marker),
       finished_at: new Date(now).toISOString(),
       reason: marker.reason || "withdrawn",
-      ...(marker.withdrawn_at ? { withdrawn_at: marker.withdrawn_at } : {}),
-      proof_kept: Boolean(marker.consent),
-      ...(!marker.consent && earlierProof ? { earlier_proof_at: earlierProof.erased_at } : {}),
-      ...(proof?.models_withdrawn_at ? { models_withdrawn_at: proof.models_withdrawn_at } : {}),
+      ...proofFields(marker),
       // the admins' work: accepted recordings went with this erasure, or it turned an earlier deletion by
       // the site into a withdrawal
       notify: Boolean(marker.consent)
@@ -1406,7 +1387,7 @@ async function finishErasure(env, marker, { key, now, since, stale, listedAs, ow
       ...(!consent && marker.consent ? { consent_gone_before: true, already_erased_at: marker.erased_at } : {}),
       recordings: null, // not known any more: an earlier try had begun
       credit_name: false,
-      still_listed: listed,
+      still_listed: stillListed,
       // The second copy follows a record for a week after it was written. What is finished later than that,
       // or so close to it that the copy's next run may come too late, waits there a week more.
       copy_waits: now - since > site.backup_keep_days * DAY_MS - 25 * 3600 * 1000,
@@ -1506,7 +1487,8 @@ export async function removeInactive(env, now = Date.now()) {
   return done;
 }
 
-// The rules the training must keep, for Quenya-TTS (quenya_tts.volunteers reads them: it has no site.json).
+// The rules the training must keep, for Quenya-TTS (quenya_tts.volunteers reads them: it has no site.json). It does
+// not read the last two yet: those models are deleted by hand (README, Running it).
 // server.js writes them at every start.
 export async function writeRules(env) {
   const rules = {

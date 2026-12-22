@@ -174,7 +174,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
     'http://localhost:8787/#my-data (sign in, then "Delete my account")', "we stop offering it within one month",
     "Audio we published with it stays published",
     "WHAT WE TOLD YOU", "I consent to my submitted recordings being used to train a public Quenya speech model",
-    "a voiceprint", "anyone can use it", "cannot be recalled",
+    "a voiceprint", "anyone can use it", "cannot be taken back",
     "See and download everything", "Correct the name", "restrict", "object",
     site.supervisory_authority_url, site.contact_email, site.controller,
   ]) assert.ok(text.includes(part), `the receipt says: ${part}`);
@@ -246,6 +246,16 @@ test("a draft can be deleted with its takes", async () => {
   await ana(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: goodTake() });
   assert.equal((await ana(`/api/recordings/${recording.id}`, { method: "DELETE" })).status, 200);
   assert.equal([...env.TAKES.objects.keys()].filter((key) => key.startsWith("recordings/")).length, 0);
+});
+
+test("deleting a draft also deletes the queue marker of a submission that failed half-way", async () => {
+  const { ana, env } = setup();
+  const recording = await startRecording(ana);
+  const [, volunteer] = [...env.TAKES.objects.keys()].find((key) => key.startsWith("recordings/")).split("/");
+  const marker = `queue/${volunteer}/${recording.id}`;
+  await env.TAKES.put(marker, "");
+  assert.equal((await ana(`/api/recordings/${recording.id}`, { method: "DELETE" })).status, 200);
+  assert.equal(env.TAKES.objects.has(marker), false);
 });
 
 test("takes are checked: bad files and failing takes are refused, warnings are kept", async () => {
@@ -672,7 +682,7 @@ test("the consent is three statements, each ticked by itself, all needed; the co
   const { ana, bea, env } = setup();
   assert.deepEqual(STATEMENTS.map(({ id }) => id), ["own_voice", "open_model", "terms"]);
   const consent = STATEMENTS[1].text;
-  for (const words of [/public Quenya speech model/, /anyone can use it/, /voiceprint/, /cannot be recalled/, /release test/]) {
+  for (const words of [/public Quenya speech model/, /anyone can use it/, /voiceprint/, /cannot be taken back/, /release test/]) {
     assert.match(consent, words, "the consent says what it is for");
   }
   const two = { own_voice: true, open_model: true };
@@ -757,6 +767,7 @@ test("ending an invitation: the admin says what happens to the data, and the per
   assert.match(receipt.text, /was deleted, by us, because your invitation was ended\./);
   assert.match(receipt.text, /IF YOU THINK THIS WAS A MISTAKE/);
   assert.match(receipt.text, /it stays published, because you did not withdraw your consent.*write to .* we then do so within one month/);
+  assert.match(receipt.text, /is not published yet may still be published.*write to us now: we then do not publish it/);
   assert.doesNotMatch(receipt.text, /IF YOU DID NOT ASK FOR THIS|Your consent ended/);
   const marker = stored(env, `erasures/${cidId}.json`);
   assert.equal(marker.reason, "ended");
@@ -2035,4 +2046,49 @@ test("an unused account that cannot be handled is reported, and does not hold ba
   assert.deepEqual(await removeInactive(env, later + DAY), { warned: 1, erased: 0 });
   assert.equal(env.mails.at(-1).to, "ana@example.org");
   assert.deepEqual(await removeInactive(env, later + 2 * DAY), { warned: 0, erased: 0 });
+});
+
+// The storage refuses the first write of an object whose name starts with prefix.
+function refuseOnce(env, prefix) {
+  const put = env.TAKES.put.bind(env.TAKES);
+  let refused = false;
+  env.TAKES.put = async (key, ...rest) => {
+    if (!refused && key.startsWith(prefix)) {
+      refused = true;
+      throw new Error("storage: PUT failed with HTTP 503");
+    }
+    return put(key, ...rest);
+  };
+}
+
+test("a submit or a review that the storage interrupts can be done again", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { env, ana, rev } = setup();
+  const { id } = await startRecording(ana);
+  const { volunteer } = await body(await ana("/api/me"));
+  for (const line of ["s01_001", "s01_002", "s01_003"]) {
+    await ana(`/api/recordings/${id}/takes/${line}`, { method: "PUT", body: goodTake() });
+  }
+  const accepted = `accepted/${volunteer}/${id}`;
+  const submit = () => ana(`/api/recordings/${id}/submit`, { method: "POST", json: {} });
+  const review = (json) => rev(`/api/review/${volunteer}/${id}`, { method: "POST", json });
+
+  refuseOnce(env, "queue/");
+  assert.equal((await submit()).status, 500);
+  assert.equal((await submit()).status, 200);
+  assert.equal((await body(await rev("/api/review"))).waiting.length, 1);
+
+  // the marker is written, the recording is not: sent back after all, it must not count as accepted
+  refuseOnce(env, `recordings/${volunteer}/${id}/recording.json`);
+  assert.equal((await review({ decision: "accept" })).status, 500);
+  const redo = { s01_002: { reason: "noise", note: "a dog barks behind you" } };
+  assert.equal((await review({ decision: "redo", redo })).status, 200);
+  assert.ok(!env.TAKES.objects.has(accepted));
+
+  await ana(`/api/recordings/${id}/takes/s01_002`, { method: "PUT", body: goodTake() });
+  assert.equal((await submit()).status, 200);
+  refuseOnce(env, "accepted/");
+  assert.equal((await review({ decision: "accept" })).status, 500);
+  assert.equal((await review({ decision: "accept" })).status, 200);
+  assert.ok(env.TAKES.objects.has(accepted));
 });

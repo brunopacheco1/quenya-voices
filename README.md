@@ -18,7 +18,9 @@ another country (Gcore, Portugal), holds a copy of those encrypted objects.
 
 ## Want to record?
 
-Recording is by invitation. Say hello in the [Volunteer voices](https://github.com/brunopacheco1/quenya-voices/issues/7) issue.
+Recording is by invitation: send the e-mail address you want to sign in with to <privacy@pacheco.lu>. The
+[Volunteer voices](https://github.com/brunopacheco1/quenya-voices/issues/7) issue says what recording involves.
+Never post your e-mail address there: it is public.
 
 ## Related project
 
@@ -40,7 +42,7 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   download their own and publish them themselves. Before recording, volunteers tick three statements, each by
   itself (`src/consent.js`): that they are 18 or older and the voice is their own; their consent to recording for
   a public Quenya speech model that anyone can use (the training, the comparison of voices before a release, and
-  the model itself, with audio made with it, once it has passed the release test, which cannot be recalled); and
+  the model itself, with audio made with it, once it has passed the release test, which cannot be taken back); and
   that they accept the [Terms](legal/terms.html). The consent is withdrawn by deleting the account. The
   [Privacy Notice](legal/privacy.html) is linked above the boxes. When those pages change, everyone accepts
   again before recording; *My data* and *Sign out* stay within reach without accepting anything. Each time, the
@@ -87,19 +89,27 @@ Recording is by invitation. Say hello in the [Volunteer voices](https://github.c
   they signed in. The site keeps only the month of the last sign-in for this. All these times are in `site.json`,
   and the Privacy Notice shows them.
 
-Training rules, as promised on the site: recordings are used only if a reviewer accepted them. Training waits
-until all accepted speech together reaches `minimum_training_minutes` (60 by default, in `site.json`). The first
-training then waits `training_wait_days` more (30), and each recording is used only `recording_wait_days` (30)
-after it was accepted. `python -m quenya_tts.volunteers download --for-training` refuses to run before then, and
-leaves out volunteers whose consent is older than `consent_minimum_version`. A voice is released only if at
-least `minimum_volunteers` (5) trained it and none of them gave more than `maximum_share_percent` (50) of the
-speech. Nothing made with a model is published before the model: the model and audio made with it are published
-together, once it has passed the release test of Quenya-TTS. Up to the terms of 2026-12-19 the consent to
-publishing the model was a box of its own; those consents are older than `consent_minimum_version` (2026-12-21),
-so they no longer train. A trained model that is not published is deleted at the latest `unpublished_model_months`
-(12) after its training, and `replaced_model_days` (30) after a newer one replaced
-it. The site writes these rules into the storage at every start (`stats/rules.json`), which is where Quenya-TTS
-reads them.
+The rules promised on the site; the numbers are in `site.json`:
+
+- **What is used**: only recordings a reviewer accepted, each only `recording_wait_days` (30) after that. Volunteers
+  whose consent is older than `consent_minimum_version` (2026-12-21) are left out.
+- **When training starts**: once all accepted speech together reaches `minimum_training_minutes` (60), and then
+  `training_wait_days` (30) more. `python -m quenya_tts.volunteers download --for-training` refuses to run before.
+- **Who must be in a model**: at least `minimum_volunteers` (5), and none of them with more than
+  `maximum_share_percent` (50) of the speech.
+- **What is published**: nothing made with a model before the model. The model and audio made with it are published
+  together, once it has passed the release test of Quenya-TTS.
+- **An e-mail first**: before a model is first published, everyone whose recordings trained it and who still has an
+  account gets the results of the release test and the planned date, at least 30 days ahead. If one of them
+  withdraws, that model is not published. No code sends this e-mail: send it by hand from the project's mailbox, to
+  each person separately, never with several addresses in one e-mail, and delete the sent copies
+  `request_email_months` (6) later. No command lists these people yet (`training.json` holds only the first 8
+  characters of each identifier): build it before the first publication.
+- **Models that are not published** are deleted at the latest `unpublished_model_months` (12) after their training,
+  and `replaced_model_days` (30) after a newer one replaced them. No code does this: do it by hand (see *Running it*).
+
+The site writes the rules for the training into the storage at every start (`stats/rules.json`), which is where
+Quenya-TTS reads them.
 
 ### What it costs
 
@@ -107,7 +117,7 @@ Prices from Gcore's pricing pages on 2026-10-18; check them again before relying
 
 | Part | Price | Here |
 |---|---|---|
-| Virtual machine (1 vCPU, 2 GB, Luxembourg) | about €2–5 a month with its disk and IP | runs the site |
+| Virtual machine (1 vCPU, 2 GB, Luxembourg-2) | about €18 a month (2026-12-07), plus its disk and IP | runs the site |
 | Object storage, S3 Standard Luxembourg-2 | €0.04 per GB a month, €0.03 per 10,000 requests, €0.02 per GB downloaded | 48 kHz 16-bit mono WAV is about 345 MB per hour of speech: 30 hours cost about €0.40 a month |
 | Sign-in codes and receipts (consent, deletion) | Brevo free plan: 300 e-mails a day, €0 | a few e-mails per volunteer |
 | Second copy of the storage, S3 Fast Sines-2 | see Gcore's pricing page: S3 Fast has its own price | the same amount of data as the object storage |
@@ -126,7 +136,7 @@ You need a Gcore account, a Brevo account (free) to send the sign-in codes and r
    private and without versioning. Note its own access key and secret key for step 6: the site never gets
    them. `site.json` names who holds the copy and where (`backup_provider`), because the Privacy Notice tells
    volunteers: change it there if the copy ever moves.
-2. **Machine**: *Cloud → Virtual Instances → Create*, region **Luxembourg**, Ubuntu 24.04, the smallest shared
+2. **Machine**: *Cloud → Virtual Instances → Create*, region **Luxembourg-2**, Ubuntu 24.04, the smallest x86
    flavor (1 vCPU, 2 GB), a public IP, and your SSH key. In its security group, allow ports 80 and 443 from
    everywhere, and 22 from your own address only.
 3. **DNS**: an `A` record from the site's address to the machine's IP (for `pacheco.lu`, at its DNS provider).
@@ -271,8 +281,8 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
 
 ### Running it
 
-- **Invite**: *Invitations* on the site (admins), then send the invitation text it shows. The site itself
-  only sends sign-in codes and the receipts of consent and of deletion.
+- **Invite**: *Invitations* on the site (admins), then send the invitation text it shows: the site does not send
+  invitations.
 - **A request from someone who cannot sign in** (their invitation was removed, or they lost their mailbox): once
   you are sure the request comes from that person, answer it on the server with `admin.js`:
 

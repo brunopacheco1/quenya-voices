@@ -75,10 +75,9 @@ SPDX-License-Identifier: Apache-2.0
         <dt>E-mail</dt><dd id="account-email"></dd>
         <dt>Terms accepted</dt><dd id="account-accepted"></dd>
       </dl>
-      <p class="muted">Your e-mail address cannot be changed here. Only we can change it, and only when you ask us
-        by e-mail from this address: the <a href="privacy.html">Privacy Notice</a> says where to
-        write. Your recordings stay as they are. If you lose this mailbox, we cannot change the address for now:
-        ask us while you still have it.</p>
+      <p class="muted">To change your e-mail address, write to us from this address: the
+        <a href="privacy.html">Privacy Notice</a> says where. Do it while you still have this mailbox: without it, we
+        cannot change the address for now.</p>
       <form id="account-name-form" class="bar">
         <label for="account-name">Name to credit you by</label>
         <input id="account-name" maxlength="80" autocomplete="name">
@@ -92,12 +91,18 @@ SPDX-License-Identifier: Apache-2.0
         <button id="account-zip" type="button">Download my recordings (ZIP)</button>
       </div>
       <h3>Delete my account</h3>
-      <p>This ends your consent and your invitation, and deletes all your recordings and their reviews: from our
-        storage at once, and from its second copy at the next nightly run. Your recordings are left out of every
-        training prepared afterwards. It cannot be undone. If a reviewer had accepted recordings of yours, we
-        keep a proof of what you had agreed to and when, without your address or name; and if a published model
-        learned from them, we stop offering it within one month (copies other people already have cannot be
-        recalled). We e-mail you a receipt: what was deleted, and what is still kept.</p>
+      <p>This withdraws your consent. It cannot be undone.</p>
+      <ul>
+        <li>We delete your recordings and their reviews: from our storage at once, and from its second copy at the
+          next nightly run. Your invitation ends too.</li>
+        <li>No training prepared after that uses your recordings. One that had already fetched them may still
+          finish.</li>
+        <li>If a model learned from them and is not published yet, we do not publish it. If it is already published, we
+          stop offering it within one month. Audio we published with it stays published, and we cannot take back copies that other people already have.</li>
+        <li>If a reviewer had accepted recordings of yours, we keep a proof of what you had agreed to and when,
+          without your e-mail address or name.</li>
+      </ul>
+      <p>We e-mail you a receipt: what was deleted, and what is still kept.</p>
       <form id="account-delete-form" class="bar">
         <label for="account-delete-confirm">Type <b>delete</b> to confirm</label>
         <input id="account-delete-confirm" autocomplete="off">

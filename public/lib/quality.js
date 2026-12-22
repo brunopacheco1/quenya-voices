@@ -11,6 +11,8 @@
 // Each problem is {level, code, message}. "error" means the take is not kept and must be recorded again;
 // "warning" means it is kept but flagged for the reviewer (the codes are stored with the take).
 
+import { MIN_SAMPLE_RATE } from "./audio.js";
+
 const FRAME_SECONDS = 0.02;
 
 export const LIMITS = {
@@ -213,7 +215,9 @@ export function checkMicrophone(silence, sentence, sampleRate, { text = "", sett
   const take = checkTake(sentence, sampleRate, { text, noiseFloor: roomPeak === 0 ? null : room });
   problems.push(...take.problems.filter((problem) => !["cut_start", "cut_end", "long_pause"].includes(problem.code)));
   const highDb = highBandDb(sentence, sampleRate);
-  if (sampleRate < 44100 || (take.metrics.speechSeconds > 0 && highDb < LIMITS.narrowBandDb)) {
+  if (sampleRate < MIN_SAMPLE_RATE) { // the server refuses such takes (wavProblem)
+    problems.push(issue("error", "low_rate", "The sound of this microphone is too low in quality to use, as with many Bluetooth headsets. Use a wired or USB microphone."));
+  } else if (take.metrics.speechSeconds > 0 && highDb < LIMITS.narrowBandDb) {
     problems.push(issue("warning", "narrow_band", "This microphone seems to cut off high sounds (like s), as Bluetooth headsets and phone lines do. A wired or USB microphone is better."));
   }
   const processed = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((name) => settings[name] === true);

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import worker, { finishErasures, removeOld } from "../src/worker.js";
-import { idle } from "../src/auth.js";
+import { idle } from "../src/background.js";
 import { Encrypted, FileBucket, importKey } from "../src/storage.js";
 
 const SITE = "https://voices.example.org";
