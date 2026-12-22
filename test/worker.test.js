@@ -174,7 +174,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
     'http://localhost:8787/#my-data (sign in, then "Delete my account")', "we stop offering it within one month",
     "Audio we published with it stays published",
     "WHAT WE TOLD YOU", "I consent to my submitted recordings being used to train a public Quenya speech model",
-    "a voiceprint", "anyone can use it", "cannot be taken back",
+    "a voiceprint", "anyone can use it", "nobody can take back the copies",
     "See and download everything", "Correct the name", "restrict", "object",
     site.supervisory_authority_url, site.contact_email, site.controller,
   ]) assert.ok(text.includes(part), `the receipt says: ${part}`);
@@ -682,7 +682,7 @@ test("the consent is three statements, each ticked by itself, all needed; the co
   const { ana, bea, env } = setup();
   assert.deepEqual(STATEMENTS.map(({ id }) => id), ["own_voice", "open_model", "terms"]);
   const consent = STATEMENTS[1].text;
-  for (const words of [/public Quenya speech model/, /anyone can use it/, /voiceprint/, /cannot be taken back/, /release test/]) {
+  for (const words of [/public Quenya speech model/, /anyone can use it/, /voiceprint/, /nobody can take back the copies/, /release test/]) {
     assert.match(consent, words, "the consent says what it is for");
   }
   const two = { own_voice: true, open_model: true };

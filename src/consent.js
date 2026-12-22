@@ -10,8 +10,9 @@
 // and the Terms (a contract). The consent has one purpose: a public Quenya speech model that anyone can use. It
 // covers the training, the comparison of voices before a release (which this project treats as needing explicit
 // consent), and the model itself, published with audio made with it once it has passed the release test; nothing
-// made with a model is published before it. Publishing the model cannot be undone, so the statement says so. It is
-// withdrawn by deleting the account (art. 7(3)).
+// made with a model is published before it. After a withdrawal the project stops offering the model, but nobody can
+// take back the copies others already have, so the statement says so. It is withdrawn by deleting the account
+// (art. 7(3)).
 //
 // Each time a consent is stored or changed, the volunteer gets a receipt by e-mail (receiptMail): what they agreed
 // to and when, how to withdraw, and their other rights. So they keep their own proof, and know where to go.
@@ -46,11 +47,11 @@ export const STATEMENTS = [
   {
     id: "open_model",
     text: "I consent to my submitted recordings being used to train a public Quenya speech model. Once the model "
-      + "passes the project's release test, it is published openly and anyone can use it. I understand that a "
-      + "published model cannot be taken back, and that it may still make speech that sounds like me. I also "
-      + "consent to a voice check before anything is published: numbers that describe the sound of my voice (a "
-      + "voiceprint) are computed from my recordings and compared with the published voice, only to make sure that "
-      + "it does not sound like me.",
+      + "passes the project's release test, it is published openly and anyone can use it. I understand that "
+      + "nobody can take back the copies of a published model that other people already have, and that the model may "
+      + "still make speech that sounds like me. I also consent to a voice check before anything is published: numbers "
+      + "that describe the sound of my voice (a voiceprint) are computed from my recordings and compared with the "
+      + "published voice, only to make sure that it does not sound like me.",
   },
   { id: "terms", text: "I accept the [Terms](terms.html)." },
 ];
