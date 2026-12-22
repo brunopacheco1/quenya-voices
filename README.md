@@ -42,8 +42,9 @@ Never post your e-mail address there: it is public.
   download their own and publish them themselves. Before recording, volunteers tick three statements, each by
   itself (`src/consent.js`): that they are 18 or older and the voice is their own; their consent to recording for
   a public Quenya speech model that anyone can use (the training, the comparison of voices before a release, and
-  the model itself, with audio made with it, once it has passed the release test, which cannot be taken back); and
-  that they accept the [Terms](legal/terms.html). The consent is withdrawn by deleting the account. The
+  the model itself, with audio made with it, once it has passed the release test; after a withdrawal the project
+  stops offering the model, but copies other people already have cannot be taken back); and that they
+  accept the [Terms](legal/terms.html). The consent is withdrawn by deleting the account. The
   [Privacy Notice](legal/privacy.html) is linked above the boxes. When those pages change, everyone accepts
   again before recording; *My data* and *Sign out* stay within reach without accepting anything. Each time, the
   site e-mails the volunteer a receipt: what they agreed to and when, a link to *My data* to withdraw, and their
@@ -98,7 +99,8 @@ The rules promised on the site; the numbers are in `site.json`:
 - **Who must be in a model**: at least `minimum_volunteers` (5), and none of them with more than
   `maximum_share_percent` (50) of the speech.
 - **What is published**: nothing made with a model before the model. The model and audio made with it are published
-  together, once it has passed the release test of Quenya-TTS.
+  together, once it has passed the release test of Quenya-TTS. They will be offered for download from Gcore, as the
+  Privacy Notice says; the storage and the download page are not built yet.
 - **An e-mail first**: before a model is first published, everyone whose recordings trained it and who still has an
   account gets the results of the release test and the planned date, at least 30 days ahead. If one of them
   withdraws, that model is not published. No code sends this e-mail: send it by hand from the project's mailbox, to
