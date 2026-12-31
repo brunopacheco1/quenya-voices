@@ -277,7 +277,7 @@ class App {
     setMessage("");
     const { intro, statements } = this.me.terms;
     const previous = this.me.consent;
-    $("consent-title").textContent = previous ? "The terms have changed" : "Before you record";
+    $("consent-title").textContent = previous ? "The terms have changed: step 1 of 2" : "Before you record: step 1 of 2";
     $("consent-intro").replaceChildren(...intro.map((text) => element("p", {}, ...withLinks(text))));
     // one box for each statement, none ticked in advance; every one is needed to record
     const boxes = new Map(statements.map((statement) => [statement.id, element("input", { type: "checkbox", required: true })]));
@@ -793,7 +793,7 @@ class App {
     const redo = {};
     for (const [id, { reason, note }] of this.reviewing.decisions) redo[id] = { reason: reason.value, note: note.value };
     const question = decision === "accept"
-      ? "Accept this recording? Its takes then count towards training, as the volunteer agreed."
+      ? "Accept this recording? Its takes then count towards training and testing, as the volunteer agreed."
       : `Send ${plural(Object.keys(redo).length, "line")} back to the volunteer? All other lines are accepted and locked.`;
     if (!window.confirm(question)) return;
     const { volunteer, id } = this.reviewing;
@@ -890,7 +890,12 @@ class App {
     $("invite-text").value = [
       "Hello,",
       "",
-      "I would like to invite you to record your voice reading Quenya for an open Quenya text-to-speech voice.",
+      "I would like to invite you to Quenya Voices, a crowdsourced project: invited volunteers record Quenya, and their "
+        + "recordings together train a computer voice.",
+      "",
+      "Your recordings are never published. You decide in two steps. Before you record, you agree to training and "
+        + "testing. Later, before a model that learned from your recordings is published, we e-mail you: you hear it, "
+        + "and say yes or no to that exact model. Without your yes it is not published. You can withdraw at any time.",
       "",
       `Open ${location.origin}/ and sign in with this e-mail address: you will get a one-time code by e-mail.`,
       `Before you start, please read the Privacy Notice (${location.origin}/privacy.html) and the Terms (${location.origin}/terms.html).`,
@@ -1063,6 +1068,7 @@ function showSignIn() {
   // after "Delete my account" (deleteAccount reloads the page with this mark)
   if (location.hash === "#deleted" || location.hash === "#deleting") {
     $("signed-out").querySelector("h2").textContent = "Your account was deleted";
+    $("signed-out-about").hidden = true;
     $("signed-out-text").textContent = location.hash === "#deleting"
       ? "Your account is deleted: your consent and your sign-ins have ended. Our storage did not answer for part of it: the site tries again every day until the rest is deleted. The receipt we e-mailed you says where it stands, and what is still kept. Thank you for your time."
       : "Your account and your recordings were deleted. The receipt we e-mailed you says what is still kept, and why. Thank you for your time.";

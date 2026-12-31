@@ -13,7 +13,8 @@ Thank you for wanting to help! The project is coordinated by Bruno Pacheco
 
 - **Record your voice.** Send the e-mail address you want to sign in with to <privacy@pacheco.lu>. The
   [Volunteer voices](https://github.com/brunopacheco1/quenya-voices/issues/7) issue says what recording involves.
-  Never post your e-mail address there: it is public.
+  You first agree to training and testing; a model that learned from your recordings is published only if you, and
+  everyone else in it, say yes to that exact model. Never post your e-mail address there: it is public.
 - **Report a problem** with the site: open an issue saying what you did, what you expected, and your browser
   and microphone. Never paste recordings, e-mail addresses or other personal data into an issue.
 - **Improve the code or the texts** with a pull request.
@@ -32,8 +33,16 @@ Thank you for wanting to help! The project is coordinated by Bruno Pacheco
 
 The site collects voices and e-mail addresses, so it must keep its promises under the GDPR. A change that
 affects what is collected, who sees it, how long it is kept or how it is used must update the Privacy Notice,
-Cookie Policy or Terms in the same pull request, and set `last_updated` in `site.json` so that volunteers accept
-the new version. Say so clearly in the pull request description.
+Cookie Policy, Terms or consent statements (`legal/`, `src/consent.js`) in the same pull request. Then:
+
+1. Set `last_updated` in `site.json` to the day of the release, so that volunteers accept the new version.
+2. If it changes what recordings are used for, also set `consent_minimum_version` to that day: recordings of people who
+   have not accepted the new version are then left out of training.
+3. When every text is final, record it: `RECORD_LEGAL=1 node --test test/legal.test.js`.
+4. Say so clearly in the pull request description.
+
+The e-mails in `src/consent.js` and the README must say the same as those pages. Consent to training and testing
+(step 1) is never a yes to publishing a model (step 2).
 
 ### Security
 

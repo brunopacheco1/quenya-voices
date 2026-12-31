@@ -12,6 +12,7 @@ import { mirror as mirrorWith, restore } from "../src/mirror.js";
 import { Encrypted, S3Bucket, erasureMark, erasureMarkKey, importKey } from "../src/storage.js";
 import site from "../site.json" with { type: "json" };
 import { encodeWav } from "../public/lib/audio.js";
+import { consentForm } from "./consents.js";
 import { RATE, take } from "./signals.js";
 
 const SCRIPT = "id\ttext\tsource\tgloss\ns01_001\tAlla!\tbook\t\n";
@@ -228,7 +229,7 @@ test("the site, its copy and a restore together: an erased volunteer is gone fro
   const ids = {};
   for (const name of ["ana", "bea"]) {
     const call = as(`${name}@example.org`);
-    await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, open_model: true, terms: true }, credit_name: name } });
+    await call("/api/consent", { method: "POST", json: consentForm(name) });
     const recording = await (await call("/api/recordings", { method: "POST", json: { session: 1 } })).json();
     await call(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: wav });
     ids[name] = { volunteer: (await (await call("/api/me")).json()).volunteer, recording: recording.id };
@@ -492,7 +493,7 @@ test("someone who came back keeps the week also when their consent record is del
     return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
   };
   const wav = encodeWav(take([[0.4, "silence"], [1, "speech"], [0.6, "silence"]]), RATE);
-  const accept = { method: "POST", json: { accepted: { own_voice: true, open_model: true, terms: true } } };
+  const accept = { method: "POST", json: consentForm() };
   await ana("/api/consent", accept);
   const { volunteer } = await (await ana("/api/me")).json();
   await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });

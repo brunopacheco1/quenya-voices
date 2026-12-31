@@ -12,7 +12,7 @@
 //   sudo node --env-file=/etc/quenya-voices.env admin.js show              what is kept, in numbers
 //   sudo node --env-file=/etc/quenya-voices.env admin.js export <folder>   their data and recordings
 //   sudo node --env-file=/etc/quenya-voices.env admin.js erase --yes       erase them (cannot be undone)
-//   sudo node --env-file=/etc/quenya-voices.env admin.js keep              they asked to keep their data in use
+//   sudo node --env-file=/etc/quenya-voices.env admin.js keep              they asked to keep their data
 //   sudo node --env-file=/etc/quenya-voices.env admin.js address --yes     give their account another address
 //                                                                          (with the site stopped, see below)
 //
@@ -25,9 +25,13 @@
 // address. Add --no-receipt when the person no longer has that mailbox: whoever reads it now must not learn
 // from us that its former owner took part. Then answer the person yourself, where they wrote from.
 // erase also records a withdrawal for someone the site had already deleted (their invitation was ended, or
-// nobody used the account) and who now asks: from then, a published model must go within a month.
-// keep is for someone whose invitation was ended while their data was kept: they cannot sign in, so when the
-// e-mail about an unused account reaches them, they answer by e-mail. keep notes that answer like a sign-in.
+// nobody used the account) and who now asks: from then, a published model must go within a month. (One that is not
+// published yet is never published once an account in it is gone, whoever deleted it.)
+// keep is for someone whose invitation was ended while their data was kept: they cannot sign in, so when an e-mail
+// warns them that their account will be deleted (nobody used it, or their recordings stayed unused for 12 months),
+// they answer by e-mail. keep notes that answer like a sign-in. Their recordings stay unused all the same: they
+// cannot sign in to say yes to a model. (The warning about unused recordings comes with step 2 of the consent; its
+// clock must then start again at this answer.)
 // address is for someone who asked by e-mail, from the address their account has, to use another one: a change
 // of address is only made here, on such a request. For someone who no longer has that mailbox there is none for
 // now. It asks for the address the account has and then for the new one. Their consent, recordings and name stay
@@ -112,8 +116,8 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
   if (command === "keep") {
     if (!data.consent) return `${email}: never accepted the terms, or was erased: there is nothing to keep.`;
     await noteSignIn(env, email);
-    return `${email}: noted, like a sign-in this month. Their data is kept in use; the next e-mail about an unused `
-      + "account goes out after the time the Privacy Notice gives.";
+    return `${email}: noted, like a sign-in this month. Their data is kept; the next e-mail about an unused account `
+      + "goes out after the time the Privacy Notice gives.";
   }
 
   if (command === "export") {

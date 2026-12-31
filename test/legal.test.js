@@ -5,6 +5,9 @@
 // accept again. So a change to the legal pages or to the consent statements must come with a new date. This test
 // remembers the texts that belong to the date (test/legal-version.json) and fails when they differ.
 //
+// The second test reads the wording itself: the pages and the e-mails must say the same, and nothing from the time
+// when one consent covered publishing too may come back.
+//
 // After changing the texts: set last_updated in site.json to the day of the release, then record them:
 //   RECORD_LEGAL=1 node --test test/legal.test.js
 
@@ -13,7 +16,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { INTRO, STATEMENTS } from "../src/consent.js";
+import { INTRO, STATEMENTS, invitationEndedMail } from "../src/consent.js";
 import site from "../site.json" with { type: "json" };
 
 const LEGAL = new URL("../legal/", import.meta.url);
@@ -44,4 +47,33 @@ test("the legal texts belong to the date in site.json: a change needs a new date
     + "RECORD_LEGAL=1 node --test test/legal.test.js");
   assert.match(site.consent_minimum_version, /^\d{4}-\d\d-\d\d$/);
   assert.ok(site.consent_minimum_version <= site.last_updated, "nobody could meet a minimum version later than the current one");
+});
+
+// A text as one line, without tags, and with the values of site.json filled in as build.py does.
+const plain = (text) => text.replace(/<!--.*?-->/gs, " ").replace(/<[^>]+>/g, "")
+  .replace(/\{\{(\w+)\}\}/g, (_, name) => site[name]).replace(/\s+/g, " ");
+const read = async (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
+
+test("the pages say the same as the e-mails, and nothing from the time when one consent covered publishing", async () => {
+  const pages = (await readdir(LEGAL)).filter((name) => name.endsWith(".html")).map((name) => `legal/${name}`);
+  const texts = Object.fromEntries(await Promise.all([...pages, "public/index.html", "public/app.js"]
+    .map(async (path) => [path, plain(await read(path))])));
+  texts.invitationEndedMail = plain(invitationEndedMail("ana@example.org").text);
+  for (const [name, text] of Object.entries(texts)) {
+    assert.doesNotMatch(text, /may still be published|open_model|before anyone listens|stay in use|art\. 9\(2\)\(e\)/i, name);
+  }
+  const { "legal/terms.html": terms, "legal/privacy.html": privacy, "legal/stats.html": progress, invitationEndedMail: ended } = texts;
+  // an ended invitation: no unpublished model with that person goes out, and the rule for unused recordings runs
+  assert.match(terms, /can no longer sign in, even if they had said yes before/);
+  assert.match(privacy, /can no longer sign in, a model that is not published yet is not published, even if they had said yes to it before/);
+  assert.match(ended, /is not published yet, we do not publish it, even if you had said yes to it/);
+  for (const text of [terms, privacy, ended]) {
+    assert.match(text, /recordings (that are kept )?are unused/i);
+    assert.match(text, new RegExp(`${site.unused_recordings_months} months`));
+    assert.match(text, /want (them|your recordings) kept/);
+  }
+  // nobody may read about step 2 as if it were in use already
+  for (const text of [terms, privacy, progress]) {
+    assert.match(text, /We train on no volunteer's recordings and publish no model before all three work as described here\./);
+  }
 });

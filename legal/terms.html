@@ -17,8 +17,9 @@ SPDX-License-Identifier: Apache-2.0
     <p class="muted">Last updated {{last_updated_long}} (version {{last_updated}})</p>
   </header>
   <main class="legal">
-    <p>These terms apply between you and {{controller}} ({{website}}), who runs Quenya Voices for the open-source
-      project <a href="{{project_url}}">Quenya-TTS</a>.</p>
+    <p>Quenya Voices is a crowdsourced project: invited volunteers record Quenya, and their recordings together train
+      a computer voice. These terms apply between you and {{controller}} ({{website}}), who runs it for the
+      open-source project <a href="{{project_url}}">Quenya-TTS</a>.</p>
 
     <h2>1. Who can take part</h2>
     <p>Anyone aged 18 or over who has been invited. Taking part is voluntary and unpaid.</p>
@@ -28,40 +29,65 @@ SPDX-License-Identifier: Apache-2.0
       sounds you do not have the right to share.</p>
 
     <h2>3. How your recordings are used</h2>
-    <p>When you submit a recording for review, you give {{controller}} a free, worldwide, non-exclusive licence to
-      use it to train a public speech model, and to publish that model under the model licence below, for anyone
-      to use, together with audio made with it. The licence ends for all future use when you delete your account;
-      section 5 says what happens to what was already published. Recordings you never submit, or delete as a
-      draft, are not licensed to anyone.
+    <p>You decide in two steps: before you record, and again before a model that learned from you is published.</p>
+    <p><b>Step 1: to train and test.</b> When you submit a recording for review, you give {{controller}} a free,
+      worldwide, non-exclusive licence to use it to train speech models and to test them. Testing includes that the
+      other volunteers whose recordings trained the same model hear audio made with that model. They never hear your
+      recordings. This licence does <b>not</b> cover
+      publishing a model. It ends for all future use when you delete your account.</p>
+    <p><b>Step 2: to publish one model.</b> Only if you say yes to a model in step 2 (see section 4) do you also give
+      {{controller}} a free, worldwide, non-exclusive licence to publish that exact model, under the model licence
+      described in section 4, for anyone to use, together with audio made with it. A yes never counts for another
+      model. This licence ends when you take back your yes or delete your account; section 5 says what happens to
+      what was already published.</p>
+    <p>Recordings you never submit, or delete as a draft, are not licensed to anyone.
       A draft you do not record in for {{unused_draft_months}} months is deleted, and so is a recording a reviewer
       sent back that you do not record in for {{unused_redo_months}} months.</p>
-    <p>Your recordings themselves are only used for training: we never publish them or give them to anyone except
-      the reviewers and the services named in the <a href="privacy.html">Privacy Notice</a>. They remain yours: you
-      can download them under <i>My data</i> and publish them yourself, under any licence you like.</p>
-    <p>If you give a name, we credit you with the models and the audio made with them.</p>
+    <p>Your recordings themselves are used only for training and testing: we never publish them or give them to anyone
+      except the reviewers and the services named in the <a href="privacy.html">Privacy Notice</a>. They remain yours:
+      you can download them under <i>My data</i> and publish them yourself, under any licence you like.</p>
+    <p>If you give a name, we credit you with the published models your recordings trained, and the audio made with
+      them.</p>
 
-    <h2>4. Review, training and the published voice</h2>
+    <h2>4. Review, training, model tests and the published voice</h2>
     <p>Reviewers listen to submitted recordings. They may accept them, or ask you to record some lines again,
-      saying why. We are not obliged to use any recording.</p>
+      saying why. We are not obliged to use any recording, or to publish any model.</p>
     <p>Recordings are used for training only once the accepted recordings of all volunteers reach
       {{minimum_training_minutes}} minutes, and the first training waits {{training_wait_days}} days after that. A
-      recording is used only once it has been accepted for {{recording_wait_days}} days. The
+      recording is used only once it has been accepted for {{recording_wait_days}} days. Before each new series of
+      trainings we ask you by e-mail whether to include your recordings ("include me"). You have about
+      {{include_me_days}} days to answer, and only the recordings of those who say yes are used. The
+      <a href="privacy.html">Privacy Notice</a> says what happens to recordings that stay unused. The
       <a href="stats.html">progress page</a> shows where we are.</p>
-    <p>To protect your voice:</p>
+    <p>The question "include me", the test for imitation and step 2 are new, and we may still be building them when you
+      read this. We train on no volunteer's recordings and publish no model before all three work as described here.</p>
+    <p><b>The model test (step 2).</b> We ask everyone whose recordings trained a model before we publish it:</p>
     <ul>
-      <li>what we publish speaks with an <b>artificial voice</b>, not the voice of any volunteer. Before each
-        release we check that neither that voice nor audio made with the model sounds like any of the voices it was
-        trained on;</li>
+      <li>first the model must pass <b>two automatic tests</b>: neither its voice nor audio made with it may sound like
+        any of the volunteers it learned from, and it must not imitate them clearly better than it imitates people it
+        never heard. Until then no volunteer listens to it;</li>
+      <li>then we <b>e-mail you</b>. You type sentences, hear the model read them, and say yes or no to that exact
+        model. A no costs you nothing, and you do not have to say why;</li>
+      <li>you have <b>{{model_test_days}} days</b>, and we remind you. No answer counts as no. We publish nothing before
+        those days are over, even if everyone said yes sooner;</li>
+      <li>if <b>anyone says no or does not answer</b>, we do not publish that model. We also do not publish it if someone
+        whose recordings trained it no longer has an account or can no longer sign in, even if they had said yes before;</li>
+      <li>we may then train again without the recordings of those who did not say yes, and ask everyone who is left
+        again about the new model. After a no you choose: keep your recordings for later models, or delete your
+        account.</li>
+    </ul>
+    <p>What you hear in a model test is only for you. As long as that model is not published, do not record the audio
+      or pass it on: it may sound somewhat like you or another volunteer. We cannot stop someone from doing it all the
+      same. Do not type names of real people, or anything private.</p>
+    <p>To protect your voice, we also keep these rules:</p>
+    <ul>
+      <li>what we publish speaks with an <b>artificial voice</b>, not the voice of any volunteer;</li>
       <li>we publish only when the recordings of <b>at least {{minimum_volunteers}} volunteers</b> trained the
-        voice, and none of them gave more than {{maximum_share_percent}}% of the speech; with fewer, only if each
-        of them agreed to it separately;</li>
+        voice, and none of them gave more than {{maximum_share_percent}}% of the speech. There are no
+        exceptions;</li>
       <li>we publish a <b>trained model and audio made with it together</b>, and nothing made with a model
-        before it: only once the model has passed our release test, and under a licence that <b>forbids imitating
-        real people</b> without their consent, and any deceptive use;</li>
-      <li>before we publish any model trained on your recordings, we <b>e-mail you</b> the results of its
-        release test and the planned date, at least 30 days ahead. If you withdraw then, we do not publish that model.
-        We cannot tell you if we had already deleted your account ourselves: see the
-        <a href="privacy.html">Privacy Notice</a>;</li>
+        before it: only after the model test, and under a licence that <b>forbids imitating real people</b> without
+        their consent, and any deceptive use;</li>
       <li>a trained model that is <b>not published</b> is deleted at the latest {{unpublished_model_months}}
         months after its training, and {{replaced_model_days}} days after a newer model replaced it;</li>
       <li><b>our own tools mark everything they produce</b> with an inaudible watermark and a label saying it is
@@ -72,8 +98,12 @@ SPDX-License-Identifier: Apache-2.0
       Anyone who has a sample of your voice can try to imitate it with a published model, as with other tools; the
       licence forbids it.</p>
 
-    <h2>5. Withdrawing</h2>
-    <p>You can leave at any time: delete your account under <i>My data</i>, or write to
+    <h2>5. Taking back a yes, and withdrawing</h2>
+    <p>You can <b>take back your yes to a model</b> at any time, without deleting your account: the e-mails about that
+      model say how, and you can always write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>. If the model
+      is not published yet, we do not publish it. If it is already published, we stop offering it within one month.
+      Audio we published with it stays published, and we cannot take back the copies other people already have.</p>
+    <p>You can also <b>leave</b> at any time: delete your account under <i>My data</i>, or write to
       <a href="mailto:{{contact_email}}">{{contact_email}}</a>. Under <i>My data</i> you can also download all your data
       and recordings first. When you delete your account:</p>
     <ul>
@@ -81,7 +111,7 @@ SPDX-License-Identifier: Apache-2.0
         <a href="privacy.html">Privacy Notice</a> says how long each step can take;</li>
       <li>no training prepared after that uses your recordings. One that had already fetched them, at most a day
         before it started, may still finish;</li>
-      <li>if a model learned from your recordings and is not published yet, we do not publish it. If it is already
+      <li>if a model learned from your recordings and is not published yet, we never publish it. If it is already
         published, we stop offering it within one month and train the next one without them;</li>
       <li>audio we published with that model stays published: it speaks with an artificial voice, not yours;</li>
       <li>we cannot take back what other people already have: copies of a published model, audio made with it, a
@@ -96,7 +126,10 @@ SPDX-License-Identifier: Apache-2.0
       says where to write. If you no longer have its mailbox, we cannot change it for now.</p>
     <p>Keep your sign-in to yourself and do not try to reach other people's recordings or disturb the site. We may
       end an invitation, for example after misuse; we then tell you by e-mail whether your data was erased or is
-      kept, and how to get a copy of it or have it erased. The site is provided as it is, free of charge, and may
+      kept, and how to get a copy of it or have it erased. Recordings that are kept are
+      unused from that day: after {{unused_recordings_months}} months we write to you, and delete your account
+      {{inactive_warning_days}} days later unless you write that you want them kept. A model that learned from them and is
+      not published yet is not published, even if you had said yes to it. The site is provided as it is, free of charge, and may
       change or stop; we are not liable for any loss from using it, except where the law does not allow this to be
       excluded. Nothing in these terms limits your rights under data protection law.</p>
 
