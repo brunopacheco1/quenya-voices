@@ -328,8 +328,12 @@ class App {
   // Opens the page that a link in our e-mails names (LINKS), if the address has one. None of them needs the current
   // terms: whoever has not accepted them yet can still answer, withdraw and take back a yes.
   openLink() {
-    return { "#my-data": () => this.account(), "#include-me": () => this.questions.includeMe(),
-      "#model-test": () => this.questions.modelTest() }[location.hash]?.();
+    switch (location.hash) {
+      case "#my-data": return this.account();
+      case "#include-me": return this.questions.includeMe();
+      case "#model-test": return this.questions.modelTest();
+      default: return undefined;
+    }
   }
 
   leavePage() {

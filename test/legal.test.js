@@ -50,7 +50,8 @@ test("the legal texts belong to the date in site.json: a change needs a new date
 });
 
 // A text as one line, without tags, and with the values of site.json filled in as build.py does.
-const plain = (text) => text.replace(/<!--.*?-->/gs, " ").replace(/<[^>]+>/g, "")
+const withoutTags = (text) => text.split("<").map((part, i) => (i ? part.slice(part.indexOf(">") + 1) : part)).join("");
+const plain = (text) => withoutTags(text.replace(/<!--.*?-->/gs, " "))
   .replace(/\{\{(\w+)\}\}/g, (_, name) => site[name]).replace(/\s+/g, " ");
 const read = async (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
