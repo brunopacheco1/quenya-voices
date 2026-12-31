@@ -24,8 +24,8 @@ SPDX-License-Identifier: Apache-2.0
     <p>You decide in two steps. <b>Step 1</b>, before you record: you agree to training and testing. <b>Step 2</b>,
       before a model that learned from your recordings is published: you hear it, and say yes or no to that exact
       model. Without a yes from everyone whose recordings trained it, it is not published.</p>
-    <p>The question "include me", the test for imitation and step 2 are new, and we may still be building them when you
-      read this. We train on no volunteer's recordings and publish no model before all three work as described here.</p>
+    <p>We train on no volunteer's recordings and publish no model before "include me", the test for imitation and
+      step 2 work as described here.</p>
 
     <h2>Who is responsible</h2>
     <p>The controller is {{controller}}, {{controller_address}} ({{website}}). Contact for anything about your
@@ -72,8 +72,8 @@ SPDX-License-Identifier: Apache-2.0
           <tr><td>Trained models that learned from your recordings and are not published</td><td>To make audio with
             them: for our two automatic voice tests, for our own listening checks, and for step 2, in which you and the
             other volunteers whose recordings trained the model hear it. We never publish this audio. The
-            <i>Listen</i> button never plays such a model. Today its readings come from a public model made by
-            others, which learned from no volunteer's recordings; later they may come from a model we published.</td>
+            <i>Listen</i> button never plays such a model. Its readings come from a public model made by others,
+            which learned from no volunteer's recordings, or from a model we published.</td>
             <td>Your consent (art. 6(1)(a)).</td><td>Deleted at
             the latest {{unpublished_model_months}} months after their training, and {{replaced_model_days}} days
             after a newer model replaced them.</td></tr>
@@ -84,28 +84,37 @@ SPDX-License-Identifier: Apache-2.0
             legal claims (art. 6(1)(f), art. 17(3)(e)).</td><td>As long as we keep your recordings. A name that a
             published voice already credits stays in that release. The proof of consent: see the last row.</td></tr>
           <tr><td>Your answer when we ask whether to include your recordings in a new series of trainings ("include
-            me"): yes or no, when, and the wording you saw. When we asked and reminded you</td><td>To train only with the
-            recordings of people who said yes shortly before, and to know which recordings stay unused.</td><td>Your
-            consent (art. 6(1)(a)).</td><td>As long as your account.</td></tr>
-          <tr><td>Your answer about a model in step 2: yes, no, or a yes you took back, when, the wording you saw, and a
-            checksum that names the exact model file. After a no, whether you want your recordings kept. When we asked and
-            reminded you, and when you first heard the model</td><td>To publish a model only if everyone whose recordings
-            trained it said yes, and to be able to show what each of them answered.</td><td>For a yes: your consent to
-            publishing that model (art. 6(1)(a)). Keeping the answers as proof: our duty to be able to show consent
-            (art. 6(1)(c), art. 7(1)), and our legitimate interest in answering legal claims (art. 6(1)(f),
-            art. 17(3)(e)).</td><td>As long as your account. After that: see the last row.</td></tr>
-          <tr><td>The sentences you type in step 2, and the audio a model makes of them</td><td>To let you hear a model
-            before you say yes or no.</td><td>Your consent (art. 6(1)(a)). The audio can also sound somewhat like
-            the other volunteers whose recordings trained that model: for them, their consent of step 1.</td><td>Not
-            stored, and nobody reads the sentences. They are only in the memory of the site's server and of the machine
-            that runs the model (see <i>Who receives your data</i>), until you have the audio. How many sentences
-            you ask for is counted, in the server's memory only, for at most a day.</td></tr>
+            me"): yes, no, or a yes you took back, when, and the wording you saw. When we asked and reminded you,
+            and when we warned you that your recordings were unused or you wrote to us to keep them. The day your invitation ended, if it
+            did</td><td>To train only with the recordings of people who said yes shortly before, and to know which
+            recordings stay unused, and since when.</td><td>Your consent (art. 6(1)(a)).</td><td>As long as your
+            account.</td></tr>
+          <tr><td>Your answer about a model in step 2: yes, no, or a yes you took back, when, the wording you saw,
+            and a checksum that names the exact model file. If you did not say yes, whether you chose to keep your
+            recordings, and whether you had let your time run out without an answer. Which of your recordings trained the model, when we asked and reminded you, until when you
+            can answer, when you first heard the model, and when we told you what came of it</td><td>To publish a
+            model only if everyone whose recordings trained it said yes, and to be able to show what each of them
+            answered.</td><td>For a yes: your consent to publishing that model (art. 6(1)(a)). Keeping the answers
+            as proof: our duty to be able to show consent (art. 6(1)(c), art. 7(1)), and our legitimate interest in
+            answering legal claims (art. 6(1)(f), art. 17(3)(e)).</td><td>As long as your account. After that: see
+            the last row.</td></tr>
+          <tr><td>The sentences you type in step 2, and the audio a model makes of them</td><td>To let you hear a
+            model before you say yes or no.</td><td>Your consent (art. 6(1)(a)). The audio can also sound somewhat
+            like the other volunteers whose recordings trained that model: for them, their consent of step
+            1.</td><td>Not stored, and nobody reads the sentences. They are only in the memory of the site's server
+            and of the machine that runs the model (see <i>Who receives your data</i>), until you have the audio,
+            and in your browser's memory while the page is open. How many sentences you ask for is counted, in the
+            server's memory only, for at most a day.</td></tr>
           <tr><td>Public recordings of other people, who are not volunteers here: speakers of the data set SLR83 (see
             <i>The two voice tests</i> below), and voiceprints computed from them</td><td>Only to compare: does a model
             imitate our volunteers better than people it never heard? Never to train a model or to recognise
             anyone.</td><td>Our legitimate interest in protecting the volunteers' voices (art. 6(1)(f)). The
-            recordings were published with the speakers' agreement.</td><td>Only on the training machine, and gone with
-            it, at the latest after a few hours. We keep only totals, which name nobody.</td></tr>
+            recordings were published with the speakers' agreement.</td><td>To choose the speakers, we need archives of
+            the data set once on our own computer, and delete them right after. In a test, the recordings of the chosen
+            speakers are only on the training machine, and gone with it, at the latest after a few hours. We keep the
+            totals of each test, which name nobody. And we keep a public list, for as long as the test uses it: the codes
+            that the data set gives the chosen speakers, and the file names and checksums of their recordings. It holds no
+            name of a person and no audio.</td></tr>
           <tr><td>Review notes on your lines</td><td>To tell you what to record again.</td><td>Your consent
             (art. 6(1)(a)).</td><td>As long as the recording they belong to.</td></tr>
           <tr><td>Sign-in codes and sessions (your e-mail address, when you signed in; only scrambled forms of
@@ -127,7 +136,8 @@ SPDX-License-Identifier: Apache-2.0
           <tr><td>A record that your account was deleted: the identifier your files were named with, the date,
             and the reason (you asked, nobody used the account, your recordings stayed unused, or we ended the
             invitation). If a reviewer had accepted recordings of yours, also the date and wording
-            of the consent you had given, and your answers about models in step 2. And, for as long as that record is kept, a scrambled form of your
+            of the consent you had given, and your answers about models in step 2, with when you
+            first heard each model. And, for as long as that record is kept, a scrambled form of your
             e-mail address, made with a secret key, that leads to it. No e-mail address, name or
             recording.</td><td>To delete the copies of
             your recordings made for training too, to prove that we did, and to show that accepted recordings
@@ -158,24 +168,39 @@ SPDX-License-Identifier: Apache-2.0
       <li>the accepted recordings of all volunteers together reached {{minimum_training_minutes}} minutes of speech.
         The first training starts no earlier than {{training_wait_days}} days after that. The
         <a href="stats.html">progress page</a> shows the current totals;</li>
-      <li>you said yes when we asked whether to include your recordings ("include me"). We ask by e-mail before each new
-        series of trainings, and you have about {{include_me_days}} days to answer. A series is a training and, if its
-        model is not published, the trainings that repeat it with fewer people: for those we do not ask again.</li>
+      <li>you said yes when we asked whether to include your recordings ("include me"), and have not taken that yes
+        back. We ask by e-mail before each new series of trainings, and you have about {{include_me_days}} days to
+        answer. A series is a training and, if its model is not published, the trainings that repeat it with fewer
+        people: for those we do not ask again.</li>
     </ul>
+    <p><b>You can take back that yes at any time</b>, also after the question has closed, without deleting your account: on
+      the site, under <i>Include me</i>, or by writing to us. No training prepared after that uses your recordings. One that had already
+      fetched them, at most a day before it started, may still finish. It counts for every series you had said yes to, and a
+      no to a later question takes back an earlier yes in the same way. If a model was already trained with them, we
+      publish it only if you say yes to it in step 2 (see below).</p>
     <p><b>Recordings that stay unused.</b> We keep your recordings but do not use them when:</p>
     <ul>
-      <li>you did not answer that question, or said no to it;</li>
-      <li>you did not say yes in a model test (see below), and did not choose what happens to your recordings;</li>
+      <li>you did not answer that question, said no to it, or took back your yes;</li>
+      <li>in a model test (see below) you said no, took back your yes, or let your time run out without an answer, also if
+        you then chose to keep your recordings for later models;</li>
       <li>we ended your invitation and kept your data, because then you cannot sign in to say yes.</li>
     </ul>
-    <p>They stay unused until you say "include me" another time. After {{unused_recordings_months}} months we e-mail you a
-      warning. The months count from the day the question or the model test closed, the day you said no, or the day your
-      invitation ended. {{inactive_warning_days}} days after the warning we delete the recordings, unless you have asked us
-      to include them or, if your invitation ended, have written to us that you want them kept. For that we delete your
-      whole account, because only that also clears the second copy and the copies made for training. You get the
-      receipt.</p>
-    <p>Apart from ended invitations, this rule covers only people we have asked. During a pause of the project we ask
-      nobody, so it covers nobody new.</p>
+    <p>They stay unused until you say "include me" another time. There is one exception: you did not say yes to a
+      model, but you had already included your recordings in another series, one we asked about at the same time as the
+      series of that model or later. Then that other series may still use them, and the months do not count.</p>
+    <p>After {{unused_recordings_months}} unused months we e-mail you a warning. The months count from your newest choice: the day you said no, took back a yes, or chose to keep your
+      recordings for later models. If you made none, they count from the day the question or the model test closed, or
+      the day your invitation ended. {{inactive_warning_days}} days after the warning we delete the recordings, unless
+      you have included them in a new series, or have written to us that you want them kept: then the months start
+      again. Signing in alone does not change this. To delete them we delete your whole account, because only
+      that also clears the second copy and the copies made for training. You get the receipt.</p>
+    <p>We do not warn you or delete your account under this rule while you are in a model test that is still open, while a
+      model you said yes to waits for its publication, or for as long as such a model is published.</p>
+    <p>Apart from ended invitations, this rule covers only people we have asked, and who had time to answer. We send the
+      question at least {{include_me_minimum_days}} days before it closes, or not at all. And if a model test ends before
+      your own time to answer is over, it does not count against you that you have not answered. During a pause of the
+      project we ask no new question. A question that was already open runs to its end. So does a model test, unless we close
+      it before. This rule applies to both as usual.</p>
 
     <h2>Step 2: the model test, and what is published</h2>
     <p>The aim of this project is a public model: anyone can download it and use it, under a licence that forbids
@@ -188,23 +213,30 @@ SPDX-License-Identifier: Apache-2.0
       <li><b>everyone whose recordings trained it said yes</b> to that exact model;</li>
       <li>the {{model_test_days}} days that each of them has to answer are over, even if everyone said yes sooner.</li>
     </ul>
-    <p>We will e-mail you when a model that learned from your recordings is ready to be heard. You then type sentences,
-      hear the model read them, and say yes or no. You can say yes only after you have heard it. You can say no without
-      listening, and a no costs you nothing. Your {{model_test_days}} days start only when that e-mail has left, so a
-      delay on our side never counts against you. We remind you before they end. No answer counts as no. Please do not type names of real people, or anything
-      private.</p>
-    <p><b>If someone says no or does not answer</b>, that model is not published. We tell the others only that it will
-      not be published, not who or how many did not say yes. We may train again without the recordings of those
-      people, and then ask everyone who is left again: a yes never counts for another model. After a no you choose:
-      keep your recordings for later models, or delete your account. If you keep them, we ask you again before the next
-      series.</p>
-    <p><b>You can take back a yes</b> at any time, without deleting your account. The e-mails about the model say how,
-      and you can always write to us. Before the publication, it stops the model. After it, we stop offering the
-      model within one month; audio we published with it stays published, and nobody can take back the copies that other
-      people already have.</p>
+    <p>We will e-mail you when a model that learned from your recordings is ready to be heard. You then type
+      sentences, hear the model read them, and say yes or no. You can say yes only after you have heard it. You can
+      say no without listening, and a no costs you nothing. Your {{model_test_days}} days start only when that
+      e-mail has left. For each day on which the site finds that the model cannot be heard, through a fault on our
+      side, you get one more day if you have not answered yet. We remind you twice before your time ends. No answer
+      counts as no. Please do not type names of real people, or anything private.</p>
+    <p>You can change your answer: from yes at any time (see below), and from no to yes until we close the test or
+      your time is over. After a no we wait at least 24 hours before we close it, unless it ends for another reason. A
+      closed test is never opened again.</p>
+    <p><b>If someone says no or does not answer</b>, that model is not published. We tell the others only that it
+      will not be published, not who or how many did not say yes. While a test is open, the site tells us by e-mail
+      how many people have not answered: the number, not who. We may train again without the recordings of those who
+      said no, took back their yes or let their time run out, and then ask everyone who is left again: a yes never
+      counts for another model. If the test ended before your own time was over, it does not count as a no that you
+      have not answered, and a repeated training may use your recordings again. After a no you choose: keep your
+      recordings for later models, or delete your account. If you keep them, a repeated training does not use them, and we ask you again before
+      the next series.</p>
+    <p><b>You can take back a yes</b> at any time, without deleting your account: on the site, under <i>Model
+      test</i> or <i>My data</i>, or by writing to us. Before the publication, it stops the model. After it, we stop
+      offering the model within one month; audio we published with it stays published, and nobody can take back the
+      copies that other people already have.</p>
     <p><b>Without an account there is no yes.</b> If the account of someone whose recordings trained a model was deleted,
       for whatever reason, or if that person can no longer sign in, a model that is not published yet is not
-      published, even if they had said yes to it before.</p>
+      published, even if they had said yes to it before. A new invitation does not change that.</p>
 
     <h2>The two voice tests</h2>
     <p>Both run on the training machine, before any volunteer listens to a model. If a model does not pass both, no volunteer
@@ -288,16 +320,16 @@ SPDX-License-Identifier: Apache-2.0
         deleted, disk included. Each training copies the recordings again, so recordings erased before that copy
         are never in it. The two voice tests run on the same machine.</li>
       <li><b>Gcore</b> also hosts step 2: the model that is being tested runs on a second private machine, in one of
-        Gcore's data centres in the European Union, separate from the machine of the site. That machine receives only the
-        sentence you typed, not who typed it, and sends the audio back to the site. It stores neither, and it holds no
-        recordings and no key to them. It cannot be reached from the internet, and it is deleted after the test.</li>
+        Gcore's data centres in the European Union, separate from the machine of the site. That machine receives
+        only the sentence you typed and the checksum of the model, not who typed it, and sends the audio back to the
+        site. It stores neither, and it holds no recordings and no key to them. It cannot be reached from the
+        internet, and it is deleted after the test.</li>
       <li><b>GitHub</b>: if you say hello in the project's public issue, you do so in public, with your own GitHub
         account and under GitHub's own terms, in the United States. You do not have to: writing to
         <a href="mailto:{{contact_email}}">{{contact_email}}</a> is enough.</li>
       <li><b>The public</b>: the trained models that passed both voice tests and have a yes from everyone whose
-        recordings trained them, with audio made with them, and the name you want to be credited by. We will offer the
-        models
-        and that audio for download from Gcore. Your recordings are never published.</li>
+        recordings trained them, with audio made with them, and the name you want to be credited by. The models we
+        publish, and that audio, are offered for download from Gcore. Your recordings are never published.</li>
     </ul>
     <p>You can ask us for a copy of the safeguards named above.</p>
 
@@ -322,8 +354,9 @@ SPDX-License-Identifier: Apache-2.0
 
     <h2>Your rights</h2>
     <p>When you accept the terms, we e-mail you a receipt: what you agreed to and when, how to withdraw, and the
-      rights below. You also get a receipt of each answer you give in step 2. When your account is deleted, we e-mail you a second receipt: what was
-      deleted and when, and what is still kept. It is the last e-mail the site sends you.</p>
+      rights below. You also get a receipt of each answer you give to "include me" and in step 2. When your account
+      is deleted, we e-mail you a second receipt: what was deleted and when, and what is still kept. It is the last
+      e-mail the site sends you.</p>
     <p>You can, at any time and free of charge:</p>
     <ul>
       <li><b>see and download</b> all your data at any time: <i>My data</i> on the site gives you all of it, and you can download
@@ -338,6 +371,8 @@ SPDX-License-Identifier: Apache-2.0
         from you. So ask us while you still have it;</li>
       <li><b>say no to a model, or take back your yes</b> to it, without deleting your account (art. 7(3)): see
         <i>Step 2</i> above;</li>
+      <li><b>take back your yes to "include me"</b>, without deleting your account (art. 7(3)): on the site, or by writing
+        to us. See <i>When recordings are used</i> above;</li>
       <li><b>withdraw your consent and have your data erased</b>, at any time: <i>My data</i> → <i>Delete my
         account</i>, or by writing to us (art. 7(3) and 17). We then delete your data from our storage at once and
         from its second copy at its next nightly run, and leave it out of every training prepared afterwards (a
@@ -358,8 +393,8 @@ SPDX-License-Identifier: Apache-2.0
       is not published yet is not published, even if you had said yes to it, because you can no longer sign in. The rule
       for unused recordings above then covers you: after {{unused_recordings_months}} months we write to you, and
       {{inactive_warning_days}} days later we delete your account, unless you write to us that you want your recordings
-      kept. The rule for accounts nobody uses ({{inactive_account_months}} months without a sign-in) still runs too, and
-      can come first; you can answer that e-mail in the same way.</p>
+      kept. If a model you said yes to is published, that rule waits for as long as it is published. The rule for
+      accounts nobody uses ({{inactive_account_months}} months without a sign-in) still runs too, and can come first; you can answer that e-mail in the same way.</p>
     <p>When we delete an account ourselves, because nobody used it, because its recordings stayed unused or because we
       ended its invitation, you have not withdrawn your consent: a model that is already published and learned from your
       recordings stays published, and the next one is trained without them. You can still ask us to stop offering it; we

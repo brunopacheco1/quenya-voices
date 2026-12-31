@@ -969,12 +969,15 @@ test("an erasure that stopped half-way is finished by the daily clean-up; record
   assert.deepEqual(await finishErasures(env, Date.parse(erasedAt) + 29 * DAY), { finished: 0, markers: 0 });
   assert.deepEqual(await finishErasures(env, Date.parse(erasedAt) + 30 * DAY), { finished: 0, markers: 1 });
   assert.deepEqual(of(anaId), []);
-  // one with a proof of consent stays
+  // one with a proof of consent stays, until every model that could hold the recordings is deleted
   await bea("/api/me", { method: "DELETE", json: { confirm: "delete" } });
   await idle();
   assert.ok(stored(env, `erasures/${beaId}.json`).consent);
-  assert.deepEqual(await finishErasures(env, Date.now() + 400 * DAY), { finished: 0, markers: 0 });
+  assert.equal(site.unpublished_model_months, 12);
+  assert.deepEqual(await finishErasures(env, Date.now() + 360 * DAY), { finished: 0, markers: 0 });
   assert.deepEqual(of(beaId), [`erasures/${beaId}.json`]);
+  assert.deepEqual(await finishErasures(env, Date.now() + 370 * DAY), { finished: 0, markers: 1 });
+  assert.deepEqual(of(beaId), []);
 });
 
 test("accounts nobody uses are warned, then erased; signing in takes the warning back", async (t) => {
@@ -1318,8 +1321,9 @@ test("a proof of consent from an earlier time counts as kept in the receipt", as
   assert.match(receipt, /we stop offering it within one month/);
   assert.match(receipt, /we keep this proof of your consent/);
   assert.match(receipt, /we delete this proof 12 months after your earlier account was deleted, and it leaves the second copy of the storage within 7 days after that\./);
-  assert.deepEqual(await finishErasures(env, Date.now() + 400 * DAY), { finished: 0, markers: 0 });
+  assert.deepEqual(await finishErasures(env, Date.now() + 360 * DAY), { finished: 0, markers: 0 });
   assert.ok(env.TAKES.objects.has(`erasures/${anaId}.json`));
+  assert.deepEqual(await finishErasures(env, Date.now() + 370 * DAY), { finished: 0, markers: 1 }, "and goes when it is over");
 });
 
 test("someone whose invitation was ended and whose data was kept is asked by e-mail, and can answer by e-mail", async () => {

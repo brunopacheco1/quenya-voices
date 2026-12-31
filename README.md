@@ -14,8 +14,9 @@ them.
 
 Volunteers decide in two steps. Before they record, they agree to training and testing. Before a model is published,
 everyone whose recordings trained it hears it, and says yes or no to that exact model; without a yes from all of them
-it is not published. Step 1 is on the site. Step 2 is not built yet, so for now nothing can be published, and no
-training may use volunteers' recordings (see [the rules](#what-it-does) below).
+it is not published. Step 1 is on the site. Step 2, and the question that comes before each series of trainings, are
+built but not released, and no real volunteer or model has gone through them. So for now nothing can be published, and
+no training may use volunteers' recordings (see [the rules](#what-it-does) below).
 
 It runs on Gcore, in Luxembourg: a small Node.js server behind Caddy serves the page and its API, and Gcore's
 object storage keeps the recordings, encrypted by the server before they are stored. A second bucket, in
@@ -79,12 +80,23 @@ Never post your e-mail address there: it is public.
 - **Transparency.** Each volunteer sees their accepted, waiting and draft minutes. The public
   [progress page](legal/stats.html) shows the total accepted minutes against the training minimum, and the earliest
   first-training date.
+- **"Include me"** (built, not released): the page behind the e-mail that asks, before a new series of trainings,
+  whether to include someone's recordings (`#include-me`). Yes and no are two equal buttons, and the answer can
+  change until the question closes. After that, a yes can still be taken back there at any time.
+- **The model test, step 2** (built, not released): the page behind the e-mail about a model (`#model-test`). The
+  volunteer types a sentence of at most 100 characters and hears the model read it, at most 20 times an hour and 60
+  a day. The site reads one sentence at a time for everybody, and up to five more wait. Yes and no look the same and
+  none is chosen in advance; yes works only after one sentence was heard, and no always. After a no, the volunteer
+  chooses to keep the recordings for later models or to delete the account. A yes can be taken back there and under
+  *My data*, also after the publication. Neither the sentence nor the audio is stored, on the servers or in the
+  browser. Both pages work without accepting new terms first, and each answer gets a receipt by e-mail.
 - **GDPR self-service** under *My data*: download everything as JSON, download all recordings as a ZIP, correct
   the credited name, and delete the account. Deleting removes
   everything from the storage and ends the invitation. It also leaves a marker without the e-mail address (when,
-  and why: withdrawn, invitation ended, or account not used), so that Quenya-TTS's
+  and why: withdrawn, invitation ended, account not used, or recordings not used), so that Quenya-TTS's
   `quenya_tts.volunteers download` deletes local copies too. If recordings of that volunteer had been accepted,
-  the marker keeps what they had agreed to and when, as the proof of consent for models already trained; if not,
+  the marker keeps what they had agreed to and when, and their answers about models, as the proof of consent for models
+  already trained; if not,
   the marker is deleted after `erasure_marker_days` (30). For as long as the marker is kept, what ties the
   person's address to it is kept too: a keyed hash of the address, no address. The marker is written first, and it is what ends the
   account, at that moment: the consent (nothing more is recorded, submitted, reviewed or accepted under it),
@@ -100,37 +112,54 @@ The rules promised on the site; the numbers are in `site.json`:
 
 - **What is used**: only recordings a reviewer accepted, each only `recording_wait_days` (30) after that. Volunteers
   whose consent is older than `consent_minimum_version` (2026-12-31) are left out.
-- **"Include me"** (not built yet): before each new series of trainings, every volunteer with accepted recordings is
-  asked by e-mail whether to include them, and has `include_me_days` (14) to answer. Only the recordings of those who
-  say yes are used. A retraining in the same series, with fewer people, asks nobody again. **Until this is
-  built, start no training on volunteers' recordings**: the Terms and the Privacy Notice promise the question, and the
-  download does not check it.
-- **Recordings that stay unused** (not built yet): after `unused_recordings_months` (12) their owner gets a warning by
-  e-mail, and `inactive_warning_days` (30) later the account is deleted. This covers only people who did not answer
-  "include me" or said no to it, who did not say yes in a model test and did not choose what happens to their recordings,
-  or whose invitation was ended while their data was kept. It counts from the day the question or the test closed, the
-  day they said no, or the day the invitation ended. Apart from ended invitations, whoever was never asked is
-  not covered: during a pause of the project nobody is asked, so nobody new is covered.
+- **"Include me"** (built, not released; `src/trainings.js`): before each new series of trainings, every volunteer
+  with accepted recordings who can sign in is asked by e-mail whether to include them, and has `include_me_days`
+  (14) to answer, with one reminder. Nobody is asked by e-mail less than `include_me_minimum_days` (7) before the
+  question closes. Only the recordings of those who say yes are used. A yes counts only from before the closing; it
+  can be taken back at any time, also after it, and every download after that leaves the person out. A retraining in
+  the same series, with fewer people, asks nobody again. **Until this is released and people were asked, start no training on
+  volunteers' recordings**: the Terms and the Privacy Notice promise the question. In Quenya-TTS, `python -m
+  quenya_tts.model_tests ask --series <name>` opens it, and `download --for-training` refuses without a closed
+  question.
+- **Recordings that stay unused** (built, not released; `removeUnused` in `src/worker.js`): after
+  `unused_recordings_months` (12) their owner gets a warning by e-mail, and `inactive_warning_days` (30) later the
+  account is deleted. This covers only people who did not answer "include me", said no to it or took their yes back,
+  who in a model test said no, took their yes back or let their own time run out, or whose invitation was ended while
+  their data was kept. It counts from their newest choice: a no, a yes taken back, or to keep the recordings. Without
+  one, it counts from the day the question or the test closed, or the day the invitation ended. It starts again when
+  they write that they want them kept (`admin.js keep`); an "include me" in a later series ends it, and signing in does
+  not. Not covered are people who were never asked or had less than 7 days to answer, and those whose test ended before
+  their own time was over (somebody else's no, or the tool's `close`). Nobody is warned or deleted while they are in a
+  model test that is open, or while their yes stands for a model that waits for its publication or is published. During
+  a pause of the project no new question is asked. A question that was already open runs to its end, and so does a model test
+  unless you close it before. The rule applies to both as usual.
 - **When training starts**: once all accepted speech together reaches `minimum_training_minutes` (60), and then
   `training_wait_days` (30) more. `python -m quenya_tts.volunteers download --for-training` refuses to run before.
 - **Who must be in a model**: at least `minimum_volunteers` (5), and none of them with more than
   `maximum_share_percent` (50) of the speech. No exceptions.
 - **Two automatic tests** before any volunteer listens: audio made with the model must not sound like any volunteer it
   learned from, and it must not imitate them clearly better than people it never heard. Both belong
-  to the training run of Quenya-TTS. The second one is not built yet. It compares with public recordings of outsiders
+  to the training run of Quenya-TTS. The second one is built, but its limits are provisional and no model has passed it:
+  until they are confirmed, no model test can be opened. It compares with public recordings of outsiders
   (speakers of [SLR83](https://openslr.org/83/), CC BY-SA 4.0), which are used for nothing else.
-- **The model test, step 2** (not built yet): everyone whose recordings trained a model gets an e-mail, types
-  sentences, hears the model read them, and says yes or no to that exact file. Each has `model_test_days` (30) to
-  answer, and no answer counts as no. One missing yes, a deleted account or an ended invitation (also after a yes), and the
-  model is not published. It may be trained again without the people who did not say yes, and then everyone left is
-  asked again: a yes never counts for another model. The model runs on a second private machine, never on the web server, and neither
-  the sentences nor the audio are stored. A yes can be taken back at any time: before the publication that stops the
-  model, after it the project stops offering the model within one month.
+- **The model test, step 2** (built, not released; `src/model-tests.js`): everyone whose recordings trained a model
+  gets an e-mail, types sentences, hears the model read them, and says yes or no to that exact file. Each has
+  `model_test_days` (30) to answer, counted from that e-mail, with two reminders, and no answer counts as no. For
+  each day on which the daily step finds the test voice not ready, or a reading had failed through our fault,
+  whoever has not answered gets one more day. One missing yes, a deleted account or an ended invitation (also after
+  a yes), and the model is not published. The test then closes for everyone; after a no the site waits until that no is
+  24 hours old, so that the person can still change it. The model may be trained again without the people who said no,
+  took back a yes or let their own time run out. Whoever still had time when the test closed stays in, and everyone
+  left is asked again: a yes never counts for another model. The model runs on a second private machine,
+  never on the web server (`src/voice.js` is the site's side of it), and neither the sentences nor the audio are
+  stored. A yes can be taken back at any time: before the publication that stops the model, after it the project
+  stops offering the model within one month.
 - **What is published**: nothing made with a model before the model. The model and audio made with it are published
   together, only with a yes from everyone in it, and not before everyone's `model_test_days` are over. They will be
   offered for download from Gcore, as the Privacy Notice says; the storage and the download page are not built yet.
-- **Until step 2 is built, publish nothing.** The Terms and the Privacy Notice already promise it. An e-mail sent by
-  hand does not replace it.
+- **Until step 2 is released and a model has everyone's yes, publish nothing.** The Terms and the Privacy Notice
+  promise it. An e-mail sent by hand does not replace it. `python -m quenya_tts.model_tests may-publish` in
+  Quenya-TTS says whether a model file has it, right before a publication.
 - **Models that are not published** are deleted at the latest `unpublished_model_months` (12) after their training,
   and `replaced_model_days` (30) after a newer one replaced them. No code does this: do it by hand (see *Running it*).
 
@@ -227,10 +256,11 @@ with the same settings is the same site.
 
 Every day, and at every start, the site cleans up (`tidy` in `server.js`): unused invitations, old drafts and
 sent-back recordings, expired sign-in codes and sessions, accounts nobody uses (see above), and erasures that
-stopped half-way, which it finishes: it deletes what is from before the erasure (data, sign-ins, the
-invitation it was made under), and leaves alone what someone who was invited again has made since. It also
-sends the notices to the admins that could not be sent before. If a step fails, the admins get an e-mail: until
-it works again, data stays longer than the Privacy Notice says.
+stopped half-way, which it finishes: it deletes what is from before the erasure (data, sign-ins, the invitation it
+was made under), and leaves alone what someone who was invited again has made since. It also asks and reminds people
+before a series of trainings and in a model test, tells them what came of a model, ends accounts whose recordings
+stayed unused, and sends the notices to the admins that could not be sent before. If a step fails, the admins get an
+e-mail: until it works again, data stays longer than the Privacy Notice says, and people may wait for an e-mail.
 
 The site takes in a few takes at a time and makes the others wait (`TAKES_AT_ONCE` in `server.js`), and its
 service has a memory limit (`deploy/quenya-voices.service`, for a machine of 2 GB): on a larger machine, raise
@@ -282,6 +312,13 @@ copies back what the copy has and the storage lacks, and overwrites nothing. If 
 What tied an e-mail address to an account and had left the storage before the loss is always left out (a change
 of address, a deleted account): it must not lead there again. One that the fault itself lost is tied again from
 the account's consent, at the next sign-in or the next daily clean-up.
+
+A model test whose model was not published ends with a restore, because a no given after the last copy may be lost. The
+command says how many (`Model tests that ended without a publication`): close each with `python -m
+quenya_tts.model_tests close`, and open a new test if you still want to publish. A yes to "include me" that was taken
+back after the last copy may be lost too, and the command cannot see that. So after a restore train on no series that
+was asked before it: ask again with a new series (`ask`).
+
 Everyone signs in again afterwards (sign-ins are not copied). Try a restore once, into an empty test bucket,
 before you need it.
 
@@ -318,21 +355,28 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
   sudo node --env-file=/etc/quenya-voices.env admin.js export /root/copy   # their data and recordings
   sudo node --env-file=/etc/quenya-voices.env admin.js erase --yes         # what Delete my account does
   sudo node --env-file=/etc/quenya-voices.env admin.js keep                # they asked to keep their data
+  sudo node --env-file=/etc/quenya-voices.env admin.js take-back           # what they said yes to
+  sudo node --env-file=/etc/quenya-voices.env admin.js take-back <test> --yes   # take back their yes to a model
+  sudo node --env-file=/etc/quenya-voices.env admin.js take-back include-me --yes   # take back their "include me"
   ```
 
-  Each command asks for the person's e-mail address. Do not put it on the command line: the server keeps a list
-  of the commands run with `sudo`, and the shell keeps its history, so the address would stay there after the
-  erasure it was typed for. `export` writes the recordings decrypted: send the folder to the person safely, then
-  delete it. `erase` e-mails the person the same receipt as *Delete my account*; add `--no-receipt` when they no
-  longer have that mailbox (whoever reads it now must not learn from the site that they took part), and answer
-  them yourself. `erase` also records the withdrawal of someone whose account the site had already deleted
-  (their invitation was ended, or nobody used the account) and who now asks: from then, a published model that
-  learned from them must go within a month. `keep` is for someone whose invitation you ended while keeping
-  their data: they cannot sign in, so they answer the warning about an unused account, or about unused recordings
-  (not built yet), by e-mail, and `keep` notes that answer like a sign-in. Their recordings stay unused.
-  These are commands on the server, not pages of the site, so that an admin's sign-in on the site
-  cannot show or export anybody's consent and recordings. The site's one page for admins, *Invitations*, invites people and ends invitations; ending the invitation of someone who accepted the terms
-  erases their data or keeps it, as the admin chooses (see *Ending an invitation* below).
+  Each command asks for the person's e-mail address. Do not put it on the command line: the server keeps a list of
+  the commands run with `sudo`, and the shell keeps its history, so the address would stay there after the erasure
+  it was typed for. `export` writes the recordings decrypted: send the folder to the person safely, then delete it.
+  `erase` e-mails the person the same receipt as *Delete my account*; add `--no-receipt` when they no longer have
+  that mailbox (whoever reads it now must not learn from the site that they took part), and answer them yourself.
+  `erase` also records the withdrawal of someone whose account the site had already deleted (their invitation was
+  ended, or nobody used the account) and who now asks: from then, a published model that learned from them must go
+  within a month. `keep` is for someone whose invitation you ended while keeping their data: they cannot sign in, so
+  they answer the warning about an unused account, or about unused recordings, by e-mail. `keep` notes that answer
+  like a sign-in, and the months of both rules start again. Someone who can sign in may answer the warning about
+  unused recordings by e-mail too. The recordings stay unused. These are commands on the server, not pages of the
+  site, so that an admin's sign-in on the site cannot show or export anybody's consent and recordings. `take-back`
+  is for someone who asks by e-mail to take back a yes, to a model or to "include me". It e-mails them the receipt, and
+  `--no-receipt` works as for `erase`. The two are separate: a yes to a model stands until it is taken back too. The
+  site's one page for admins, *Invitations*, invites people and ends invitations; ending
+  the invitation of someone who accepted the terms erases their data or keeps it, as the admin chooses (see *Ending
+  an invitation* below).
 - **A change of e-mail address**: nobody can change the address of an account on the site, and *My data* and
   the Privacy Notice say so. The person asks you by e-mail, from the address the account has; only such a
   request gets a change. Make it on the server:
@@ -378,17 +422,28 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
   deleted at the latest `unpublished_model_months` (12) after its training, and `replaced_model_days` (30)
   after a newer model replaced it. This is done by hand: after each training, look through the folder of your
   runs and `Models/` in your Quenya-TTS checkout, and delete the model files that are due.
-- **Proofs of consent without a published model**: the Privacy Notice says that the record of a deleted account
-  that holds a proof is deleted `unpublished_model_months` (12) after the deletion, if no model trained on that
-  person's recordings was ever published. The deletion receipt says so too. No code does this yet: it is
-  proposed for part 2, and must be there before the first one is due.
+- **Proofs of consent without a published model**: the daily clean-up deletes the proof in the record of a deleted
+  account `unpublished_model_months` (12) after the deletion, if no model with a yes in that proof was ever
+  published, as the Privacy Notice and the deletion receipt say (built, not released). It knows of a publication
+  only from `python -m quenya_tts.model_tests published`: run that right after every publication.
+- **A series of trainings and a model test** (built, not released). The commands are in Quenya-TTS (`python -m
+  quenya_tts.model_tests`: `ask`, `asked`, `open`, `status`, `may-publish`, `published`, `close`); its documentation
+  says when to use which. The site notices what they wrote at its next daily step, or when it is restarted, and
+  sends the e-mails. The second private machine with the model is declared in `quenya-voices-infra`
+  (`scripts/test-machine.sh`), which also gives the site `MODEL_URL`, `MODEL_TOKEN` and `MODEL_CERT`
+  (`deploy/quenya-voices.env.example` explains them). Without a test voice that is ready, the site asks nobody and
+  no days run. The admins get e-mails with numbers only: how many people are silent after 20 days, when the test
+  voice has a fault, and by which day a published model must go because a yes was taken back. If something stored about
+  one person in a test cannot be read, the admins hear of it every day: the others can still answer, but the model
+  cannot get its yes until that is repaired.
 - **Ending an invitation** of someone who accepted the terms: the *Invitations* page asks whether their data is
-  erased or kept. Either way they can no longer sign in, and the site tells them so by e-mail. Kept recordings
-  are unused from that day: they go into no training, and a model with them that is not published yet is not published,
-  even if that person had said yes to it. The rule for unused recordings covers them (a warning after 12 months, then
-  the account is deleted 30 days later unless they write and you run `admin.js keep`), and so does the rule for unused
-  accounts, whichever comes first. The first of these rules is not built yet: build it before the first 12 months are
-  over. The site already notes the day an invitation ended (`ended.json`).
+  erased or kept. Either way they can no longer sign in, and the site tells them so by e-mail. Kept recordings are
+  unused from that day: they go into no training, and a model with them that is not published yet is not published,
+  even if that person had said yes to it. The rule for unused recordings covers them (a warning after 12 months,
+  then the account is deleted 30 days later unless they write and you run `admin.js keep`; not while a model they said
+  yes to is published), and so does the rule for
+  unused accounts, whichever comes first. The site notes the day an invitation ended (`ended.json`). A model test
+  that person was in, whose model is not published yet, ends for good: a new invitation does not bring it back.
 - **Reviewing your own recording** works only while you are the site's only reviewer. As soon as `REVIEWERS`
   names someone else, another reviewer decides on it.
 
@@ -403,15 +458,16 @@ checkout, inside its `.venv`.
   and loads no speech model, and it stops if a reading is missing. The reader does not start where the storage's
   keys are set. The readings are always made with the pretrained multilingual ToucanTTS model, which no
   volunteer's recordings trained: the command accepts no `--model`.
-- **Training data**: until "include me" is built, start no training on volunteers' recordings (see the rules above).
-  This includes a test with your own voice (`--no-release` in Quenya-TTS): the texts make no exception. For the download, copy the
+- **Training data**: until "include me" is released and its question has closed, start no training on volunteers'
+  recordings (see the rules above). This includes a test with your own voice (`--no-release` in Quenya-TTS): the texts
+  make no exception. For the download, copy the
   five storage settings from `/etc/quenya-voices.env` (`STORAGE_ENDPOINT`, `STORAGE_REGION`,
   `STORAGE_ACCESS_KEY_ID`, `STORAGE_SECRET_ACCESS_KEY`, `STORAGE_KEY`) into a file only you can read, for example `~/.quenya-voices-storage.env` (`chmod 600`), on an encrypted disk. Do not type them after
   `export` in the terminal: the shell would keep the key in its history. Then:
 
   ```
   set -a; . ~/.quenya-voices-storage.env; set +a
-  python -m quenya_tts.volunteers download -o ~/volunteers --for-training
+  python -m quenya_tts.volunteers download -o ~/volunteers --for-training --series <name>
   ```
 
   It prints a `prepare_corpus` command for each accepted recording it may use (see the training rules above).
@@ -455,7 +511,7 @@ checkout, inside its `.venv`.
 cp .env.example .env   # add a STORAGE_KEY; DEV_EMAIL signs you in on localhost without a code
 npm install
 npm run dev            # http://localhost:8787; recordings go to .data/, encrypted
-npm test               # the checks, the reviews, the sign-in, the storage, the API, the server, the second copy
+npm test               # the checks, the reviews, the sign-in, the storage, the API, the model test, the server, the second copy
 ```
 
 A `.data/` folder written before the storage format `QVE2` (each object sealed with its own name) cannot be read
@@ -463,12 +519,47 @@ any more: delete it. Quenya-TTS's `quenya_tts/volunteers.py` must read and write
 
 Empty `DEV_EMAIL` to try the sign-in itself: the codes are printed in the terminal instead of e-mailed.
 
-Layout: `public/` is the page (`app.js`; `lib/` is shared with the server: script parsing, WAV encoding, quality
-checks, review rules, ZIP). `server.js` serves it and the API, `admin.js` answers data requests on the server, and
-`mirror.js` keeps the second copy of the storage (`src/mirror.js`); `src/` holds the API (`worker.js`), sign-in
-(`auth.js`, `invites.js`, `mail.js`), the limits per visitor (`limit.js`), storage and encryption (`storage.js`)
-and the consent text (`consent.js`). `deploy/` has the machine's setup. `legal/` holds the legal pages and the progress page. `build.py` writes `public/script.tsv`
-(with IPA) and the filled-in legal pages.
+To try "include me" and the model test, a stand-in takes the place of the second machine: it answers with a tone, not a
+voice. Start it with the checksum of a model that does not exist (64 characters, the same as below):
+
+```
+node test/voice-stand-in.js /tmp/voice.sock $(printf 'ab%.0s' {1..32})
+```
+
+Add `MODEL_URL=unix:/tmp/voice.sock` to `.env`, run `npm run dev`, open the site and accept the terms. Then write
+what the training tools would write, for yourself alone, in another terminal:
+
+```
+node --env-file=.env --input-type=module <<'END'
+import { volunteerOf } from "./src/addresses.js";
+import { bucketFromEnvironment } from "./src/storage.js";
+if (process.env.STORAGE_ENDPOINT) throw new Error("This is for the local folder only, never for a real storage.");
+const env = { ...process.env, TAKES: await bucketFromEnvironment(process.env) };
+const me = await volunteerOf(env, env.DEV_EMAIL);
+if (!me) throw new Error("Open the site and accept the terms first.");
+const days = (n) => new Date(Date.now() + n * 24 * 60 * 60 * 1000).toISOString();
+const put = (key, value) => env.TAKES.put(key, JSON.stringify(value));
+const test = { test: "try", series: "try", model_sha256: "ab".repeat(32), opened_at: days(0) };
+await env.TAKES.put(`accepted/${me}/try`, "", { customMetadata: { seconds: "60" } });
+await put("trainings/try.json", { series: "try", opened_at: days(0), closes_at: days(14) });
+await put(`volunteers/${me}/model-tests/try/invited.json`, test);
+await put("model-tests/try.json", { ...test, volunteers: 1, seconds: 60, results: { release_test: { verdict: "pass" } } });
+END
+```
+
+Reload the page: *Include me* and *Model test* are in the menu. Restart the site to get its e-mails, which the terminal
+prints instead of sending. To start again, stop the site and delete `.data/`. The stand-in tests the pages and the
+answers, not the sound: only the real service in Quenya-TTS (`python -m quenya_tts.serve`) reads with a model.
+
+Layout: `public/` is the page (`app.js`; `model-test.js` for "include me" and the model test; `lib/` is shared with
+the server: script parsing, WAV encoding, quality checks, review rules, ZIP). `server.js` serves it and the API,
+`admin.js` answers data requests on the server, and `mirror.js` keeps the second copy of the storage
+(`src/mirror.js`); `src/` holds the API (`worker.js`), sign-in (`auth.js`, `invites.js`, `mail.js`), the limits per
+visitor (`limit.js`), storage and encryption (`storage.js`, which also fills every answer up to one size, so that its
+size does not show what it says), the consent text (`consent.js`), "include me"
+(`trainings.js`), the model test (`model-tests.js`, with its texts in `model-test-mails.js`) and the site's side of
+the test voice (`voice.js`). `deploy/` has the machine's setup. `legal/` holds the legal pages and the progress
+page. `build.py` writes `public/script.tsv` (with IPA) and the filled-in legal pages.
 
 #### The recording script
 

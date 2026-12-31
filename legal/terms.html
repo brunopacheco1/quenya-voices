@@ -56,11 +56,12 @@ SPDX-License-Identifier: Apache-2.0
       {{minimum_training_minutes}} minutes, and the first training waits {{training_wait_days}} days after that. A
       recording is used only once it has been accepted for {{recording_wait_days}} days. Before each new series of
       trainings we ask you by e-mail whether to include your recordings ("include me"). You have about
-      {{include_me_days}} days to answer, and only the recordings of those who say yes are used. The
-      <a href="privacy.html">Privacy Notice</a> says what happens to recordings that stay unused. The
+      {{include_me_days}} days to answer, and only the recordings of those who say yes are used. You can take back
+      that yes at any time (see section 5). The <a href="privacy.html">Privacy Notice</a> says what happens to
+      recordings that stay unused. The
       <a href="stats.html">progress page</a> shows where we are.</p>
-    <p>The question "include me", the test for imitation and step 2 are new, and we may still be building them when you
-      read this. We train on no volunteer's recordings and publish no model before all three work as described here.</p>
+    <p>We train on no volunteer's recordings and publish no model before "include me", the test for imitation and
+      step 2 work as described here.</p>
     <p><b>The model test (step 2).</b> We ask everyone whose recordings trained a model before we publish it:</p>
     <ul>
       <li>first the model must pass <b>two automatic tests</b>: neither its voice nor audio made with it may sound like
@@ -68,13 +69,15 @@ SPDX-License-Identifier: Apache-2.0
         never heard. Until then no volunteer listens to it;</li>
       <li>then we <b>e-mail you</b>. You type sentences, hear the model read them, and say yes or no to that exact
         model. A no costs you nothing, and you do not have to say why;</li>
-      <li>you have <b>{{model_test_days}} days</b>, and we remind you. No answer counts as no. We publish nothing before
-        those days are over, even if everyone said yes sooner;</li>
+      <li>you have <b>{{model_test_days}} days</b> from that e-mail, and we remind you. No answer counts as no. We
+        publish nothing before those days are over, even if everyone said yes sooner;</li>
       <li>if <b>anyone says no or does not answer</b>, we do not publish that model. We also do not publish it if someone
         whose recordings trained it no longer has an account or can no longer sign in, even if they had said yes before;</li>
-      <li>we may then train again without the recordings of those who did not say yes, and ask everyone who is left
-        again about the new model. After a no you choose: keep your recordings for later models, or delete your
-        account.</li>
+      <li>we may then train again without the recordings of those who said no, took back their yes or let their time run
+        out, and ask everyone who is left again about the new model. A test can end before your own time is over. Then it
+        does not count as a no that you have not answered, and a repeated training may use your recordings again;</li>
+      <li>if you said no, took back your yes or let your time run out, you choose: keep your recordings for later models,
+        or delete your account.</li>
     </ul>
     <p>What you hear in a model test is only for you. As long as that model is not published, do not record the audio
       or pass it on: it may sound somewhat like you or another volunteer. We cannot stop someone from doing it all the
@@ -99,10 +102,15 @@ SPDX-License-Identifier: Apache-2.0
       licence forbids it.</p>
 
     <h2>5. Taking back a yes, and withdrawing</h2>
-    <p>You can <b>take back your yes to a model</b> at any time, without deleting your account: the e-mails about that
-      model say how, and you can always write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>. If the model
-      is not published yet, we do not publish it. If it is already published, we stop offering it within one month.
-      Audio we published with it stays published, and we cannot take back the copies other people already have.</p>
+    <p>You can <b>take back your yes to "include me"</b> at any time, also after the question has closed, without deleting
+      your account: on the site, under <i>Include me</i>, or by writing to us. No training prepared after that uses your recordings. One that
+      had already fetched them, at most a day before it started, may still finish. We publish a model that was trained
+      with them only if you say yes to it in step 2.</p>
+    <p>You can <b>take back your yes to a model</b> at any time, without deleting your account: on the site, under
+      <i>Model test</i> or <i>My data</i>, or by writing to <a
+      href="mailto:{{contact_email}}">{{contact_email}}</a>. If the model is not published yet, we do not publish
+      it. If it is already published, we stop offering it within one month. Audio we published with it stays
+      published, and we cannot take back the copies other people already have.</p>
     <p>You can also <b>leave</b> at any time: delete your account under <i>My data</i>, or write to
       <a href="mailto:{{contact_email}}">{{contact_email}}</a>. Under <i>My data</i> you can also download all your data
       and recordings first. When you delete your account:</p>
@@ -128,7 +136,8 @@ SPDX-License-Identifier: Apache-2.0
       end an invitation, for example after misuse; we then tell you by e-mail whether your data was erased or is
       kept, and how to get a copy of it or have it erased. Recordings that are kept are
       unused from that day: after {{unused_recordings_months}} months we write to you, and delete your account
-      {{inactive_warning_days}} days later unless you write that you want them kept. A model that learned from them and is
+      {{inactive_warning_days}} days later unless you write that you want them kept. If a model you said yes to is
+      published, we wait with this for as long as it is published. A model that learned from them and is
       not published yet is not published, even if you had said yes to it. The site is provided as it is, free of charge, and may
       change or stop; we are not liable for any loss from using it, except where the law does not allow this to be
       excluded. Nothing in these terms limits your rights under data protection law.</p>

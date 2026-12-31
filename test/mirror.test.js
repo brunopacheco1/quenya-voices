@@ -277,6 +277,12 @@ test("mirror.js: run, check and restore say what they did, in numbers only", asy
   const fresh = new Bucket();
   assert.equal((await run(fresh, copy, ["restore", "--check"])).line, "a restore would bring back: 1 objects");
   assert.equal((await run(fresh, copy, ["restore", "--lost-at", "2026-12-07T10:00:00Z"])).line, "brought back into the storage: 1 objects");
+  // a model test without a publication ends with a restore, and the line says so
+  const other = new Bucket();
+  await other.put(`volunteers/${A}/model-tests/t1/invited.json`, "x");
+  assert.equal((await run(new Bucket(), other, ["restore", "--check"])).line, "a restore would bring back: 0 objects. Model tests that would end "
+    + "without a publication: 1, because an answer given after the last copy may be lost. Close them with the tool");
+  assert.match((await run(new Bucket(), other, ["restore"])).line, /Model tests that ended without a publication: 1,/);
   await assert.rejects(run(storage, copy, ["restore", "--lost-at", "yesterday"]), /usage/);
   await assert.rejects(run(fresh, copy, ["restore", "--chek"]), /Unknown option/);
   await assert.rejects(run(storage, copy, ["delete"]), /usage/);

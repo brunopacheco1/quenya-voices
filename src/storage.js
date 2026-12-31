@@ -31,8 +31,28 @@ function stored(key, bytes, customMetadata) {
   };
 }
 
-// The object with this name, read as JSON, or null. env.TAKES is the site's storage.
-export const readJson = async (env, key) => (await (await env.TAKES.get(key))?.json()) ?? null;
+// The object with this name, read as JSON, or null. env.TAKES is the site's storage. Without the filling that
+// writePadded adds: so nothing that is read, exported or kept as proof has it.
+export async function readJson(env, key) {
+  const value = (await (await env.TAKES.get(key))?.json()) ?? null;
+  if (value && Object.hasOwn(value, "pad")) delete value.pad;
+  return value;
+}
+
+// Encryption hides what an object says, but not how long it is: a yes and a no have words of different lengths, so the
+// size alone would show whoever sees the list of the storage, or of its second copy, what someone answered. So every
+// answer, and every note the site keeps beside the answers (mails.json, heard.json), is filled up to this many bytes
+// before it is encrypted, with a field "pad" that means nothing. That is about twice the longest one; one that is longer
+// all the same is filled up to the next multiple. Quenya-TTS does the same with what it writes for each person
+// (padded in quenya_tts.model_tests), and ignores the field too.
+export const PADDED_TO = 4096;
+
+export async function writePadded(env, key, value) {
+  const { pad: _, ...record } = value;
+  const filled = (length) => JSON.stringify({ ...record, pad: " ".repeat(length) }, null, 2);
+  const bytes = Buffer.byteLength(filled(0));
+  await env.TAKES.put(key, filled(Math.ceil(bytes / PADDED_TO) * PADDED_TO - bytes));
+}
 
 // Every object whose name starts with prefix, over all the pages of the listing.
 export async function listAll(env, prefix, options = {}) {

@@ -72,8 +72,28 @@ test("the pages say the same as the e-mails, and nothing from the time when one 
     assert.match(text, new RegExp(`${site.unused_recordings_months} months`));
     assert.match(text, /want (them|your recordings) kept/);
   }
-  // nobody may read about step 2 as if it were in use already
+  // a rule that stays true while the project moves on: every change to these pages makes everyone accept again
   for (const text of [terms, privacy, progress]) {
-    assert.match(text, /We train on no volunteer's recordings and publish no model before all three work as described here\./);
+    assert.match(text, /We train on no volunteer's recordings and publish no model before "include me", the test for imitation and step 2 work as described here\./);
+    assert.doesNotMatch(text, /are built|have not used them|are new\.|\bToday\b|We will offer/);
   }
+  // what the code does when a yes is taken back, and when somebody did not answer
+  for (const text of [terms, privacy]) {
+    assert.match(text, /take back (that yes at any time|your yes to "include me" at any time), also after the question has closed, without deleting your account/i);
+    assert.match(text, /it does not count as a no that you have not answered/);
+  }
+  assert.match(privacy, /After a no we wait at least 24 hours before we close it/);
+  assert.match(privacy, /count from your newest choice/);
+  assert.match(privacy, new RegExp(`at least ${site.include_me_minimum_days} days before it closes, or not at all`));
+  for (const text of [terms, privacy, ended]) assert.match(text, /for as long as it is published/);
+  // the outsiders of the test for imitation: what the tools do with that data set outside the training machine, too
+  assert.match(privacy, /To choose the speakers, we need archives of the data set once on our own computer, and delete them right after\./);
+  assert.match(privacy, /we keep a public list, for as long as the test uses it: the codes that the data set gives the chosen speakers, and the file names and checksums/);
+  assert.doesNotMatch(privacy, /We keep only totals/);
+  // a pause asks nothing new, and does not stop what was asked before it
+  for (const text of [privacy, plain(await read("README.md"))]) {
+    assert.match(text, /A question that was already open runs to its end(\. So does a model test, unless we|, and so does a model test unless you) close it before\. (This|The) rule applies to both as usual\./);
+    assert.doesNotMatch(text, /covers nobody new|nobody new is covered/);
+  }
+  assert.match(privacy, /Then that other series may still use them, and the months do not count\./);
 });

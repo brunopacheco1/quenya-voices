@@ -108,8 +108,10 @@ export function consentCurrent(consent) {
 }
 
 // What is kept of a consent after an erasure, when recordings had been accepted: the proof of what was agreed
-// and when, without e-mail address or name.
-export function consentProof(consent) {
+// and when, without e-mail address or name. tests: the answers in step 2, [{test, heard_at, answers}], each answer as
+// it was stored (what was shown, when, for which model file, also a yes taken back). Answers to "include me" are not
+// kept: the Privacy Notice says they go with the account.
+export function consentProof(consent, tests = []) {
   return {
     consent_version: consent.consent_version,
     licence: consent.licence,
@@ -121,6 +123,7 @@ export function consentProof(consent) {
     intro: consent.intro,
     statements: consent.statements,
     earlier: consent.earlier,
+    ...(tests.length ? { model_tests: tests } : {}),
   };
 }
 
@@ -200,8 +203,8 @@ export function receiptMail(record, origin) {
 // ({erased_at, proof_kept, had_consent, recordings, credit_name, pending, ...}), so the receipt says what was
 // really deleted; or what finishErasures found when it finished a deletion that had stopped (finished_at).
 // by: "volunteer" (Delete my account on the site), "admin" (admin.js, for someone who could not sign in), "ended"
-// (an admin ended the invitation and chose to erase) or "inactive" (nobody signed in for a long time, after a
-// warning). origin: the site's address, for the link; admin.js has none. It is the last e-mail the site sends to
+// (an admin ended the invitation and chose to erase), "inactive" (nobody signed in for a long time, after a
+// warning) or "unused" (the recordings stayed unused for a long time, after a warning). origin: the site's address, for the link; admin.js has none. It is the last e-mail the site sends to
 // that address: the caller holds the address only until this is sent.
 export function erasureMail(email, erased, { origin, by = "volunteer" } = {}) {
   const how = {
@@ -210,6 +213,7 @@ export function erasureMail(email, erased, { origin, by = "volunteer" } = {}) {
     asked: "as you asked",
     ended: "by us, because your invitation was ended",
     inactive: `because nobody signed in for ${site.inactive_account_months} months and after the warning we sent you`,
+    unused: `because your recordings stayed unused for ${site.unused_recordings_months} months and after the warning we sent you`,
   }[by];
   const asked = ["volunteer", "admin", "asked"].includes(by);
   // A withdrawal that came after the site had deleted the account for another reason: little is left to delete,
@@ -234,7 +238,8 @@ export function erasureMail(email, erased, { origin, by = "volunteer" } = {}) {
   // a proof of a consent stays: of the one that ends now, or of one from an earlier time here
   const proof = erased.proof_kept || Boolean(erased.earlier_proof_at);
   const proofKept = erased.proof_kept
-    ? "- With that record, what you had agreed to, and when. A reviewer had accepted recordings of yours, so they may be "
+    ? `${erased.answers_kept ? "- With that record, what you had agreed to and what you had answered about models in step 2, and when."
+      : "- With that record, what you had agreed to, and when."} A reviewer had accepted recordings of yours, so they may be `
       + "part of a trained model. If such a model is published, we keep this proof of your consent for as long as it is "
       + "published, and to answer legal claims. If none ever was, we delete this proof "
       + `${site.unpublished_model_months} months after your account was deleted, and it leaves the second copy of `
@@ -347,6 +352,7 @@ export function erasureNotice(erased) {
       : "its owner asked for it, which withdraws their consent",
     ended: "an admin ended the invitation and chose to erase the data",
     inactive: `nobody had signed in for ${site.inactive_account_months} months, and the warning went unanswered`,
+    unused: `its recordings had stayed unused for ${site.unused_recordings_months} months, and the warning went unanswered`,
   }[erased.reason];
   return {
     subject: "Quenya Voices: an account with accepted recordings was deleted",
@@ -410,9 +416,52 @@ export function inactivityMail(email, { since, eraseOn, canSignIn = true }) {
   };
 }
 
+// The warning e-mailed when recordings stayed unused for a long time (removeUnused in worker.js): {to, subject, text}.
+// since: the day they became unused, or their owner last chose to keep them (ISO); eraseOn: the day (ISO) the account
+// is deleted unless they are included or kept before. canSignIn: false for someone whose invitation was ended.
+// closesAt: when a question before a series of trainings closes that this person can answer now, or null: then only an
+// e-mail to us keeps the recordings (noted with "admin.js keep").
+export function unusedMail(email, { since, eraseOn, canSignIn = true, closesAt = null }) {
+  const noted = `We then keep them, still unused, and ask you again when another ${site.unused_recordings_months} months have passed.`;
+  return {
+    to: email,
+    subject: "Quenya Voices: do you want to keep your account?",
+    text: [
+      `Your recordings for Quenya Voices have been unused since ${dayUtc(since)}. We keep unused recordings for `
+        + `${site.unused_recordings_months} months: then we ask, and then delete.`,
+      canSignIn
+        ? "Recordings are unused when you did not include them in a new series of trainings, when you did not say yes to a "
+          + "model, or when you chose to keep them for later models."
+        : "They are unused because your invitation was ended: you cannot sign in to say yes to a model.",
+      "",
+      "TO KEEP YOUR RECORDINGS",
+      ...(canSignIn && closesAt ? [
+        `We are asking now whether to include your recordings in a new series of trainings. Sign in and answer yes before `
+          + `${whenUtc(closesAt)}: ${site.site_url}/#include-me`,
+        `Or write to ${site.contact_email} before ${dayUtc(eraseOn)} and say that you want them kept. ${noted}`,
+      ] : canSignIn ? [
+        `Write to ${site.contact_email} before ${dayUtc(eraseOn)} and say that you want them kept. ${noted} If we ask you `
+          + "before that day whether to include them in a new series of trainings, a yes to that is enough too.",
+      ] : [
+        `You cannot sign in, so write to ${site.contact_email} before ${dayUtc(eraseOn)} and say that you want them kept. ${noted}`,
+      ]),
+      ...(canSignIn ? ["Signing in alone does not change this."] : []),
+      "",
+      "IF YOU DO NOTHING",
+      `On ${dayUtc(eraseOn)} we delete your account, your recordings and their reviews. We delete the whole account, `
+        + "because only that also clears the second copy of our storage and the copies made for training. If a model "
+        + "learned from your recordings and is not published yet, we then never publish it. If it is already published, "
+        + "it stays, unless you ask us to stop offering it. You then get a receipt, as for any deleted account.",
+      "",
+      ...(canSignIn ? [`If you cannot sign in, or have a question, write to ${site.contact_email}.`, ""] : []),
+      ...footer(),
+    ].join("\n"),
+  };
+}
+
 // E-mailed when an admin ends an invitation and keeps the person's data: {to, subject, text}. Their recordings are
 // unused from that day: someone who cannot sign in can say yes neither to "include me" nor to a model in step 2. So
-// the rule for unused recordings covers them too (unused_recordings_months in site.json; the code comes with step 2).
+// the rule for unused recordings covers them too (unused_recordings_months in site.json; removeUnused in worker.js).
 export function invitationEndedMail(email) {
   return {
     to: email,
@@ -426,7 +475,8 @@ export function invitationEndedMail(email) {
         + "in to give it.",
       `We keep unused recordings for ${site.unused_recordings_months} months. Then we write to you, and delete your `
         + `account and your recordings ${site.inactive_warning_days} days later, unless you write to us that you want `
-        + "them kept. If you had not signed in for a long time, we may write sooner: every account that nobody has "
+        + "them kept. If a model you said yes to is published, we wait with this for as long as it is published. "
+        + "If you had not signed in for a long time, we may write sooner: every account that nobody has "
         + `signed in to for ${site.inactive_account_months} months gets the same warning. You can also ask us to delete `
         + "everything at any time.",
       "If a model already learned from your recordings and is not published yet, we do not publish it, even if you had "

@@ -53,7 +53,9 @@ export async function run(storage, copy, [command, ...rest], { markKey } = {}) {
     if (Number.isNaN(at)) throw new Error(USAGE);
     const result = await restore(storage, copy, { lostAt: at, check });
     return { line: `${check ? "a restore would bring back" : "brought back into the storage"}: ${result.restored} objects`
-      + (result.left_out ? ` (${result.left_out} left out: deleted before the loss)` : "") };
+      + (result.left_out ? ` (${result.left_out} left out: deleted before the loss)` : "")
+      + (result.tests_ended ? `. Model tests that ${check ? "would end" : "ended"} without a publication: ${result.tests_ended}, `
+        + "because an answer given after the last copy may be lost. Close them with the tool" : "") };
   }
   throw new Error(USAGE);
 }

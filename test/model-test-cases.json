@@ -1,0 +1,365 @@
+{
+  "_comment": "The verdict of a model test (step 2 of the consent), case by case. Two programs work it out: quenya-voices (src/model-tests.js) and Quenya-TTS (quenya_tts/model_tests.py). Both test suites run this file, and both copies must be the same bytes. Each case holds the stored objects as they are read: test (model-tests/<test>.json), closed (model-tests/<test>-closed.json), and for each volunteer with an invited.json: consent (consent.json), erasure (erasures/<volunteer>.json), ended (ended.json), invited, mails (mails.json) and answers (answers/*.json, in any order); null when the object is not there. All of it is invented.",
+  "cases": [
+    {
+      "name": "everyone said yes and all their days are over",
+      "verdict": "yes",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "everyone said yes, and their days end at this very moment",
+      "verdict": "yes",
+      "now": "2027-02-03T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "day-30 rule: everyone said yes, but the days are not over",
+      "verdict": "open",
+      "now": "2027-02-03T05:59:59.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "day-30 rule: everyone said yes, but the days of one of them started later",
+      "verdict": "open",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-10T06:00:00.000Z","reminders":[],"closes_at":"2027-02-09T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "everyone said yes, but the e-mail that starts the days of one of them has not left",
+      "verdict": "open",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":null,"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "one person has not answered and still has time",
+      "verdict": "open",
+      "now": "2027-01-20T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[]}
+      ]
+    },
+    {
+      "name": "one person did not answer in time",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[]}
+      ]
+    },
+    {
+      "name": "one no ends it at once, before the days are over",
+      "verdict": "no",
+      "now": "2027-01-20T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"no","at":"2027-01-12T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "a yes that was taken back",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null},{"answer":"taken_back","at":"2027-01-15T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "a no after a yes, listed in another order",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"no","at":"2027-01-15T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":true},{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "a yes after a no, in time: the newest answer counts",
+      "verdict": "yes",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"no","at":"2027-01-08T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null},{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "late answer: the yes came after the days were over",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-02-03T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "late answer: a yes at the very moment the days end is late",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-02-03T06:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "a no that came after the days were over is still a no",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null},{"answer":"no","at":"2027-02-03T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "ended invitation, after everyone said yes",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":{"ended_at":"2027-01-20T09:00:00.000Z"},"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "ended invitation, while the days are running",
+      "verdict": "no",
+      "now": "2027-01-20T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":{"ended_at":"2027-01-19T09:00:00.000Z"},"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[]}
+      ]
+    },
+    {
+      "name": "gone account: fewer invited people are found than were invited",
+      "verdict": "no",
+      "now": "2027-01-20T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "gone account: nobody is found",
+      "verdict": "no",
+      "now": "2027-01-20T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": []
+    },
+    {
+      "name": "gone account: the deletion is on record, but has not removed everything yet",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":{"volunteer":"2222222222222222","erased_at":"2027-01-25T09:00:00.000Z","reason":"withdrawn"},"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "gone account: a later deletion keeps its first date and says when it was written",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":{"volunteer":"2222222222222222","erased_at":"2026-12-01T09:00:00.000Z","written_at":"2027-01-25T09:00:00.000Z","reason":"withdrawn"},"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "gone account: someone who came back with a new consent, but the invitation to the test is from before",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2027-01-26T09:00:00.000Z"},"erasure":{"volunteer":"2222222222222222","erased_at":"2027-01-25T09:00:00.000Z","reason":"withdrawn"},"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "gone account: no consent is there",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":null,"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "an account deleted before, and a new consent before the invitation to the test",
+      "verdict": "yes",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":{"volunteer":"2222222222222222","erased_at":"2026-12-30T09:00:00.000Z","reason":"withdrawn"},"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "wrong hash: a yes to another model is no answer here, and there is still time",
+      "verdict": "open",
+      "now": "2027-01-20T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","keep":null}]}
+      ]
+    },
+    {
+      "name": "wrong hash: a yes to another model, and the time is over",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","keep":null}]}
+      ]
+    },
+    {
+      "name": "wrong hash: the invitation names another model",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "wrong hash: a no counts all the same",
+      "verdict": "no",
+      "now": "2027-01-20T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"no","at":"2027-01-12T09:00:00.000Z","model_sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","keep":null}]}
+      ]
+    },
+    {
+      "name": "a yes without a time does not count, and there is still time",
+      "verdict": "open",
+      "now": "2027-01-20T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":null,"model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "a yes and a taken back yes with the same time: not a yes",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"taken_back","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null},{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "the site had decided that it is over (closed_at), and the newest answers say yes: it stays over",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z","closed_at":"2027-01-13T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"no","at":"2027-01-12T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null},{"answer":"yes","at":"2027-01-13T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "the tool closed the test",
+      "verdict": "no",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": {"at":"2027-02-03T12:00:00+00:00"},
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "more invited people than the test counts: unclear, so never yes",
+      "verdict": "open",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":2},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"3333333333333333","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    },
+    {
+      "name": "the test does not say how many were invited: unclear, so never yes",
+      "verdict": "open",
+      "now": "2027-02-04T06:00:00.000Z",
+      "test": {"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:05+00:00","volunteers":null},
+      "closed": null,
+      "people": [
+        {"volunteer":"1111111111111111","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]},
+        {"volunteer":"2222222222222222","consent":{"accepted_at":"2026-12-31T10:00:00.000Z"},"erasure":null,"ended":null,"invited":{"test":"t1","series":"s1","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opened_at":"2027-01-03T12:00:00+00:00"},"mails":{"opened_at":"2027-01-04T06:00:00.000Z","reminders":[],"closes_at":"2027-02-03T06:00:00.000Z"},"answers":[{"answer":"yes","at":"2027-01-10T09:00:00.000Z","model_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","keep":null}]}
+      ]
+    }
+  ]
+}
