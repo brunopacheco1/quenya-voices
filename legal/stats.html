@@ -38,13 +38,13 @@ SPDX-License-Identifier: Apache-2.0
       new series of trainings we tell each of them by e-mail. They do not have to do anything, and can leave their recordings
       out. A volunteer who asks for erasure is left out of every training prepared after that.</p>
     <p>At least {{minimum_volunteers}} volunteers must have trained a model, and none of them may have given more than
-      {{maximum_share_percent}}% of the speech. Before any volunteer listens to it, it must pass two automatic tests: it must
-      not sound like any volunteer it learned from, and it must not imitate them clearly better than people it never
-      heard. Then everyone whose recordings trained it hears it, and has {{model_test_days}} days to say yes or no. We
+      {{maximum_share_percent}}% of the speech. Before any volunteer listens to it, it must pass two automatic checks: it must
+      not sound like any volunteer it learned from, and it must not imitate any of them much better than the model we
+      started from. Then everyone whose recordings trained it hears it, and has {{model_test_days}} days to say yes or no. We
       publish the model, and audio made with it, together, and only if all of them say yes. A model may be trained and
       never published.</p>
-    <p>We train on no volunteer's recordings and publish no model before the notice, the test for imitation and step 2
-      work as described here.</p>
+    <p>We train on no volunteer's recordings and publish no model before the notice, the two automatic checks and
+      step 2 work as described here.</p>
     <p>Want to take part? Volunteers are invited; see <a href="{{volunteers_issue_url}}">Volunteer voices</a>, or
       write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
   </main>

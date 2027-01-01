@@ -48,7 +48,7 @@ Never post your e-mail address there: it is public.
 - **Consent first, in two steps.** Recordings are used only to train and test models and are never published;
   volunteers can download their own and publish them themselves. This is step 1: before recording, volunteers tick
   three statements, each by itself (`src/consent.js`): that they are 18 or older and the voice is their own
-  (`own_voice`); their consent to training and testing, with the two voice tests, and with the other volunteers of the
+  (`own_voice`); their consent to training and testing, with the two automatic checks, and with the other volunteers of the
   same model hearing it (`train_and_test`); and that they accept the [Terms](legal/terms.html) (`terms`). It is not a
   yes to publishing: that is step 2, asked for each model by itself (see the rules below). The consent is
   withdrawn by deleting the account; after that the project stops offering a published model, but copies other
@@ -146,11 +146,10 @@ The rules promised on the site; the numbers are in `site.json`:
   `training_wait_days` (30) more. `python -m quenya_tts.volunteers download --for-training` refuses to run before.
 - **Who must be in a model**: at least `minimum_volunteers` (5), and none of them with more than
   `maximum_share_percent` (50) of the speech. No exceptions.
-- **Two automatic tests** before any volunteer listens: audio made with the model must not sound like any volunteer it
-  learned from, and it must not imitate them clearly better than people it never heard. Both belong
-  to the training run of Quenya-TTS. The second one is built, but its limits are provisional and no model has passed it:
-  until they are confirmed, no model test can be opened. It compares with public recordings of outsiders
-  (speakers of [SLR83](https://openslr.org/83/), CC BY-SA 4.0), which are used for nothing else.
+- **Two automatic checks** before any volunteer listens, both in the training run of Quenya-TTS. The voice comparison:
+  audio made with the model must not sound like any volunteer it learned from. The imitation check: the model must not
+  imitate any of them much better than the model the training started from. It is a simple check, and cannot rule out that
+  someone imitates a volunteer with a published model. No real model has gone through it yet.
 - **The model test, step 2** (built, not released; `src/model-tests.js`): everyone whose recordings trained a model
   gets an e-mail, types sentences, hears the model read them, and says yes or no to that exact file. Each has
   `model_test_days` (30) to answer, counted from that e-mail, with two reminders, and no answer counts as no. For
@@ -168,7 +167,9 @@ The rules promised on the site; the numbers are in `site.json`:
   offered for download from Gcore, as the Privacy Notice says; the storage and the download page are not built yet.
 - **Until step 2 is released and a model has everyone's yes, publish nothing.** The Terms and the Privacy Notice
   promise it. An e-mail sent by hand does not replace it. `python -m quenya_tts.model_tests may-publish` in
-  Quenya-TTS says whether a model file has it, right before a publication.
+  Quenya-TTS says whether a model file has it, right before a publication. Everyone's yes is not enough: the README of
+  Quenya-TTS lists the rest, under "What is published, and when". One part of it is the consultation of the CNPD before
+  the first publication.
 - **Models that are not published** are deleted at the latest `unpublished_model_months` (12) after their training,
   and `replaced_model_days` (30) after a newer one replaced them. No code does this: do it by hand (see *Running it*).
 
@@ -564,7 +565,7 @@ const test = { test: "try", series: "try", model_sha256: "ab".repeat(32), opened
 await env.TAKES.put(`accepted/${me}/try`, "", { customMetadata: { seconds: "60" } });
 await put("trainings/try.json", { series: "try", opened_at: days(-1), starts_at: days(13) });
 await put(`volunteers/${me}/model-tests/try/invited.json`, test);
-await put("model-tests/try.json", { ...test, volunteers: 1, seconds: 60, results: { release_test: { verdict: "pass" } } });
+await put("model-tests/try.json", { ...test, volunteers: 1, seconds: 60, results: { comparison: { passed: true } } });
 END
 ```
 

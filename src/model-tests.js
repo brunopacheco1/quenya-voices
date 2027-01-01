@@ -3,7 +3,7 @@
 
 // Step 2 of the consent: before a model is published, everyone whose recordings trained it hears it read sentences
 // they type (voice.js), and then says yes or no to that exact file. Without a yes from all of them it is not
-// published. The tool opens a test (python -m quenya_tts.model_tests open), after both automatic tests passed for that
+// published. The tool opens a test (python -m quenya_tts.model_tests open), after both automatic checks passed for that
 // file, and asks for the outcome again right before a publication. This file lets people listen and answer, and
 // writes to them. One writer for each object, and an answer is never overwritten:
 //
@@ -151,8 +151,7 @@ const placeOf = (volunteer, id) => `volunteers/${volunteer}/model-tests/${id}/`;
 // opens a test; this only refuses a record that contradicts itself.
 function sayPassed(results) {
   if (!results || typeof results !== "object") return true;
-  return Object.entries(results).every(([name, value]) => (name === "passed" ? value === true
-    : name === "verdict" ? value === "pass" : sayPassed(value)));
+  return Object.entries(results).every(([name, value]) => (name === "passed" ? value === true : sayPassed(value)));
 }
 
 // Whether people may listen and say yes under this record: everything the tool writes is there and in order.

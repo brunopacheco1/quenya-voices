@@ -31,6 +31,11 @@ const START = Date.parse("2027-01-04T06:00:00.000Z");
 const day = (n) => START + n * DAY;
 const iso = (time) => new Date(time).toISOString();
 const MODEL = "a".repeat(64);
+// what the tool writes about the two automatic checks
+const RESULTS = {
+  comparison: { passed: true, highest_similarity: 0.1, model_audio_highest_similarity: 0.2, threshold: 0.25 },
+  imitation: { passed: true, largest_gain: 0.01, limit: 0.15 },
+};
 const PEOPLE = { ana: "a1".repeat(8), bea: "b2".repeat(8), cis: "c3".repeat(8) };
 const address = (name) => `${name}@example.org`;
 
@@ -109,7 +114,7 @@ async function setup(t, { voice = false } = {}) {
       await put(place(name, `model-tests/${id}/invited.json`), { test: id, series: "s1", model_sha256: MODEL, opened_at: iso(day(from)) });
     }
     await put(`model-tests/${id}.json`, { test: id, series: "s1", model_sha256: MODEL, opened_at: iso(day(from)), volunteers: names.length,
-      seconds: 180, results: { release_test: { verdict: "pass" } } });
+      seconds: 180, results: RESULTS });
   };
   const publish = (id, n) => put(`model-tests/${id}-published.json`, { at: iso(day(n)) });
   // the outcome as the tool works it out, from what is stored

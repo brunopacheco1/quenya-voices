@@ -60,13 +60,13 @@ SPDX-License-Identifier: Apache-2.0
       anything, and you can leave your recordings out of it (see section 5). We do not use the recordings of anyone who got
       that notice later than {{training_notice_minimum_days}} days before the start. The
       <a href="stats.html">progress page</a> shows where we are.</p>
-    <p>We train on no volunteer's recordings and publish no model before the notice, the test for imitation and step 2
-      work as described here.</p>
+    <p>We train on no volunteer's recordings and publish no model before the notice, the two automatic checks and
+      step 2 work as described here.</p>
     <p><b>The model test (step 2).</b> We ask everyone whose recordings trained a model before we publish it:</p>
     <ul>
-      <li>first the model must pass <b>two automatic tests</b>: neither its voice nor audio made with it may sound like
-        any of the volunteers it learned from, and it must not imitate them clearly better than it imitates people it
-        never heard. Until then no volunteer listens to it;</li>
+      <li>first the model must pass <b>two automatic checks</b>: neither its voice nor audio made with it may sound like
+        any of the volunteers it learned from, and it must not imitate any of them much better than the model we started
+        from. Until then no volunteer listens to it;</li>
       <li>then we <b>e-mail you</b>. You type sentences, hear the model read them, and say yes or no to that exact
         model. A no costs you nothing, and you do not have to say why;</li>
       <li>you have <b>{{model_test_days}} days</b> from that e-mail, and we remind you. No answer counts as no. We
@@ -102,8 +102,8 @@ SPDX-License-Identifier: Apache-2.0
         published model with other software gets audio without it.</li>
     </ul>
     <p>A model learns from every voice it hears, so it may still produce speech that sounds somewhat like you.
-      Anyone who has a sample of your voice can try to imitate it with a published model, as with other tools; the
-      licence forbids it.</p>
+      Someone who has a sample of your voice may be able to imitate it with a published model, as with other tools. The
+      licence forbids it, and the automatic checks cannot rule it out.</p>
 
     <h2>5. Leaving a training, taking back a yes, and withdrawing</h2>
     <p>You can <b>leave your recordings out of a series of trainings</b> at any time, also after it has started, without

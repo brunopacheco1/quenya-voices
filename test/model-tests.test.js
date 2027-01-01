@@ -29,6 +29,11 @@ const START = Date.parse("2027-01-04T06:00:00.000Z");
 const day = (n) => START + n * DAY;
 const iso = (time) => new Date(time).toISOString();
 const MODEL = "a".repeat(64);
+// what the tool writes about the two automatic checks
+const RESULTS = {
+  comparison: { passed: true, highest_similarity: 0.1, model_audio_highest_similarity: 0.2, threshold: 0.25 },
+  imitation: { passed: true, largest_gain: 0.01, limit: 0.15 },
+};
 const PEOPLE = { ana: "a1".repeat(8), bea: "b2".repeat(8), cis: "c3".repeat(8) };
 const address = (name) => `${name}@example.org`;
 
@@ -93,7 +98,7 @@ async function setup(t, { voice = true, faults = {} } = {}) {
       await put(`${place(name)}/invited.json`, { test: "t1", series: "s1", model_sha256: MODEL, opened_at: iso(day(-1)) });
     }
     await put("model-tests/t1.json", {
-      test: "t1", series: "s1", model_sha256: MODEL, opened_at: iso(day(-1)), volunteers: 3, seconds: 4000, results: { release_test: { verdict: "pass" } }, ...over,
+      test: "t1", series: "s1", model_sha256: MODEL, opened_at: iso(day(-1)), volunteers: 3, seconds: 4000, results: RESULTS, ...over,
     });
   };
   const mine = async (name, now) => (await (await call(name, "/api/model-tests", undefined, now)).json()).tests[0];
@@ -832,7 +837,7 @@ test("answers and listening need a consent that stands, not the current terms", 
 test("a record of the tool that is missing something: nobody listens, nobody is asked, the admins hear of it", async (t) => {
   const { env, invite, mine, listen, outbox } = await setup(t);
   for (const over of [{ model_sha256: "A".repeat(64) }, { volunteers: null }, { results: undefined }, { results: {} }, { opened_at: null }, { test: "t2" },
-    { results: { release_test: { verdict: "refuse" } } }, { results: { voices: { passed: false } } }]) {
+    { results: { ...RESULTS, imitation: { ...RESULTS.imitation, passed: false } } }]) {
     await invite(over);
     assert.notEqual((await listen("ana")).status, 200, JSON.stringify(over));
     assert.equal((await mine("ana")).can.listen, false);

@@ -76,7 +76,7 @@ test("the pages say the same as the e-mails, and nothing from the time when one 
   }
   // a rule that stays true while the project moves on: every change to these pages makes everyone accept again
   for (const text of [terms, privacy, progress]) {
-    assert.match(text, /We train on no volunteer's recordings and publish no model before the notice, the test for imitation and step 2 work as described here\./);
+    assert.match(text, /We train on no volunteer's recordings and publish no model before the notice, the two automatic checks and step 2 work as described here\./);
     assert.doesNotMatch(text, /are built|have not used them|are new\.|\bToday\b|We will offer/);
   }
   // what the code does when someone leaves a series, and when somebody did not answer
@@ -91,14 +91,28 @@ test("the pages say the same as the e-mails, and nothing from the time when one 
   assert.match(privacy, /After a no we wait at least 24 hours before we close it/);
   assert.match(privacy, new RegExp(`Nobody who got the notice later than ${site.training_notice_minimum_days} days before the start is in the series`));
   for (const text of [terms, privacy, ended]) assert.match(text, /for as long as it is published/);
-  // the outsiders of the test for imitation: what the tools do with that data set outside the training machine, too
-  assert.match(privacy, /To choose the speakers, we need archives of the data set once on our own computer, and delete them right after\./);
-  assert.match(privacy, /we keep a public list, for as long as the test uses it: the codes that the data set gives the chosen speakers, and the file names and checksums/);
-  assert.doesNotMatch(privacy, /We keep only totals/);
   // a pause announces nothing new, and does not stop a test that was open before it
   for (const text of [privacy, plain(await read("README.md"))]) {
     assert.match(text, /no new series( is announced)?\. A model test that was already open runs to its end, unless (we|you) close it before, and this rule applies to it as usual\./);
   }
+});
+
+test("the two automatic checks: each text says what they ask, and that they cannot rule out an imitation", async () => {
+  const pages = Object.fromEntries(await Promise.all(["privacy", "terms", "stats"].map(async (name) => [name, plain(await read(`legal/${name}.html`))])));
+  const readme = plain(await read("README.md"));
+  const texts = { ...pages, readme, step1: INTRO.join(" "), consent: STATEMENTS[1].text, step2: TEST_INTRO.join(" ") };
+  for (const [name, text] of Object.entries(texts)) {
+    assert.match(text, /\btwo automatic checks\b/i, name);
+    // the larger test that this check replaced, with people who are not volunteers
+    assert.doesNotMatch(text, /SLR83|never heard|outsider|voice tests?\b|automatic (voice )?tests|(test for imitation|imitation test)\b/i, name);
+  }
+  for (const name of ["privacy", "terms", "stats", "step1"]) {
+    assert.match(texts[name], /must not imitate (you|any of them) much better than the model we started from/, name);
+  }
+  for (const name of ["privacy", "terms", "step1", "step2"]) {
+    assert.match(texts[name], /omeone who has a sample of your voice may be able to imitate it with (a published|this) model, as with other tools\. The licence forbids it, and the .*?checks? cannot rule it out\./, name);
+  }
+  assert.match(pages.privacy, /We never compare one volunteer's voice with another's\./);
 });
 
 test("two consents and no third: the notice before a training is never called a question, an answer or a yes", async () => {
