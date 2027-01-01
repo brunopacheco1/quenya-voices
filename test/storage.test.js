@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { Encrypted, FileBucket, OVERHEAD, S3Bucket, importKey, seal, unseal } from "../src/storage.js";
+import {
+  Encrypted, FileBucket, OVERHEAD, PADDED_TO, S3Bucket, importKey, listAll, readJson, seal, unseal, writePadded,
+} from "../src/storage.js";
 
 const KEY = Buffer.alloc(32, 3).toString("base64");
 
@@ -33,6 +35,23 @@ test("sealed bytes open with the same key only, and any change is detected", asy
   await assert.rejects(unseal(key, sealed, "metadata", "a/b"), "an object is not metadata");
   sealed[sealed.length - 1] ^= 1;
   await assert.rejects(unseal(key, sealed, "object", "a/b"));
+});
+
+test("what is filled up has one size, or the next multiple of it, and is read without the filling", async (t) => {
+  const env = { TAKES: new Encrypted(new FileBucket(await folder(t)), await importKey(KEY)) };
+  const sizeOf = async (value) => {
+    await writePadded(env, "a/b", value);
+    assert.deepEqual(await readJson(env, "a/b"), value);
+    return (await listAll(env, "a/"))[0].size;
+  };
+  const empty = JSON.stringify({ text: "", pad: "" }, null, 2).length;
+  for (const [text, times] of [["", 1], ["no", 1], ["Oui, j’accepte « ë »", 1], ["\n\"", 1], ["x".repeat(PADDED_TO - empty), 1],
+    ["x".repeat(PADDED_TO - empty + 1), 2], ["é".repeat(PADDED_TO), 3]]) {
+    assert.equal(await sizeOf({ text }), times * PADDED_TO, text.slice(0, 20));
+  }
+  // written again with a filling it had: no second one
+  await writePadded(env, "a/b", { text: "", pad: " ".repeat(5000) });
+  assert.equal((await listAll(env, "a/"))[0].size, PADDED_TO);
 });
 
 test("an object copied to another name inside the storage does not open", async (t) => {

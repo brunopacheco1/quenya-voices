@@ -147,3 +147,18 @@ nav { display: flex; flex-wrap: wrap; gap: .25rem; margin: 0 -.5rem .5rem; }
 .targets li { margin: .75rem 0; }
 .targets li.reached b { color: var(--ok); }
 summary { cursor: pointer; }
+
+/* What comes after step 1 of the consent (model-test.js). Two answers always have the same size and look: side by
+   side, or one above the other on a phone. The one that was chosen gets a mark, not only a colour. */
+.entry { margin: 1.5rem 0; }
+.entry > details { margin: 1rem 0; }
+.entry ul, .entry p { overflow-wrap: anywhere; }
+.choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .75rem; margin: 1rem 0; }
+.choices button { height: 100%; padding: 1rem; text-align: left; }
+.choices button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.choices button[aria-pressed="true"]::before { content: "✓ "; content: "✓ " / ""; }
+button[aria-disabled="true"] { opacity: .5; cursor: default; }
+.checksum { font-size: .9rem; }
+.line .controls { margin: .75rem 0 0; }
+.line p + p { margin-top: .5rem; }
+h2[tabindex]:focus, h3[tabindex]:focus, h4[tabindex]:focus, #waiting:focus { outline: none; }

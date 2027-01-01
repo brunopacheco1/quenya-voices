@@ -6,23 +6,33 @@
 // Every take is checked and uploaded as soon as it stops. A recording is submitted for review when the
 // volunteer chooses, complete or not, and is then locked. A reviewer accepts it or sends named lines back with
 // a reason; only those lines open again. Reviewers also see the queue of submissions and the accepted totals.
+// What comes after step 1 of the consent (the notice before a training, and the model test) is in model-test.js.
 
 import { TAIL_SECONDS, encodeWav, stripStartup } from "./lib/audio.js";
+import { LINKS, firstPage, linkedPage } from "./lib/first-page.js";
 import { checkMicrophone, checkTake, codes, hasErrors, peakAndClipped } from "./lib/quality.js";
 import { parseScript, sessions } from "./lib/script.js";
 import { nextText } from "./lib/targets.js";
 import { zip } from "./lib/zip.js";
+import { Pages } from "./model-test.js";
 
 const $ = (id) => document.getElementById(id);
-const VIEWS = ["loading", "signed-out", "consent", "home", "mic-check", "summary", "studio", "review", "account", "invites"];
+const VIEWS = ["loading", "signed-out", "consent", "home", "mic-check", "summary", "studio", "review", "account", "invites",
+  "next-training", "model-test"];
 const MIC_SENTENCE = "Elen síla lúmenn' omentielvo.";
 const CHECK_NAMES = {
   quiet: "quiet", noisy: "noisy", cut_start: "start may be cut", cut_end: "end may be cut",
   long_pause: "long pause", too_short: "shorter than expected", too_slow: "longer than expected",
 };
 
+let shows = 0; // how often a page was shown: whoever waits for something can tell that another one was opened
+let pages = null; // the Pages of the app, once it runs
+
 function show(id) {
+  shows += 1;
+  if (id !== "model-test") pages?.leave(); // nothing of a typed sentence stays
   for (const view of VIEWS) $(view).hidden = view !== id;
+  if (!["loading", "signed-out"].includes(id)) history.replaceState(null, "", LINKS[id] || location.pathname);
   window.scrollTo(0, 0);
 }
 
@@ -211,7 +221,10 @@ class App {
     this.state = "idle"; // idle | opening | recording | finishing | saving
     this.recording = null; // {id, session, status, takes: Map(line id -> {checks, seconds}), lines}
     this.takeSounds = new Map(); // line id -> Blob of this visit's or a fetched take
+    this.pages = new Pages(this, { api, apiJson, errorText, element, withLinks, setMessage, date, dateAndTime, SignedOut });
+    pages = this.pages;
     this.bind();
+    this.pages.look();
   }
 
   bind() {
@@ -234,12 +247,17 @@ class App {
       this.mic.close();
       this.openSummary();
     };
-    $("nav-home").onclick = () => this.state === "idle" && (this.needsConsent ? this.askConsent() : this.home());
+    $("nav-home").onclick = () => this.state === "idle" && this.goHome();
     $("nav-account").onclick = () => this.state === "idle" && this.account();
+    $("nav-next-training").onclick = () => this.state === "idle" && this.pages.nextTraining();
+    $("nav-model-test").onclick = () => this.state === "idle" && this.pages.modelTest();
     $("nav-invites").onclick = () => this.state === "idle" && this.invites();
+    window.addEventListener("hashchange", () => this.state === "idle" && this.openLink());
     $("nav-signout").onclick = async () => {
       if (this.state !== "idle") return;
       await fetch("/api/auth/signout", { method: "POST", credentials: "same-origin" });
+      // without the mark of the page that was open: whoever signs in next starts at the first page
+      history.replaceState(null, "", location.pathname);
       location.reload();
     };
     this.showNav();
@@ -277,7 +295,7 @@ class App {
     setMessage("");
     const { intro, statements } = this.me.terms;
     const previous = this.me.consent;
-    $("consent-title").textContent = previous ? "The terms have changed" : "Before you record";
+    $("consent-title").textContent = previous ? "The terms have changed: step 1 of 2" : "Before you record: step 1 of 2";
     $("consent-intro").replaceChildren(...intro.map((text) => element("p", {}, ...withLinks(text))));
     // one box for each statement, none ticked in advance; every one is needed to record
     const boxes = new Map(statements.map((statement) => [statement.id, element("input", { type: "checkbox", required: true })]));
@@ -307,21 +325,57 @@ class App {
     show("consent");
   }
 
-  // -- recordings list --
+  // Opens the page that a link in our e-mails names (LINKS), if the address has one. None of them needs the current
+  // terms: whoever has not accepted them yet can still answer, withdraw and take back a yes.
+  openLink() {
+    const page = linkedPage(location.hash);
+    return page && this.openPage(page);
+  }
 
-  async home() {
+  // page: as firstPage names it.
+  openPage(page) {
+    switch (page) {
+      case "account": return this.account();
+      case "next-training": return this.pages.nextTraining();
+      case "model-test": return this.pages.modelTest();
+      case "consent": return this.askConsent();
+      default: return this.home();
+    }
+  }
+
+  leavePage() {
     this.stopAudio();
     this.mic.close();
     this.recording = null;
     setMessage("");
-    show("loading"); // the page before needs this.recording: nothing on it may be used while the list loads
+  }
+
+  // Shows a page once load() has fetched what is on it. Returns whether it did: not if another page was opened
+  // meanwhile.
+  async openWhenLoaded(id, load) {
+    show("loading"); // the page before needs this.recording: nothing on it may be used while this loads
+    const mine = shows;
     try {
-      await this.loadHome();
+      await load();
     } catch (err) {
-      $("loading").hidden = true; // the error is shown as a message; the menu tries again
+      if (mine === shows) $("loading").hidden = true; // the error is shown as a message; the menu tries again
       throw err;
     }
-    if (!$("loading").hidden) show("home"); // unless another page was opened meanwhile
+    if (mine !== shows) return false;
+    show(id);
+    return true;
+  }
+
+  // -- recordings list --
+
+  // The start page, or the terms while the current ones are not accepted.
+  goHome() {
+    return this.needsConsent ? this.askConsent() : this.home();
+  }
+
+  async home() {
+    this.leavePage();
+    await this.openWhenLoaded("home", () => this.loadHome());
   }
 
   async loadHome() {
@@ -793,7 +847,7 @@ class App {
     const redo = {};
     for (const [id, { reason, note }] of this.reviewing.decisions) redo[id] = { reason: reason.value, note: note.value };
     const question = decision === "accept"
-      ? "Accept this recording? Its takes then count towards training, as the volunteer agreed."
+      ? "Accept this recording? Its takes then count towards training and testing, as the volunteer agreed."
       : `Send ${plural(Object.keys(redo).length, "line")} back to the volunteer? All other lines are accepted and locked.`;
     if (!window.confirm(question)) return;
     const { volunteer, id } = this.reviewing;
@@ -810,12 +864,10 @@ class App {
 
   // -- my data --
 
-  // Works without an accepted consent too: downloading and deleting must not depend on accepting anything.
-  account() {
-    this.stopAudio();
-    this.mic.close();
-    this.recording = null;
-    setMessage("");
+  // Works without an accepted consent too: downloading and deleting must not depend on accepting anything. at: the
+  // heading to start from (its id), if not the top.
+  account(at) {
+    this.leavePage();
     const { consent } = this.me;
     $("account-email").textContent = this.me.email;
     $("account-accepted").textContent = !consent ? "not yet"
@@ -823,6 +875,8 @@ class App {
     $("account-name-form").hidden = !consent;
     $("account-name").value = consent?.credit_name || "";
     show("account");
+    if (at) $(at).focus();
+    this.pages.showMyModels();
   }
 
   async saveName(event) {
@@ -890,7 +944,12 @@ class App {
     $("invite-text").value = [
       "Hello,",
       "",
-      "I would like to invite you to record your voice reading Quenya for an open Quenya text-to-speech voice.",
+      "I would like to invite you to Quenya Voices, a crowdsourced project: invited volunteers record Quenya, and their "
+        + "recordings together train a computer voice.",
+      "",
+      "Your recordings are never published. You decide in two steps. Before you record, you agree to training and "
+        + "testing. Later, before a model that learned from your recordings is published, we e-mail you: you hear it, "
+        + "and say yes or no to that exact model. Without your yes it is not published. You can withdraw at any time.",
       "",
       `Open ${location.origin}/ and sign in with this e-mail address: you will get a one-time code by e-mail.`,
       `Before you start, please read the Privacy Notice (${location.origin}/privacy.html) and the Terms (${location.origin}/terms.html).`,
@@ -1063,6 +1122,7 @@ function showSignIn() {
   // after "Delete my account" (deleteAccount reloads the page with this mark)
   if (location.hash === "#deleted" || location.hash === "#deleting") {
     $("signed-out").querySelector("h2").textContent = "Your account was deleted";
+    $("signed-out-about").hidden = true;
     $("signed-out-text").textContent = location.hash === "#deleting"
       ? "Your account is deleted: your consent and your sign-ins have ended. Our storage did not answer for part of it: the site tries again every day until the rest is deleted. The receipt we e-mailed you says where it stands, and what is still kept. Thank you for your time."
       : "Your account and your recordings were deleted. The receipt we e-mailed you says what is still kept, and why. Thank you for your time.";
@@ -1095,10 +1155,7 @@ async function main() {
     const lines = parseScript(new TextDecoder().decode(script));
     const app = new App(me, lines, [...digest].map((b) => b.toString(16).padStart(2, "0")).join(""));
     showWho(me);
-    // the link in the receipts: straight to My data, where consent is withdrawn. It needs no accepted terms.
-    if (location.hash === "#my-data") app.account();
-    else if (app.needsConsent) app.askConsent();
-    else await app.home();
+    await app.openPage(await firstPage(location.hash, { waiting: () => app.pages.comesFirst(), needsConsent: app.needsConsent }));
   } catch (err) {
     if (err instanceof SignedOut) return;
     show("signed-out");

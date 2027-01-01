@@ -7,6 +7,7 @@ SPDX-License-Identifier: Apache-2.0
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Quenya Voices is a crowdsourced project: invited volunteers record Quenya, Tolkien's High-elven, and their recordings together train a computer voice.">
   <title>Quenya Voices</title>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
@@ -16,7 +17,9 @@ SPDX-License-Identifier: Apache-2.0
     <h1>Quenya Voices</h1>
     <p id="who" class="muted"></p>
     <nav id="nav" aria-label="Site" hidden>
+      <button id="nav-model-test" type="button" class="link" hidden>Model test</button>
       <button id="nav-home" type="button" class="link">Your recordings</button>
+      <button id="nav-next-training" type="button" class="link" hidden>Next training</button>
       <button id="nav-account" type="button" class="link">My data</button>
       <button id="nav-invites" type="button" class="link" hidden>Invitations</button>
       <button id="nav-signout" type="button" class="link">Sign out</button>
@@ -29,6 +32,8 @@ SPDX-License-Identifier: Apache-2.0
 
     <section id="signed-out" hidden>
       <h2>Please sign in</h2>
+      <p id="signed-out-about">Quenya Voices is a crowdsourced project: invited volunteers record Quenya, and their
+        recordings together train a computer voice. The recordings themselves are never published.</p>
       <p id="signed-out-text">This site is open to invited volunteers. Sign in with the e-mail address your
         invitation was sent to: we e-mail you a one-time code.</p>
       <form id="signin-email">
@@ -52,16 +57,18 @@ SPDX-License-Identifier: Apache-2.0
     </section>
 
     <form id="consent" hidden>
-      <h2 id="consent-title">Before you record</h2>
+      <h2 id="consent-title">Before you record: step 1 of 2</h2>
       <div id="consent-intro"></div>
       <p>
         <label for="credit-name">Name to credit you by <span class="muted">(optional, for the credits)</span></label>
         <input id="credit-name" name="credit_name" maxlength="80" autocomplete="name">
       </p>
       <fieldset>
-        <legend>What you agree to (to record, tick every box)</legend>
+        <legend>What you agree to in step 1 (to record, tick every box)</legend>
         <div id="statements"></div>
       </fieldset>
+      <p class="muted">This is not a yes to publishing a model. For that we will e-mail you in step 2, when there is a
+        model you can hear.</p>
       <p class="muted">We e-mail you a receipt: what you agreed to, how to withdraw, and your other rights.</p>
       <p id="consent-error" class="warning" role="alert"></p>
       <button type="submit" class="primary">Accept</button>
@@ -70,7 +77,8 @@ SPDX-License-Identifier: Apache-2.0
     </form>
 
     <section id="account" hidden>
-      <h2>My data</h2>
+      <h2 id="account-title" tabindex="-1">My data</h2>
+      <div id="account-paused"></div>
       <dl class="facts">
         <dt>E-mail</dt><dd id="account-email"></dd>
         <dt>Terms accepted</dt><dd id="account-accepted"></dd>
@@ -83,24 +91,26 @@ SPDX-License-Identifier: Apache-2.0
         <input id="account-name" maxlength="80" autocomplete="name">
         <button type="submit">Save</button>
       </form>
+      <div id="account-models"></div>
       <h3>Download</h3>
-      <p>Everything we keep about you: your consent, your recordings and their reviews, and when you signed in.
-        Your recordings are yours: you may publish them yourself, under any licence you like.</p>
+      <p>Everything we keep about you: your consent, your answers about models, the series of trainings you left, your recordings and their reviews,
+        and when you signed in. Your recordings are yours: you may publish them yourself, under any licence you like.</p>
       <div class="controls">
         <a id="account-export" class="button" href="/api/me/export" download>Download my data (JSON)</a>
         <button id="account-zip" type="button">Download my recordings (ZIP)</button>
       </div>
-      <h3>Delete my account</h3>
+      <h3 id="account-delete" tabindex="-1">Delete my account</h3>
       <p>This withdraws your consent. It cannot be undone.</p>
       <ul>
         <li>We delete your recordings and their reviews: from our storage at once, and from its second copy at the
           next nightly run. Your invitation ends too.</li>
         <li>No training prepared after that uses your recordings. One that had already fetched them may still
           finish.</li>
-        <li>If a model learned from them and is not published yet, we do not publish it. If it is already published, we
-          stop offering it within one month. Audio we published with it stays published, and we cannot take back copies that other people already have.</li>
-        <li>If a reviewer had accepted recordings of yours, we keep a proof of what you had agreed to and when,
-          without your e-mail address or name.</li>
+        <li>If a model learned from them and is not published yet, we never publish it. If it is already published, we
+          stop offering it within one month. Audio we published with it stays published, and we cannot take back copies
+          that other people already have.</li>
+        <li>If a reviewer had accepted recordings of yours, we keep a proof of what you had agreed to and when, and of
+          your answers about models, without your e-mail address or name.</li>
       </ul>
       <p>We e-mail you a receipt: what was deleted, and what is still kept.</p>
       <form id="account-delete-form" class="bar">
@@ -108,6 +118,18 @@ SPDX-License-Identifier: Apache-2.0
         <input id="account-delete-confirm" autocomplete="off">
         <button type="submit" class="danger">Delete my account</button>
       </form>
+    </section>
+
+    <section id="next-training" hidden>
+      <h2 id="next-training-title" tabindex="-1">Next training</h2>
+      <div id="trainings"></div>
+    </section>
+
+    <section id="model-test" hidden>
+      <h2 id="model-test-title" tabindex="-1">Model test: step 2 of 2</h2>
+      <div id="model-test-needed"></div>
+      <div id="model-tests"></div>
+      <div id="model-test-done"></div>
     </section>
 
     <section id="invites" hidden>
@@ -128,6 +150,7 @@ SPDX-License-Identifier: Apache-2.0
     </section>
 
     <section id="home" hidden>
+      <section id="waiting" tabindex="-1" aria-label="News for you"></section>
       <div id="contribution" class="line" aria-live="polite"></div>
       <h2>Your recordings</h2>
       <p class="muted">Each recording is one session of the script, 100 lines. Record the lines in any order,

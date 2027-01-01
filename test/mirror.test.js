@@ -12,6 +12,7 @@ import { mirror as mirrorWith, restore } from "../src/mirror.js";
 import { Encrypted, S3Bucket, erasureMark, erasureMarkKey, importKey } from "../src/storage.js";
 import site from "../site.json" with { type: "json" };
 import { encodeWav } from "../public/lib/audio.js";
+import { consentForm } from "./consents.js";
 import { RATE, take } from "./signals.js";
 
 const SCRIPT = "id\ttext\tsource\tgloss\ns01_001\tAlla!\tbook\t\n";
@@ -228,7 +229,7 @@ test("the site, its copy and a restore together: an erased volunteer is gone fro
   const ids = {};
   for (const name of ["ana", "bea"]) {
     const call = as(`${name}@example.org`);
-    await call("/api/consent", { method: "POST", json: { accepted: { own_voice: true, open_model: true, terms: true }, credit_name: name } });
+    await call("/api/consent", { method: "POST", json: consentForm(name) });
     const recording = await (await call("/api/recordings", { method: "POST", json: { session: 1 } })).json();
     await call(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: wav });
     ids[name] = { volunteer: (await (await call("/api/me")).json()).volunteer, recording: recording.id };
@@ -276,6 +277,17 @@ test("mirror.js: run, check and restore say what they did, in numbers only", asy
   const fresh = new Bucket();
   assert.equal((await run(fresh, copy, ["restore", "--check"])).line, "a restore would bring back: 1 objects");
   assert.equal((await run(fresh, copy, ["restore", "--lost-at", "2026-12-07T10:00:00Z"])).line, "brought back into the storage: 1 objects");
+  // a model test without a publication ends with a restore, and the line says so
+  const other = new Bucket();
+  await other.put(`volunteers/${A}/model-tests/t1/invited.json`, "x");
+  assert.equal((await run(new Bucket(), other, ["restore", "--check"])).line, "a restore would bring back: 0 objects. Model tests that would end "
+    + "without a publication: 1, because an answer given after the last copy may be lost. Close them with the tool");
+  assert.match((await run(new Bucket(), other, ["restore"])).line, /Model tests that ended without a publication: 1,/);
+  // and so does the notice of a series of trainings
+  const told = new Bucket();
+  for (const key of [`${A}/trainings/s1/mails.json`, `${B}/trainings/s1/mails.json`, `${B}/trainings/s2/mails.json`]) await told.put(`volunteers/${key}`, "x");
+  assert.match((await run(new Bucket(), told, ["restore", "--check"])).line, /^a restore would bring back: 0 objects\. Series of trainings whose notice would no longer count: 2, /);
+  assert.match((await run(new Bucket(), told, ["restore"])).line, /whose notice no longer counts: 2, .*For any later training, announce a new series$/);
   await assert.rejects(run(storage, copy, ["restore", "--lost-at", "yesterday"]), /usage/);
   await assert.rejects(run(fresh, copy, ["restore", "--chek"]), /Unknown option/);
   await assert.rejects(run(storage, copy, ["delete"]), /usage/);
@@ -492,7 +504,7 @@ test("someone who came back keeps the week also when their consent record is del
     return worker.fetch(new Request(`http://localhost:8787${path}`, init), env);
   };
   const wav = encodeWav(take([[0.4, "silence"], [1, "speech"], [0.6, "silence"]]), RATE);
-  const accept = { method: "POST", json: { accepted: { own_voice: true, open_model: true, terms: true } } };
+  const accept = { method: "POST", json: consentForm() };
   await ana("/api/consent", accept);
   const { volunteer } = await (await ana("/api/me")).json();
   await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });

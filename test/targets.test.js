@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import site from "../site.json" with { type: "json" };
 import { duration, nextTarget, nextText } from "../public/lib/targets.js";
+import { trainingText } from "../public/stats.js";
 
 test("the goals in site.json start at the training minimum and grow", () => {
   const minutes = site.speech_targets.map((target) => target.minutes);
@@ -25,4 +26,15 @@ test("goals read as hours or minutes, and the next one is the first not reached"
   assert.equal(nextTarget(targets, 300), null);
   assert.equal(nextText(targets, 12.5), "Next goal: A at 1 hour, 47.5 more minutes to go.");
   assert.match(nextText(targets, 400), /Every goal is reached/);
+});
+
+test("the Progress page says what a training still waits for, and never that it may start without asking", () => {
+  const now = new Date("2027-03-10T12:00:00Z");
+  const reached = { minimum_reached_at: "2027-02-01T12:00:00Z" };
+  assert.match(trainingText({ minimum_reached_at: null }, now), /^No training yet: it waits for the first goal\./);
+  assert.equal(trainingText({ ...reached, earliest_training_at: "2027-03-20T12:00:00Z" }, now),
+    "The minimum was reached on 1 February 2027. The first training starts no earlier than 20 March 2027.");
+  assert.equal(trainingText({ ...reached, earliest_training_at: "2027-03-03T12:00:00Z" }, now),
+    "The minimum was reached on 1 February 2027, and the waiting time is over. Before a new series of trainings "
+    + "starts, we tell each volunteer by e-mail, and they can leave their recordings out of it.");
 });

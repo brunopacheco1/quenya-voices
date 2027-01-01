@@ -12,7 +12,11 @@
 //   sudo node --env-file=/etc/quenya-voices.env admin.js show              what is kept, in numbers
 //   sudo node --env-file=/etc/quenya-voices.env admin.js export <folder>   their data and recordings
 //   sudo node --env-file=/etc/quenya-voices.env admin.js erase --yes       erase them (cannot be undone)
-//   sudo node --env-file=/etc/quenya-voices.env admin.js keep              they asked to keep their data in use
+//   sudo node --env-file=/etc/quenya-voices.env admin.js keep              they asked to keep their data
+//   sudo node --env-file=/etc/quenya-voices.env admin.js take-back         which models they said yes to
+//   sudo node --env-file=/etc/quenya-voices.env admin.js take-back <test> --yes   take back their yes to a model
+//   sudo node --env-file=/etc/quenya-voices.env admin.js leave-out         which series of trainings they can leave
+//   sudo node --env-file=/etc/quenya-voices.env admin.js leave-out [<series>] --yes   leave their recordings out of one
 //   sudo node --env-file=/etc/quenya-voices.env admin.js address --yes     give their account another address
 //                                                                          (with the site stopped, see below)
 //
@@ -25,9 +29,20 @@
 // address. Add --no-receipt when the person no longer has that mailbox: whoever reads it now must not learn
 // from us that its former owner took part. Then answer the person yourself, where they wrote from.
 // erase also records a withdrawal for someone the site had already deleted (their invitation was ended, or
-// nobody used the account) and who now asks: from then, a published model must go within a month.
-// keep is for someone whose invitation was ended while their data was kept: they cannot sign in, so when the
-// e-mail about an unused account reaches them, they answer by e-mail. keep notes that answer like a sign-in.
+// nobody used the account) and who now asks: from then, a published model must go within a month. (One that is not
+// published yet is never published once an account in it is gone, whoever deleted it.)
+// keep is for someone who answers by e-mail when we warned them that their account will be deleted: because nobody used
+// it, or because their recordings stayed unused for 12 months. Whoever's invitation was ended while their data was kept
+// cannot sign in, so that is their only way. keep notes the answer like a sign-in, and the 12 months start again. Their
+// recordings stay unused all the same: only the person can change that, with "Use my recordings again" on the site.
+// take-back is for someone who asks by e-mail to take back a yes to a model (step 2) and cannot do it on the site. Without
+// a name it lists what they said yes to; <test> is the name of a model test. The yes is over at once, and cannot be given
+// again here. It e-mails the receipt that the site sends; --no-receipt as for erase. The site need not be stopped. If the
+// model was published already, every admin is e-mailed the day by which it must go.
+// leave-out is for someone who asks by e-mail to leave their recordings out of a training. Without a name it takes the newest
+// series that was announced and is not over for them; an older one that may still be repeated needs its name. It counts for
+// every training of that series that is prepared afterwards. It e-mails a receipt too. A yes to a model
+// that is trained already stands: if they want to take that back too, use take-back.
 // address is for someone who asked by e-mail, from the address their account has, to use another one: a change
 // of address is only made here, on such a request. For someone who no longer has that mailbox there is none for
 // now. It asks for the address the account has and then for the new one. Their consent, recordings and name stay
@@ -43,34 +58,51 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
-import { addressChangedMail, addressLeftMail, erasureMail, erasureNotice } from "./src/consent.js";
+import { newestAnswer } from "./src/answers.js";
+import { addressChangedMail, addressLeftMail, erasureMail, erasureNotice, oneMonthAfter } from "./src/consent.js";
 import { validEmail } from "./src/invites.js";
 import { mailerFromEnvironment } from "./src/mail.js";
-import { noteSignIn } from "./src/auth.js";
-import { idle } from "./src/background.js";
+import { idle, oneAtATime } from "./src/background.js";
+import { recordAnswer, refusedAt } from "./src/model-tests.js";
 import { bucketFromEnvironment } from "./src/storage.js";
-import { changeAddress, eraseVolunteer, exportVolunteer, findVolunteer, tieOldAccounts } from "./src/worker.js";
+import { leaveOut, seriesToLeave } from "./src/trainings.js";
+import { changeAddress, eraseVolunteer, exportVolunteer, findVolunteer, noteKept, tieOldAccounts } from "./src/worker.js";
 
-const USAGE = "usage: admin.js show | export <folder> | erase --yes [--no-receipt] | keep | address --yes"
-  + "   (each asks for the e-mail address)";
+const USAGE = "usage: admin.js show | export <folder> | erase --yes [--no-receipt] | keep "
+  + "| take-back [<test> --yes [--no-receipt]] | leave-out [<series>] [--yes [--no-receipt]] | address --yes   (each asks for the e-mail address)";
 
-// The commands, with the options each one takes.
-const OPTIONS = { show: [], export: [], erase: ["--yes", "--no-receipt"], keep: [], address: ["--yes"] };
+// The commands, with the options each one takes, and those that take a name besides.
+const OPTIONS = {
+  show: [], export: [], erase: ["--yes", "--no-receipt"], keep: [], "take-back": ["--yes", "--no-receipt"],
+  "leave-out": ["--yes", "--no-receipt"], address: ["--yes"],
+};
+const NAMED = ["export", "take-back", "leave-out"]; // a folder, a model test or a series of trainings
 
 // Stops at a command or an option it does not know: a mistyped --no-receipt must not send the receipt.
 function checkUsage(command, rest) {
   if (!Object.hasOwn(OPTIONS, command)) throw new Error(USAGE);
-  const unknown = rest.find((argument) => !OPTIONS[command].includes(argument));
-  // export takes a folder
-  if (unknown && (command !== "export" || unknown.startsWith("-"))) {
-    throw new Error(`${command} has no option ${unknown}.\n${USAGE}`);
-  }
+  const [first, ...more] = rest.filter((argument) => !OPTIONS[command].includes(argument));
+  const unknown = NAMED.includes(command) && !first?.startsWith("-") ? more[0] : first;
+  if (unknown) throw new Error(`${command} has no option ${unknown}.\n${USAGE}`);
 }
 
 const summary = (data) => `${data.consent ? `accepted the terms on ${data.consent.accepted_at}` : "never accepted the terms"}; `
   + `${data.invited_at ? `invited on ${data.invited_at}` : "no dated invitation"}; `
   + `${data.recordings.length} recordings with ${data.recordings.reduce((n, r) => n + r.takes.length, 0)} takes `
-  + `(${data.recordings.map((r) => r.status).join(", ") || "none"}); ${data.sign_ins.length} open sign-ins`;
+  + `(${data.recordings.map((r) => r.status).join(", ") || "none"}); ${data.sign_ins.length} open sign-ins; `
+  + `${data.trainings.reduce((n, one) => n + one.choices.length, 0)} choices about trainings, `
+  + `${data.model_tests.reduce((n, one) => n + one.answers.length, 0)} answers about models`;
+
+// E-mails the receipt that the site sends, in one try; returns the line to print.
+async function withReceipt(env, rest, outcome, receipt) {
+  if (rest.includes("--no-receipt")) return `${outcome} No receipt was sent: tell them yourself.`;
+  try {
+    await env.sendMail(receipt);
+    return `${outcome} A receipt was e-mailed to them.`;
+  } catch (err) {
+    return `${outcome} The receipt could not be e-mailed (${err?.code || err?.name || "error"}): tell them yourself.`;
+  }
+}
 
 // Runs one command for the person with this address; returns the line to print. env needs STORAGE_KEY and
 // TAKES, and sendMail for erase and address. to: the new address, for address.
@@ -111,9 +143,56 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
 
   if (command === "keep") {
     if (!data.consent) return `${email}: never accepted the terms, or was erased: there is nothing to keep.`;
-    await noteSignIn(env, email);
-    return `${email}: noted, like a sign-in this month. Their data is kept in use; the next e-mail about an unused `
-      + "account goes out after the time the Privacy Notice gives.";
+    await noteKept(env, email);
+    return `${email}: noted, like a sign-in this month. Their data is kept; the next e-mail about an unused account or `
+      + "unused recordings goes out after the time the Privacy Notice gives, counted from today.";
+  }
+
+  if (command === "take-back") {
+    const yeses = data.model_tests.map((one) => ({ test: one.test, newest: newestAnswer(one.answers) }))
+      .filter(({ newest }) => newest?.answer === "yes");
+    const name = rest.find((argument) => !argument.startsWith("-"));
+    if (!name || !rest.includes("--yes")) {
+      return `${email}: ${yeses.map(({ test, newest }) => `yes in the model test ${test} (${newest.at})`).join("; ") || "there is no yes to a model"}.\n`
+        + "Nothing was changed. To take back a yes to a model, name its model test and add --yes.";
+    }
+    const volunteer = await findVolunteer(env, email);
+    if (!volunteer) return `${email}: nothing was changed. There is no account with this address.`;
+    const done = await oneAtATime(`volunteer:${volunteer}`, () => (
+      recordAnswer(env, { volunteer, email }, name, { answer: "taken_back" }, Date.now(), { send: false })));
+    if (done.refusal) return `${email}: nothing was changed. ${done.refusal[1]}`;
+    if (!done.isNew) return `${email}: nothing was changed. Their newest answer in the model test ${name} is not a yes.`;
+    await idle(); // the notice to the admins
+    const { published, closed } = done.entry;
+    const outcome = `${email}: their yes in the model test ${name} is taken back. `
+      + (!published ? "This model is not published without a new yes of theirs."
+        : closed ? "This model was published and has been taken down already."
+          : `This model was published: stop offering it by ${oneMonthAfter(refusedAt(done.person.answers)).toISOString().slice(0, 10)}. The admins are `
+            + "e-mailed this too, at the latest by the site's next daily clean-up.");
+    return withReceipt(env, rest, outcome, done.receipt);
+  }
+
+  if (command === "leave-out") {
+    const volunteer = await findVolunteer(env, email);
+    if (!volunteer) return `${email}: nothing was changed. There is no account with this address.`;
+    const running = await seriesToLeave(env, volunteer);
+    const name = rest.find((argument) => !argument.startsWith("-")) || running[0]?.series;
+    if (!name) {
+      return `${email}: nothing was changed. No series of trainings that could use their recordings is running or planned. Before the next one `
+        + "they get a notice by e-mail. If they cannot sign in then, run this again once it is announced.";
+    }
+    if (!rest.includes("--yes")) {
+      return `${email}: ${running.map((one) => `series ${one.series}, from ${one.starts_at}${one.left_out ? ", left already" : ""}`).join("; ")
+        || "no series that could use their recordings is running or planned"}.\n`
+        + `Nothing was changed. To leave their recordings out of the series ${name}, add --yes. For another one, give its name.`;
+    }
+    const done = await oneAtATime(`volunteer:${volunteer}`, () => leaveOut(env, { volunteer, email }, name));
+    if (done.refusal) return `${email}: nothing was changed. ${done.refusal[1]}`;
+    if (!done.isNew) return `${email}: nothing was changed. Their recordings are left out of the series ${name} already.`;
+    const others = running.filter((one) => one.series !== name && !one.left_out).map((one) => one.series);
+    return withReceipt(env, rest, `${email}: their recordings are left out of the series ${name}. No training of it that is prepared from `
+      + "now on uses them; one that had already fetched them may still finish. This is for that series only: before the next one "
+      + `they get a new notice.${others.length ? ` They have not left these, which are not over: ${others.join(", ")}.` : ""}`, done.receipt);
   }
 
   if (command === "export") {

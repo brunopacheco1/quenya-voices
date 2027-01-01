@@ -12,12 +12,16 @@ import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import worker, {
-  checkKey, finishErasures, removeInactive, removeOld, removeOldDrafts, sendNotices, tieOldAccounts, writeRules,
+  checkKey, finishErasures, removeInactive, removeOld, removeOldDrafts, removeUnused, sendNotices, tieOldAccounts,
+  writeRules,
 } from "./src/worker.js";
 import { volunteerEmail } from "./src/auth.js";
 import { Limiter } from "./src/limit.js";
 import { bucketFromEnvironment } from "./src/storage.js";
 import { mailerFromEnvironment, tellAdmins } from "./src/mail.js";
+import { sendModelTestMails } from "./src/model-tests.js";
+import { sendTrainingMails } from "./src/trainings.js";
+import { voiceOf } from "./src/voice.js";
 
 const PUBLIC = fileURLToPath(new URL("./public/", import.meta.url));
 // How much of a request the server takes in. Strangers may only send the three small sign-in requests; anything
@@ -247,8 +251,9 @@ export function handler(env) {
 // only the kind of error. A message from elsewhere (a mail server, for example) may hold an e-mail address.
 const forLog = (err) => (/^storage: /.test(err?.message || "") ? err.message : err?.code || err?.name || "error");
 
-// The daily clean-up: what the Privacy Notice says is kept only for a while. Each step by itself, so that one
-// that fails does not stop the others; the admins are told when one fails.
+// The daily clean-up: what the Privacy Notice says is kept only for a while, and the e-mails the site sends by itself
+// before a series of trainings and in a model test. Each step by itself, so that one that fails does not stop the
+// others; the admins are told when one fails.
 export async function tidy(env, now = Date.now()) {
   const steps = [
     // first: an interrupted erasure must not wait behind anything, and removeOld below gives undated
@@ -270,6 +275,21 @@ export async function tidy(env, now = Date.now()) {
       const removed = await removeOldDrafts(env, now);
       if (removed) console.log(`removed ${removed} drafts and sent-back recordings nobody recorded in for a long time`);
     }],
+    ["model tests", async () => {
+      const { asked, reminded, closed, published } = await sendModelTestMails(env, now);
+      if (asked || reminded) console.log(`asked ${asked} people about a model, and reminded ${reminded}`);
+      if (closed || published) console.log(`told ${closed} people that a model will not be published, and ${published} that one was`);
+    }],
+    // after the model tests: whoever let their time run out in one gets no notice from now on
+    ["notices before a series of trainings", async () => {
+      const { notified } = await sendTrainingMails(env, now);
+      if (notified) console.log(`told ${notified} people about a new series of trainings`);
+    }],
+    ["unused recordings", async () => {
+      const { warned, erased } = await removeUnused(env, now);
+      if (warned) console.log(`warned ${warned} people whose recordings stayed unused for a long time`);
+      if (erased) console.log(`erased ${erased} accounts whose recordings stayed unused after the warning`);
+    }],
     ["accounts nobody uses", async () => {
       const { warned, erased } = await removeInactive(env, now);
       if (warned) console.log(`warned ${warned} people who have not signed in for a long time`);
@@ -288,8 +308,9 @@ export async function tidy(env, now = Date.now()) {
   if (failed.length) {
     await tellAdmins(env, env.sendMail, "Quenya Voices: the daily clean-up failed",
       `The site's daily clean-up could not finish:\n\n${failed.map((line) => `- ${line}`).join("\n")}\n\n`
-      + "Until it works again, data the Privacy Notice says is deleted after a while stays longer. It is tried "
-      + "again tomorrow, and at the next start. On the server: journalctl -u quenya-voices");
+      + "Until it works again, data the Privacy Notice says is deleted after a while stays longer, and people may wait "
+      + "for an e-mail about a series of trainings or a model test. It is tried again tomorrow, and at the next start. On "
+      + "the server: journalctl -u quenya-voices");
   }
   return failed;
 }
@@ -302,6 +323,10 @@ async function main() {
   // once, before anybody can sign in: the accounts from before v1.0.0 keep their identifier (addresses.js)
   const tied = await tieOldAccounts(env);
   if (tied !== null) console.log(`tied ${tied} e-mail addresses to the accounts they had`);
+  if (env.MODEL_URL && !voiceOf(env)) {
+    console.error("MODEL_URL is set, but there is no test voice: MODEL_TOKEN or MODEL_CERT is missing, or one of the three "
+      + "cannot be used. Nobody can hear a model.");
+  }
   const port = Number(env.PORT || 8787);
   const host = env.HOST || "127.0.0.1";
   const server = createServer(handler(env));

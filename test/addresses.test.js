@@ -24,6 +24,7 @@ import { Encrypted, FileBucket, importKey, pseudonym } from "../src/storage.js";
 import site from "../site.json" with { type: "json" };
 const site_ = site;
 import { encodeWav } from "../public/lib/audio.js";
+import { TICKED, consentForm } from "./consents.js";
 import { RATE, take } from "./signals.js";
 
 const SITE = "https://voices.example.org";
@@ -32,7 +33,6 @@ const SCRIPT = "id\ttext\tsource\tgloss\ns01_001\tAlla!\tbook\t\ns01_002\tAiya!\
 // What the page sends with every take: the checksum of the script it shows.
 const SHOWN = { "X-Script-Sha256": createHash("sha256").update(SCRIPT).digest("hex") };
 const DAY = 24 * 3600 * 1000;
-const AGREED = { accepted: { own_voice: true, open_model: true, terms: true } };
 const goodTake = () => encodeWav(take([[0.4, "silence"], [1, "speech"], [0.6, "silence"]]), RATE);
 
 // The site's API over a folder as storage, encrypted as on the server. People sign in with the code e-mailed to
@@ -87,7 +87,7 @@ async function setup(t, settings = {}) {
   const join_ = async (email, invitedAt = Date.now()) => {
     await changeInvite(env, email, true, invitedAt);
     const cookie = await signIn(email);
-    assert.equal((await call("/api/consent", { json: { ...AGREED, credit_name: "Ana" }, cookie })).status, 201);
+    assert.equal((await call("/api/consent", { json: consentForm("Ana"), cookie })).status, 201);
     return { cookie, me: await me(cookie) };
   };
   return { env, folder, call, keys, stored, lastCode, signIn, me, join: join_ };
@@ -123,7 +123,7 @@ function holding(env, when) {
 const oldName = async (env, email) => (await pseudonym(env, `volunteer:${email}`)).slice(0, 16);
 const oldConsent = (email, acceptedAt = "2026-10-20T10:00:00.000Z") => JSON.stringify({
   email, credit_name: null, licence: "training-only", consent_version: site.last_updated, intro: [], statements: [],
-  accepted: { own_voice: true, training: true, terms: true, models: false }, accepted_at: acceptedAt, earlier: [],
+  accepted: TICKED, accepted_at: acceptedAt, earlier: [],
 });
 
 test("the first sign-in of an address gives it an identifier; a stranger's address leaves nothing", async (t) => {
@@ -311,7 +311,7 @@ test("the new address may be invited already, and an address that was not invite
 test("a reviewer whose address changes keeps their identifier, and is told that the settings name the old one", async (t) => {
   const { env, signIn, me, call } = await setup(t);
   const rev = await signIn("rev@example.org");
-  assert.equal((await call("/api/consent", { json: AGREED, cookie: rev })).status, 201);
+  assert.equal((await call("/api/consent", { json: consentForm(), cookie: rev })).status, 201);
   const before = await me(rev);
   const changed = await changeAddress(env, "rev@example.org", "rev@new.example");
   assert.deepEqual({ invited: changed.invited, was_invited: changed.was_invited, still_listed: changed.still_listed },
@@ -785,14 +785,14 @@ test("the e-mails about a change of address say what is true for that account", 
 });
 
 test("the receipt of a consent says how an address is changed, and a new consent keeps the times it was", () => {
-  const first = consentRecord(AGREED, "ana@example.org");
+  const first = consentRecord(consentForm(), "ana@example.org");
   assert.equal(first.address_changed_at, undefined);
   const receipt = receiptMail(first, SITE).text;
   assert.match(receipt, /Change the e-mail address of your account: only we can do that, and only when you ask us by e-mail\./);
   assert.ok(receipt.includes(`Write to ${site.contact_email} from this address and name the new one. If you no longer have this `
     + "mailbox, we cannot change the address for now."));
   const changed = { ...first, email: "ana@new.example", address_changed_at: ["2026-12-13T10:00:00.000Z"], consent_version: "2026-01-01" };
-  const again = consentRecord(AGREED, "ana@new.example", changed);
+  const again = consentRecord(consentForm(), "ana@new.example", changed);
   assert.deepEqual(again.address_changed_at, ["2026-12-13T10:00:00.000Z"]);
   assert.equal(again.email, "ana@new.example");
 });

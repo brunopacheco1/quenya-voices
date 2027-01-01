@@ -11,7 +11,9 @@
 // back with a reason; only those lines open again for the volunteer (see public/lib/review.js).
 //
 // Storage (env.TAKES: Gcore object storage in Luxembourg, every object encrypted by this server; see storage.js):
-//   volunteers/<volunteer>/consent.json                  the statements the volunteer accepted, and when
+//   volunteers/<volunteer>/consent.json                  step 1 of the consent (consent.js): the statements the
+//                                                        volunteer accepted, and when. It is no yes to publishing
+//                                                        a model
 //   recordings/<volunteer>/<recording>/recording.json   session, status (draft, submitted, redo, accepted), dates
 //   recordings/<volunteer>/<recording>/<line id>.wav    the latest take of each line (a redo replaces it), with
 //                                                        the text it was read from
@@ -20,13 +22,21 @@
 //   queue/<volunteer>/<recording>                        marker: submitted and waiting for a reviewer
 //   accepted/<volunteer>/<recording>                     marker: accepted, with its seconds of speech
 //   erasures/<volunteer>.json                            an account was deleted, when and why (withdrawn, ended,
-//                                                        inactive): drop their local copies. If recordings of
-//                                                        theirs were accepted, it keeps what they had agreed to
-//                                                        and when, without e-mail or name. It carries the site's
-//                                                        mark, which the second copy checks (storage.js)
+//                                                        inactive, unused): drop their local copies. If recordings
+//                                                        of theirs were accepted, it keeps what they had agreed to
+//                                                        and answered about models, and when, without e-mail or
+//                                                        name. It carries the site's mark, which the second copy
+//                                                        checks (storage.js)
 //   stats/milestones.json                                when the accepted speech first reached the training minimum
 //   stats/rules.json                                     the rules the training must keep (writeRules), for Quenya-TTS
 //   volunteers/<volunteer>/seen.json                     the month of the last sign-in (auth.js), for removeInactive
+//   volunteers/<volunteer>/ended.json                    the day an admin ended the invitation and kept the data
+//   volunteers/<volunteer>/unused.json                   {warned_at, kept_at}: when the warning about unused
+//                                                        recordings was sent, and when an admin last noted that
+//                                                        this person wants them kept (removeUnused)
+//   trainings/..., volunteers/<volunteer>/trainings/...  the notice before a series of trainings, and who left their
+//                                                        recordings out (trainings.js)
+//   model-tests/..., volunteers/<volunteer>/model-tests/...   step 2, the yes or no to one model (model-tests.js)
 //   config/key-check.json                                opens only with the right STORAGE_KEY (checkKey)
 //   notices/<id>.json                                    an e-mail to the admins that is not sent to all of them
 //                                                        yet (noticeAdmins); it names nobody
@@ -47,7 +57,7 @@
 //   GET  /api/me                                    who is signed in, their consent (or null), the consent text
 //   GET  /api/me/contribution                       the volunteer's accepted, waiting and draft minutes
 //   POST /api/consent                               accept the terms: {credit_name, accepted: {own_voice,
-//                                                   open_model, terms}}; e-mails a receipt
+//                                                   train_and_test, terms}}; e-mails a receipt
 //   POST /api/me/name                               change the name to be credited by: {credit_name}
 //   GET  /api/me/export                             all data kept about the volunteer (audio: the takes URLs)
 //   DELETE /api/me                                  {confirm: "delete"}: erase the account and every recording;
@@ -61,6 +71,12 @@
 //                                                   X-Script-Sha256: the script the page is showing)
 //   GET  /api/recordings/<recording>/takes/<line>   play back your own take
 //   GET  /api/reference/<line>                      the TTS reading of a line, if there is one
+//   GET  /api/trainings, POST /api/trainings/<series>   the notice before a series of trainings, and leaving it
+//                                                   (trainings.js)
+//   GET  /api/model-tests, POST /api/model-tests/<test>/read, POST /api/model-tests/<test>/answer
+//                                                   step 2: hear a model, say yes or no, take back a yes, also after
+//                                                   the publication; and say after a silence that the recordings can
+//                                                   be used again (model-tests.js)
 // Reviewers only:
 //   GET  /api/review                                waiting submissions, oldest first, and accepted totals
 //   GET  /api/review/<volunteer>/<recording>        a submission waiting for review, and its takes
@@ -72,29 +88,33 @@
 //   DELETE /api/admin/invites                       {email, data}: end the invitation. data ("erase" or "keep") is
 //                                                   needed when the person has accepted the terms; they are told
 // For someone who cannot sign in any more, the admin answers a request for their data or its erasure on the server,
-// with admin.js: it calls exportVolunteer and eraseVolunteer below. The e-mail address of an account is changed
-// there too, and nowhere else (changeAddress).
+// with admin.js: it calls exportVolunteer and eraseVolunteer below, takes back a yes to a model for them, and leaves
+// their recordings out of a series of trainings. The e-mail address of an account is changed there too, and nowhere else
+// (changeAddress).
 
 import {
-  SESSION_DAYS, codesSentTo, endSessions, removeExpired, sessionOwners, sessionsOf, signOut, signedInVolunteer,
+  SESSION_DAYS, codesSentTo, endSessions, noteSignIn, removeExpired, sessionOwners, sessionsOf, signOut, signedInVolunteer,
   startSignIn, verifySignIn, volunteerEmail,
 } from "./auth.js";
 import {
   VOLUNTEER_ID, addressKeysOf, findVolunteer, forgetAddress, inTurnOf, reachedIds, tieAddress, tieOldAccounts,
   volunteerId, volunteerOf,
 } from "./addresses.js";
+import { addressOf, answersKept, forEach, newestAnswer, pauseOf, testsOf } from "./answers.js";
 import { busy, later, oneAtATime, withRetries } from "./background.js";
 import { erasureOf, isAfter, writtenAt } from "./erasures.js";
 import { erasureMark, erasureMarkKey, listAll, readJson } from "./storage.js";
 import site from "../site.json" with { type: "json" };
 import {
   CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentProof, consentRecord, erasureMail,
-  erasureNotice, inactivityMail, invitationEndedMail, receiptMail,
+  erasureNotice, inactivityMail, invitationEndedMail, receiptMail, unusedMail,
 } from "./consent.js";
 import {
   changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, listed,
   moveInvite, validEmail,
 } from "./invites.js";
+import { endTestsOf, handleModelTests, isReading } from "./model-tests.js";
+import { handleTrainings } from "./trainings.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
 import { REASONS, checkReview } from "../public/lib/review.js";
@@ -498,6 +518,8 @@ export async function exportVolunteer(env, email) {
   const volunteer = await findVolunteer(env, email);
   const kept = (key) => (volunteer ? readJson(env, key) : null);
   const seen = await kept(`volunteers/${volunteer}/seen.json`);
+  const unused = await kept(unusedKey(volunteer));
+  const answers = volunteer ? await answersKept(env, volunteer) : { trainings: [], model_tests: [] };
   const recordings = await Promise.all((volunteer ? await recordingsOf(env, volunteer) : []).map(async (recording) => ({
     ...forVolunteer(recording),
     takes: (await takesOf(env, volunteer, recording.id, { details: true })).map((take) => ({
@@ -509,12 +531,20 @@ export async function exportVolunteer(env, email) {
     email,
     invited_at: (await invitations(env)).find((invite) => invite.email === email)?.invited_at || null,
     consent: await kept(`volunteers/${volunteer}/consent.json`),
+    invitation_ended_at: (await kept(endedKey(volunteer)))?.ended_at || null,
+    // every choice about a series of trainings and every answer about a model: what was shown, when, for which model
+    // file, and what the site noted beside them (when they were e-mailed, when they first heard the model)
+    trainings: answers.trainings,
+    model_tests: answers.model_tests,
     recordings,
     sign_ins: await sessionsOf(env, email),
     sign_in_codes_sent_at: await codesSentTo(env, email),
     last_sign_in_month: seen?.month || null,
     // when the e-mail about an unused account was sent, if it was (removeInactive)
     unused_account_warning_sent_at: seen?.warned_at || null,
+    // the same for unused recordings, and when an admin noted that they are to be kept (removeUnused)
+    unused_recordings_warning_sent_at: unused?.warned_at || null,
+    asked_to_keep_at: unused?.kept_at || null,
     // only for someone who deleted their account before and came back: the record of that deletion
     earlier_erasure: await kept(`erasures/${volunteer}.json`),
   };
@@ -555,7 +585,9 @@ async function beingErased(env, volunteer) {
 // Deletes the recordings a volunteer started before `since` (milliseconds), with their takes and their queue and
 // accepted markers: what an erasure of that moment had to delete. keepNewer: what was started after it stays
 // (someone who came back). A recording that lost its recording.json (a deletion that stopped half-way leaves
-// takes like that) is dated by its newest take. Returns how many stored objects were deleted.
+// takes like that) is dated by its newest take. With keepNewer, also deletes what is kept beside their account from
+// before then: answers, invitations to a model test, what was noted about e-mails to them, an ended invitation (without
+// it, the caller deletes everything under volunteers/<volunteer>/). Returns how many stored objects were deleted.
 async function removeFromBefore(env, volunteer, since, keepNewer) {
   const byRecording = new Map();
   for (const { key } of await listAll(env, `recordings/${volunteer}/`)) {
@@ -579,28 +611,38 @@ async function removeFromBefore(env, volunteer, since, keepNewer) {
     const names = (await listAll(env, prefix)).map((object) => object.key);
     gone.push(...names.filter((name) => !kept.has(name.split("/")[2])));
   }
+  if (keepNewer) {
+    for (const { key } of await listAll(env, `volunteers/${volunteer}/`)) {
+      if (DATED.test(key) && !(timeOf(await readJson(env, key)) > since)) gone.push(key);
+    }
+  }
   await env.TAKES.delete(gone);
   return gone.length;
 }
 
+// What is kept beside an account and belongs to one time here: not the consent and the month of the last sign-in,
+// which are looked at by themselves.
+const DATED = /^volunteers\/[0-9a-f]{16}\/(?:trainings\/|model-tests\/|ended\.json$|unused\.json$)/;
+
+// When such an object was last written, as far as it says (milliseconds); without any time, it counts as old.
+const timeOf = (record) => Math.max(...["at", "opened_at", "notified_at", "closed_at", "ended_at", "warned_at", "kept_at"]
+  .map((name) => Date.parse(record?.[name])).filter((time) => !Number.isNaN(time)));
+
 // What the receipt of a deletion says of the withdrawal and of the proof of consent, from the deletion's record.
 function proofFields(marker) {
   const earlierProof = marker.earlier?.findLast((entry) => entry.consent);
-  const proof = marker.consent || earlierProof?.consent;
   return {
     ...(marker.withdrawn_at ? { withdrawn_at: marker.withdrawn_at } : {}),
     // a proof of the consent that ends now; or only one of an earlier time here, with the day that time ended
     proof_kept: Boolean(marker.consent),
+    ...(marker.consent?.model_tests ? { answers_kept: true } : {}),
     ...(!marker.consent && earlierProof ? { earlier_proof_at: earlierProof.erased_at } : {}),
-    // the time an earlier consent to publishing the models was taken back (terms of 2026-12-19 and before), if it
-    // was: it stays in the proof
-    ...(proof?.models_withdrawn_at ? { models_withdrawn_at: proof.models_withdrawn_at } : {}),
   };
 }
 
 // Erases the person with this e-mail address: consent, recordings, reviews, invitation, codes and sessions.
-// reason: "withdrawn" (they asked: a withdrawal of consent), "ended" (an admin ended their invitation) or
-// "inactive" (nobody signed in for a long time). volunteer: their identifier, where the caller has it (a request
+// reason: "withdrawn" (they asked: a withdrawal of consent), "ended" (an admin ended their invitation), "inactive"
+// (nobody signed in for a long time) or "unused" (their recordings stayed unused for a long time). volunteer: their identifier, where the caller has it (a request
 // of theirs, the end of their invitation, the daily clean-up): the address need not lead to it any more by the
 // time this runs (changeAddress). admin.js has only the address. Returns what the receipt of the deletion says (erasureMail):
 // {deleted: how many stored objects were deleted, erased_at, deleted_at, reason, withdrawn_at, proof_kept,
@@ -609,13 +651,15 @@ function proofFields(marker) {
 // In this order:
 // 1. The record, erasures/<volunteer>.json, without e-mail or name: the id, the time and the reason, so that
 //    copies downloaded for training are deleted too (quenya_tts.volunteers). If recordings of theirs were
-//    accepted, and so may be in a trained model, it also keeps what they had agreed to and when: the proof of
-//    consent the Privacy Notice says is kept for as long as such models are published. If this fails, nothing
+//    accepted, and so may be in a trained model, it also keeps what they had agreed to and when, and their answers
+//    about models in step 2: the proof of consent the Privacy Notice says is kept for as long as such models are
+//    published, and for unpublished_model_months if none ever was (finishErasure). If this fails, nothing
 //    has happened, and the caller hears it. Once it is written the erasure is promised, and their consent is
 //    over at that moment: nothing can be recorded, submitted or accepted under it any more (standingConsent).
 // 2. The admins are told, when accepted recordings are part of it or a deletion by the site has now become a
 //    withdrawal (erasureNotice): only after a withdrawal must a published model stop being offered, and the
-//    reason in the record tells the training side which it was.
+//    reason in the record tells the training side which it was. A model that is not published yet never will
+//    be, whatever the reason: it needs a yes from this person (consent.js).
 // 3. The invitation is taken off the list (unless it was made after this erasure began: an admin inviting the
 //    person again), and every session is deleted. Both are over already: the record ended them (maySignIn in
 //    auth.js).
@@ -664,7 +708,11 @@ export async function eraseVolunteer(env, email, { now = new Date(), reason = "w
   } else if (keepsTime && previous.withdrawn_at) {
     marker.withdrawn_at = previous.withdrawn_at;
   }
-  if (consent && accepted) marker.consent = consentProof(consent);
+  if (consent && accepted) {
+    // An earlier try of this same erasure may have deleted some answers already: its record has them all.
+    const tests = (same && previous.consent?.model_tests) || await answersAboutModels(env, volunteer, cameBack ? previous : null);
+    marker.consent = consentProof(consent, tests);
+  }
   else if (keepsTime && previous.consent) marker.consent = previous.consent;
   let earlier = [...(previous?.earlier || []), ...(cameBack && previous.consent ? [{
     erased_at: previous.erased_at,
@@ -736,6 +784,14 @@ export async function eraseVolunteer(env, email, { now = new Date(), reason = "w
   }
   forgetStats(env);
   return erased;
+}
+
+// What the proof of consent keeps of step 2: every answer about a model as it was stored, by test, with the time the
+// model was first heard. after: the record of an earlier deletion; what is from before it belongs to that one.
+async function answersAboutModels(env, volunteer, after) {
+  return (await answersKept(env, volunteer)).model_tests
+    .map(({ test, heard, answers }) => ({ test, heard_at: heard?.at || null, answers: answers.filter((one) => isAfter(after, one.at)) }))
+    .filter(({ answers }) => answers.length);
 }
 
 // The receipt of a consent: what they agreed to, how to withdraw, their other rights. Sent after the answer, so
@@ -897,10 +953,25 @@ async function untieIfUnused(env, email, volunteer) {
   await forgetAddress(env, email);
 }
 
+const endedKey = (volunteer) => `volunteers/${volunteer}/ended.json`;
+const unusedKey = (volunteer) => `volunteers/${volunteer}/unused.json`;
+
+// An admin invites someone. Whoever's invitation had ended while their data was kept can sign in again.
+async function invite(env, target) {
+  const invites = await changeInvite(env, target, true);
+  const volunteer = await volunteerOf(env, target);
+  if (volunteer) await env.TAKES.delete([endedKey(volunteer)]);
+  return invites;
+}
+
 // An admin ends someone's invitation. If that person has accepted the terms, the admin must say what happens to
-// their data: "erase" (what Delete my account does) or "keep" (consent and recordings stay, and accepted
-// recordings stay in use). Either way the person is told by e-mail, because they can no longer sign in to see or
-// delete it themselves. Someone who never accepted the terms has nothing but the invitation, which simply ends.
+// their data: "erase" (what Delete my account does) or "keep" (consent and recordings stay, but the recordings are
+// unused from that day: a model with them would need their yes in step 2, and they cannot sign in to give it). The day is
+// noted in ended.json: the rule for unused recordings (removeUnused) counts from it. It is written before the
+// invitation ends, so that an ended invitation without its day cannot exist; a new invitation deletes it. But a model
+// test they were in, whose model is not published, ends for good (endTestsOf): a new invitation does not bring it back.
+// Either way the person is told by e-mail, because they can no longer sign in to see or delete it themselves.
+// Someone who never accepted the terms has nothing but the invitation, which simply ends.
 function endInvitation(env, target, data, origin) {
   const retries = env.receiptRetryMs || RECEIPT_RETRY_MS;
   // targetId: none when nobody has signed in with this address, so that nothing is kept under it
@@ -915,6 +986,13 @@ function endInvitation(env, target, data, origin) {
       const erased = await eraseVolunteer(env, target, { reason: "ended", volunteer: targetId });
       afterErasure(env, target, erased, { origin, by: "ended" });
       return json({ invites: await listInvites(env), erased: true, ...(erased.pending ? { pending: true } : {}) });
+    }
+    // a reviewer or admin is named in the site's settings and can still sign in
+    if (hasData && !isPrivileged(env, target)) {
+      if (!(await readJson(env, endedKey(targetId)))) {
+        await writeJson(env, endedKey(targetId), { ended_at: new Date().toISOString() });
+      }
+      await endTestsOf(env, targetId);
     }
     const invites = await changeInvite(env, target, false);
     if (!(await isInvited(env, target))) await endSessions(env, target);
@@ -1026,6 +1104,9 @@ async function handleApi(request, env) {
   // Changing the invitation list changes nothing of the admin who does it; where it erases someone, it takes
   // that person's turn itself (endInvitation).
   if (pathname === "/api/admin/invites") return handleSignedIn(request, env, email, volunteer);
+  // A sentence of a model test can take more than a minute to read. It takes this person's turn itself, once there is
+  // audio (readSentence in model-tests.js).
+  if (isReading(pathname)) return handleSignedIn(request, env, email, volunteer);
   // Whatever changes a volunteer's data runs one at a time for that volunteer, the erasure included: so an upload
   // or a review still under way cannot write something back after "Delete my account" has deleted everything.
   // A review changes the data of the volunteer under review, not the reviewer's.
@@ -1130,6 +1211,14 @@ async function handleSignedIn(request, env, email, volunteer) {
     return withCookie({ ...out, body: { deleted: true, invitation, receipt: "e-mailed", ...(erased.pending ? { pending: true } : {}) } });
   }
 
+  if (path === "/api/trainings" || path.startsWith("/api/trainings/")) {
+    return handleTrainings(request, env, { volunteer, email }, path.slice("/api/trainings".length));
+  }
+
+  if (path === "/api/model-tests" || path.startsWith("/api/model-tests/")) {
+    return handleModelTests(request, env, { volunteer, email }, path.slice("/api/model-tests".length));
+  }
+
   if (path === "/api/admin/invites") {
     if (!isAdmin(email, env)) return error(403, "Only admins can do this.");
     if (method === "GET") return json({ invites: await listInvites(env) });
@@ -1137,7 +1226,7 @@ async function handleSignedIn(request, env, email, volunteer) {
       const form = (await requestJson(request)) || {};
       if (!validEmail(form.email)) return error(400, "That is not an e-mail address.");
       const target = form.email.trim().toLowerCase();
-      if (method === "POST") return json({ invites: await changeInvite(env, target, true) });
+      if (method === "POST") return json({ invites: await inTurnOf(env, target, () => invite(env, target)) });
       return endInvitation(env, target, form.data, new URL(request.url).origin);
     }
     return error(405, "Method not allowed.");
@@ -1293,7 +1382,7 @@ export async function removeOldDrafts(env, now = Date.now()) {
 // again, or named in the site's settings as a reviewer or admin, stay also if their new consent record should
 // go missing, which a fault or an intruder in the storage could cause. Of someone who has not come back (no
 // consent from after it, no new invitation, not named in the settings) everything goes, whatever its date.
-// The record itself is not written again: its mark keeps its time, so the second copy follows what is finished
+// The record itself is not written again for this: its mark keeps its time, so the second copy follows what is finished
 // here only within its usual week after that time, and never because of this.
 //
 // Who is told: the person gets a receipt when their invitation was still on the list (their first receipt said
@@ -1304,6 +1393,9 @@ export async function removeOldDrafts(env, now = Date.now()) {
 // A record without a proof of consent belongs to someone none of whose recordings was ever accepted, so no copy
 // for training and no model can hold them. It is only needed until the second copy has followed the erasure,
 // and is deleted erasure_marker_days after it (site.json; 0 keeps it), also when its volunteer has come back.
+// A proof of consent goes unpublished_model_months after the account it belongs to (0 keeps it), unless a model with a
+// yes in that proof was published: by then every other model trained on those recordings is deleted too. Without its
+// proofs, a record goes like any other.
 //
 // One record that cannot be finished (the storage keeps refusing something) does not hold back the others: all
 // are tried, and then the first failure is thrown, so that server.js tells the admins.
@@ -1396,13 +1488,18 @@ async function finishErasure(env, marker, { key, now, since, stale, listedAs, ow
     // yet. Of a reviewer or admin the site cannot tell: both are told that it is finished. Not someone who
     // has accepted the terms again since: they are back, and this is no news to them.
     const address = cameBack ? null : (invited || listedAs.get(volunteer));
-    if (address) afterErasure(env, address, erased, { origin: site.site_url, by: { ended: "ended", inactive: "inactive" }[marker.reason] || "asked" });
+    if (address) afterErasure(env, address, erased, { origin: site.site_url, by: ["ended", "inactive", "unused"].includes(marker.reason) ? marker.reason : "asked" });
     const notice = erasureNotice(erased);
     if (notice) noticeAdmins(env, notice, "the admins could not be told of a deletion");
     return;
   }
+  const proofs = { consent: marker.consent, earlier: [] };
+  if (marker.consent && await proofIsOver(env, marker, now)) delete proofs.consent;
+  for (const entry of marker.earlier || []) {
+    if (!(await proofIsOver(env, entry, now))) proofs.earlier.push(entry);
+  }
   const days = site.erasure_marker_days;
-  if (days && !marker.consent && !marker.earlier && now - since >= days * DAY_MS) {
+  if (days && !proofs.consent && !proofs.earlier.length && now - since >= days * DAY_MS) {
     // With the record, the last thing kept under this identifier goes, unless its owner is back: then the address
     // is tied to it no longer (addresses.js). First the address, so that a run that stops between the two
     // leaves a record for the next run to find, not an address tied to nothing.
@@ -1412,15 +1509,34 @@ async function finishErasure(env, marker, { key, now, since, stale, listedAs, ow
     }
     await env.TAKES.delete(key);
     done.markers += 1;
+  } else if (Boolean(marker.consent) !== Boolean(proofs.consent) || proofs.earlier.length !== (marker.earlier?.length || 0)) {
+    // One proof is over and the record stays, for another one. Its mark keeps the time the record had: with a new one,
+    // the second copy would take this for a new deletion (mirror.js).
+    const { consent: ended, earlier, ...rest } = marker;
+    await writeMarker(env, {
+      ...rest, ...(proofs.consent ? { consent: proofs.consent } : {}), ...(proofs.earlier.length ? { earlier: proofs.earlier } : {}),
+    }, since);
   }
+}
+
+// Whether a proof of consent ({consent, erased_at}: a record of a deletion, or one of its earlier ones) has had its
+// time. Whoever is in a published model said yes to it, so the proof names its test. A time that cannot be read keeps it.
+async function proofIsOver(env, { consent, erased_at: erasedAt }, now) {
+  const months = site.unpublished_model_months;
+  if (!months || !(Date.parse(erasedAt) <= monthsBefore(now, months))) return false;
+  for (const { test } of consent?.model_tests || []) {
+    if (await env.TAKES.get(`model-tests/${test}-published.json`)) return false;
+  }
+  return true;
 }
 
 // Ends accounts nobody uses, as the Privacy Notice says: someone who has not signed in for
 // inactive_account_months (site.json; 0 switches this off) gets an e-mail that says so. If they still have not
 // signed in inactive_warning_days later, their account is erased like any other, with a receipt. Signing in
 // takes the warning back (auth.js). Someone whose invitation was ended, and whose data was kept, cannot sign in:
-// their e-mail says to write instead, and the admin notes their answer with "admin.js keep". server.js runs it
-// every day. Returns {warned, erased}.
+// their e-mail says to write instead, and the admin notes their answer with "admin.js keep". Nobody is warned while a
+// warning about unused recordings runs (removeUnused): one date at a time. server.js runs it every day. Returns
+// {warned, erased}.
 //
 // One account that cannot be handled (its e-mail does not leave, the storage refuses something) does not hold
 // back the others: all are tried, and then the first failure is thrown, so that server.js tells the admins.
@@ -1464,7 +1580,8 @@ export async function removeInactive(env, now = Date.now()) {
         // (the site was off), or is not from now at all (an old record put back into the storage): either way
         // the person is told again before anything is deleted.
         const warnedFor = seen.warned_at ? now - Date.parse(seen.warned_at) : NaN;
-        if (!(warnedFor >= 0 && warnedFor <= 2 * wait)) {
+        if (!warningRuns(seen.warned_at, now)) {
+          if (warningRuns((await readJson(env, unusedKey(volunteer)))?.warned_at, now)) return;
           const eraseOn = new Date(now + wait).toISOString();
           await env.sendMail(inactivityMail(consent.email, {
             since: seen.month || consent.accepted_at.slice(0, 7), eraseOn, canSignIn: await isInvited(env, consent.email),
@@ -1487,9 +1604,96 @@ export async function removeInactive(env, now = Date.now()) {
   return done;
 }
 
+// Whether a warning sent at this time (ISO) still counts: for twice its waiting time only (removeInactive says why).
+function warningRuns(warnedAt, now) {
+  const warnedFor = now - Date.parse(warnedAt);
+  return warnedFor >= 0 && warnedFor <= 2 * site.inactive_warning_days * DAY_MS;
+}
+
+// Since when the recordings of a volunteer are unused (milliseconds), or null when they are not:
+// - since their recordings are paused, because they let their time run out in a model test (pauseOf in answers.js);
+// - or since their invitation ended and their data was kept.
+// Nobody else is covered: not who left a series of trainings or got no notice of it, and not who said no to a model. And
+// nobody while they are in a model test that is still open or waits for its publication, or while their yes stands for a
+// model that is published. The months start again when an admin notes that the person wants the recordings kept
+// (keptAt). A time that is missing or cannot be read starts nothing: then nobody is warned and nothing is deleted.
+async function unusedSince(env, volunteer, { erasure, ended, keptAt }, now) {
+  const tests = await testsOf(env, volunteer, await answersKept(env, volunteer));
+  for (const { test, invited, mails, closed, newest } of tests) {
+    const [record, published] = await Promise.all(["", "-published"].map((end) => readJson(env, `model-tests/${test}${end}.json`)));
+    if (published ? newest?.answer === "yes" && !closed
+      : record && invited && isAfter(erasure, invited.opened_at) && !closed && !mails?.closed_at) return null;
+  }
+  const since = Math.min(...[pauseOf(tests)?.since, Date.parse(ended?.ended_at)].filter((time) => time <= now));
+  if (since === Infinity) return null;
+  const kept = Date.parse(keptAt);
+  return kept <= now ? Math.max(since, kept) : since;
+}
+
+// Ends accounts whose recordings stay unused, as the Privacy Notice says: after unused_recordings_months (site.json; 0
+// switches this off) an e-mail says so, and inactive_warning_days later the account is erased like any other, with a
+// receipt. The whole account, because only that also clears the second copy and the copies made for training. "Use my
+// recordings again" stops it, and so does writing to us ("admin.js keep"); signing in does not. Nobody is warned while a
+// warning about an unused account runs. server.js runs this every day. Returns {warned, erased}; one account that cannot
+// be handled does not hold back the others, and the first failure is thrown at the end.
+export async function removeUnused(env, now = Date.now()) {
+  const done = { warned: 0, erased: 0 };
+  const months = site.unused_recordings_months;
+  if (!months) return done;
+  const wait = site.inactive_warning_days * DAY_MS;
+  // whoever was in no model test and never had their invitation ended has none of these
+  const volunteers = new Set((await listAll(env, "volunteers/")).map(({ key }) => key)
+    .filter((key) => /^volunteers\/[0-9a-f]{16}\/(?:model-tests\/|ended\.json$)/.test(key)).map((key) => key.split("/")[1]));
+  const failures = await forEach(volunteers, "unused recordings could not be looked after", (volunteer) => (
+    oneAtATime(`volunteer:${volunteer}`, async () => {
+      const consent = await standingConsent(env, volunteer);
+      if (!consent) return; // over already: finishErasures removes what is left
+      let ended = await readJson(env, endedKey(volunteer));
+      const invitation = (await invitations(env)).find((entry) => entry.email === consent.email);
+      if (ended && Date.parse(invitation?.invited_at) > Date.parse(ended.ended_at)) {
+        // invited again since: the storage refused to delete this then, or a restore brought it back
+        await env.TAKES.delete(endedKey(volunteer));
+        ended = null;
+      }
+      const canSignIn = await isInvited(env, consent.email);
+      const noted = (await readJson(env, unusedKey(volunteer))) || {};
+      const since = await unusedSince(env, volunteer, {
+        // whoever can sign in has no ended invitation, whatever this says (a reviewer or admin named since)
+        erasure: await erasureOf(env, volunteer), ended: canSignIn ? null : ended, keptAt: noted.kept_at,
+      }, now);
+      if (since === null || since > monthsBefore(now, months)) return;
+      const to = await addressOf(env, volunteer, consent);
+      if (!warningRuns(noted.warned_at, now)) {
+        if (warningRuns((await readJson(env, `volunteers/${volunteer}/seen.json`))?.warned_at, now)) return;
+        await env.sendMail(unusedMail(to, {
+          since: new Date(since).toISOString(), eraseOn: new Date(now + wait).toISOString(), canSignIn,
+        }));
+        await writeJson(env, unusedKey(volunteer), { ...noted, warned_at: new Date(now).toISOString() });
+        done.warned += 1;
+      } else if (now - Date.parse(noted.warned_at) >= wait) {
+        const erased = await eraseVolunteer(env, to, { now: new Date(now), reason: "unused", volunteer });
+        done.erased += 1;
+        afterErasure(env, to, erased, { origin: site.site_url, by: "unused" });
+      }
+    })));
+  if (failures.length) throw failures[0];
+  return done;
+}
+
+// Someone who cannot sign in, or got a warning, asked by e-mail that their data be kept (admin.js keep): it counts like
+// a sign-in, and the months of the rule for unused recordings start again.
+export async function noteKept(env, email, now = Date.now()) {
+  await noteSignIn(env, email, now);
+  const volunteer = await findVolunteer(env, email);
+  if (!volunteer) return;
+  await oneAtATime(`volunteer:${volunteer}`, () => writeJson(env, unusedKey(volunteer), { kept_at: new Date(now).toISOString() }));
+}
+
 // The rules the training must keep, for Quenya-TTS (quenya_tts.volunteers reads them: it has no site.json). It does
-// not read the last two yet: those models are deleted by hand (README, Running it).
-// server.js writes them at every start.
+// not read unpublished_model_months and replaced_model_days yet: they are kept by hand (README, Running it).
+// training_notice_days: how long before a new series of trainings people get the notice. model_test_days: how long they
+// have to say yes or no to a model, before which none is published.
+// unused_recordings_months is not here: only the site itself needs it (removeUnused). server.js writes them at every start.
 export async function writeRules(env) {
   const rules = {
     consent_minimum_version: site.consent_minimum_version,
@@ -1498,6 +1702,8 @@ export async function writeRules(env) {
     maximum_share_percent: site.maximum_share_percent,
     unpublished_model_months: site.unpublished_model_months,
     replaced_model_days: site.replaced_model_days,
+    training_notice_days: site.training_notice_days,
+    model_test_days: site.model_test_days,
   };
   const key = "stats/rules.json";
   if (JSON.stringify(await readJson(env, key)) !== JSON.stringify(rules)) await writeJson(env, key, rules);

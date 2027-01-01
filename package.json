@@ -1,5 +1,6 @@
 {
   "name": "quenya-voices",
+  "description": "Crowdsourced recordings of Quenya: the website where invited volunteers record their voice to train an open Quenya text-to-speech voice. The recordings are not published.",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
