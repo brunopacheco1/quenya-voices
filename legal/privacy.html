@@ -21,11 +21,13 @@ SPDX-License-Identifier: Apache-2.0
       their recordings together train a computer voice for Quenya. The recordings themselves are never published. This
       notice explains what personal data the project handles, why, and your rights under the EU General Data Protection
       Regulation (GDPR).</p>
-    <p>You decide in two steps. <b>Step 1</b>, before you record: you agree to training and testing. <b>Step 2</b>,
-      before a model that learned from your recordings is published: you hear it, and say yes or no to that exact
-      model. Without a yes from everyone whose recordings trained it, it is not published.</p>
-    <p>We train on no volunteer's recordings and publish no model before "include me", the test for imitation and
-      step 2 work as described here.</p>
+    <p>You decide in two steps, and we ask you for two consents. <b>Step 1</b>, before you record: you agree to training and
+      testing. <b>Step 2</b>, before a model that learned from your recordings is published: you hear it, and say yes or
+      no to that exact model. Without a yes from everyone whose recordings trained it, it is not published.</p>
+    <p>Between the two there is only a notice. About {{training_notice_days}} days before a new series of trainings we tell
+      you by e-mail. You do not have to do anything, and you can leave your recordings out.</p>
+    <p>We train on no volunteer's recordings and publish no model before the notice, the test for imitation and step 2
+      work as described here.</p>
 
     <h2>Who is responsible</h2>
     <p>The controller is {{controller}}, {{controller_address}} ({{website}}). Contact for anything about your
@@ -44,9 +46,9 @@ SPDX-License-Identifier: Apache-2.0
             in answering you (GDPR art. 6(1)(f)); for requests about your data, a legal obligation
             (art. 6(1)(c), art. 12).</td><td>Deleted {{request_email_months}} months after our last answer.</td></tr>
           <tr><td>Your e-mail address, and the date you were invited</td><td>To invite you, let you sign in, send
-            you the receipts of your consent, of your answers and of the deletion of your account, and contact you about
-            your recordings: to ask whether to include them in a new series of trainings, to ask for your yes or no to
-            a model, to remind you, and to tell you what came of it. It is never published and
+            you the receipts of your consent, of your answers and choices and of the deletion of your account, and contact
+            you about your recordings: to tell you about a new series of trainings, to ask for your yes or no to a model,
+            to remind you, and to tell you what came of it. It is never published and
             reviewers do not see it.</td><td>Your consent
             (art. 6(1)(a)); before you accept, our legitimate interest in sending the invitation you asked for
             (art. 6(1)(f)).</td>
@@ -83,15 +85,15 @@ SPDX-License-Identifier: Apache-2.0
             it: our duty to be able to show it (art. 6(1)(c), art. 7(1)), and our legitimate interest in answering
             legal claims (art. 6(1)(f), art. 17(3)(e)).</td><td>As long as we keep your recordings. A name that a
             published voice already credits stays in that release. The proof of consent: see the last row.</td></tr>
-          <tr><td>Your answer when we ask whether to include your recordings in a new series of trainings ("include
-            me"): yes, no, or a yes you took back, when, and the wording you saw. When we asked and reminded you,
-            and when we warned you that your recordings were unused or you wrote to us to keep them. The day your invitation ended, if it
-            did</td><td>To train only with the recordings of people who said yes shortly before, and to know which
-            recordings stay unused, and since when.</td><td>Your consent (art. 6(1)(a)).</td><td>As long as your
-            account.</td></tr>
+          <tr><td>When we told you about a new series of trainings. Whether you left your recordings out of it or undid
+            that, when, and the wording you saw. When we warned you that your recordings were unused, or you wrote to us to
+            keep them. The day your invitation ended, if it did</td><td>To train only with the recordings of people who
+            heard of it in time and did not leave them out, and to know which recordings stay unused, and since
+            when.</td><td>Your consent of step 1 (art. 6(1)(a)).</td><td>As long as your account.</td></tr>
           <tr><td>Your answer about a model in step 2: yes, no, or a yes you took back, when, the wording you saw,
-            and a checksum that names the exact model file. If you did not say yes, whether you chose to keep your
-            recordings, and whether you had let your time run out without an answer. Which of your recordings trained the model, when we asked and reminded you, until when you
+            and a checksum that names the exact model file. If you said no, whether you chose to keep your recordings. If
+            you let your time run out without an answer, whether you told us since that we can use your recordings again.
+            Which of your recordings trained the model, when we asked and reminded you, until when you
             can answer, when you first heard the model, and when we told you what came of it</td><td>To publish a
             model only if everyone whose recordings trained it said yes, and to be able to show what each of them
             answered.</td><td>For a yes: your consent to publishing that model (art. 6(1)(a)). Keeping the answers
@@ -168,39 +170,42 @@ SPDX-License-Identifier: Apache-2.0
       <li>the accepted recordings of all volunteers together reached {{minimum_training_minutes}} minutes of speech.
         The first training starts no earlier than {{training_wait_days}} days after that. The
         <a href="stats.html">progress page</a> shows the current totals;</li>
-      <li>you said yes when we asked whether to include your recordings ("include me"), and have not taken that yes
-        back. We ask by e-mail before each new series of trainings, and you have about {{include_me_days}} days to
-        answer. A series is a training and, if its model is not published, the trainings that repeat it with fewer
-        people: for those we do not ask again.</li>
+      <li>we told you by e-mail about the series of trainings, at least {{training_notice_minimum_days}} days before it
+        could start, and you did not leave your recordings out of it;</li>
+      <li>they are not paused because you did not answer in a model test (see below), and you can still sign in.</li>
     </ul>
-    <p><b>You can take back that yes at any time</b>, also after the question has closed, without deleting your account: on
-      the site, under <i>Include me</i>, or by writing to us. No training prepared after that uses your recordings. One that had already
-      fetched them, at most a day before it started, may still finish. It counts for every series you had said yes to, and a
-      no to a later question takes back an earlier yes in the same way. If a model was already trained with them, we
-      publish it only if you say yes to it in step 2 (see below).</p>
-    <p><b>Recordings that stay unused.</b> We keep your recordings but do not use them when:</p>
+    <p><b>The notice.</b> We send it about {{training_notice_days}} days before a new series of trainings. It asks you for
+      nothing: training rests on what you agreed to in step 1. A series is a training and, if its model is not published, the
+      trainings that repeat it with fewer people: for those we send no new notice. Nobody who got the notice later than
+      {{training_notice_minimum_days}} days before the start is in the series.</p>
+    <p><b>You can leave your recordings out of a series</b> at any time, also after it has started, without deleting your
+      account: on the site, under <i>Next training</i>, or by writing to us. No training of that series prepared after that
+      uses them. One that had already fetched them, at most a day before it started, may still finish. Until the series can
+      start you can undo it. It counts for that series only: before the next one we tell you again, and we may use your
+      recordings unless you leave them out again. If a model was already trained with them, we publish it only if you say yes
+      to it in step 2 (see below).</p>
+    <p><b>After a model test.</b> If you said no to a model or took back a yes, we do not use your recordings if we repeat
+      the training of that model. The next series may use them, after the same notice, unless you leave them out or delete your
+      account. If you let your time run out without an answer, no training at all uses your recordings until you tell us that
+      we can use them again. An answer about another model does not do that, unless you also choose to keep your recordings
+      for later models. To tell us, there is a button on the site, <i>Use my recordings again</i>. It is not a yes to any
+      model.</p>
+    <p><b>Recordings that stay unused.</b> After {{unused_recordings_months}} unused months we e-mail you a warning, and
+      {{inactive_warning_days}} days later we delete the recordings. This covers only two cases:</p>
     <ul>
-      <li>you did not answer that question, said no to it, or took back your yes;</li>
-      <li>in a model test (see below) you said no, took back your yes, or let your time run out without an answer, also if
-        you then chose to keep your recordings for later models;</li>
-      <li>we ended your invitation and kept your data, because then you cannot sign in to say yes.</li>
+      <li>you let your time run out in a model test, and since then have not told us that we can use your recordings
+        again. The months count from the day that test closed;</li>
+      <li>we ended your invitation and kept your data. The months count from that day.</li>
     </ul>
-    <p>They stay unused until you say "include me" another time. There is one exception: you did not say yes to a
-      model, but you had already included your recordings in another series, one we asked about at the same time as the
-      series of that model or later. Then that other series may still use them, and the months do not count.</p>
-    <p>After {{unused_recordings_months}} unused months we e-mail you a warning. The months count from your newest choice: the day you said no, took back a yes, or chose to keep your
-      recordings for later models. If you made none, they count from the day the question or the model test closed, or
-      the day your invitation ended. {{inactive_warning_days}} days after the warning we delete the recordings, unless
-      you have included them in a new series, or have written to us that you want them kept: then the months start
-      again. Signing in alone does not change this. To delete them we delete your whole account, because only
-      that also clears the second copy and the copies made for training. You get the receipt.</p>
+    <p>We do not delete them if you choose <i>Use my recordings again</i> before that day. Or write to us that you want them
+      kept: then the months start again. Signing in alone does not change this. To delete them we delete your whole account,
+      because only that also clears the second copy and the copies made for training. You get the receipt.</p>
     <p>We do not warn you or delete your account under this rule while you are in a model test that is still open, while a
-      model you said yes to waits for its publication, or for as long as such a model is published.</p>
-    <p>Apart from ended invitations, this rule covers only people we have asked, and who had time to answer. We send the
-      question at least {{include_me_minimum_days}} days before it closes, or not at all. And if a model test ends before
-      your own time to answer is over, it does not count against you that you have not answered. During a pause of the
-      project we ask no new question. A question that was already open runs to its end. So does a model test, unless we close
-      it before. This rule applies to both as usual.</p>
+      model you said yes to waits for its publication, or for as long as such a model is published. It never covers you
+      because you left a series of trainings, said no to a model, or got no notice. And if a model test ends before your own
+      time to answer is over, it does not count against you that you have not answered. During a pause of the project we
+      announce no new series. A model test that was already open runs to its end, unless we close it before, and this rule
+      applies to it as usual.</p>
 
     <h2>Step 2: the model test, and what is published</h2>
     <p>The aim of this project is a public model: anyone can download it and use it, under a licence that forbids
@@ -228,8 +233,8 @@ SPDX-License-Identifier: Apache-2.0
       said no, took back their yes or let their time run out, and then ask everyone who is left again: a yes never
       counts for another model. If the test ended before your own time was over, it does not count as a no that you
       have not answered, and a repeated training may use your recordings again. After a no you choose: keep your
-      recordings for later models, or delete your account. If you keep them, a repeated training does not use them, and we ask you again before
-      the next series.</p>
+      recordings for later models, or delete your account. If you do not choose, we keep them. <i>When recordings are
+      used</i> above says what may happen to them then.</p>
     <p><b>You can take back a yes</b> at any time, without deleting your account: on the site, under <i>Model
       test</i> or <i>My data</i>, or by writing to us. Before the publication, it stops the model. After it, we stop
       offering the model within one month; audio we published with it stays published, and nobody can take back the
@@ -292,10 +297,10 @@ SPDX-License-Identifier: Apache-2.0
         so that a fault does not lose your recordings. The copy holds the same encrypted files and nothing else;
         the key that opens them is never sent there.</li>
       <li><b>{{mail_provider}}</b> sends our e-mails, as our processor: your sign-in codes, the receipts of
-        your consent, of your answers and of the deletion of your account, and the e-mails about a new series of
+        your consent, of your answers and choices and of the deletion of your account, and the e-mails about a new series of
         trainings, a model test, unused recordings, an unused account, an
         ended invitation or a change of your e-mail address. It receives your e-mail address, the codes, and what those e-mails say (the date
-        and wording of your consent and the name you want to be credited by; your answers about a series or a model;
+        and wording of your consent and the name you want to be credited by; your choices about a series and your answers about a model;
         the date of a deletion and what is still kept), nothing else. It keeps a list of the e-mails it sent you for us (with their subject lines,
         such as "your receipt" or "your sign-in code", but not their text) for one month, the shortest time it
         offers, and then deletes it: so after you delete your account, that list still names your address for up to a month.
@@ -354,7 +359,7 @@ SPDX-License-Identifier: Apache-2.0
 
     <h2>Your rights</h2>
     <p>When you accept the terms, we e-mail you a receipt: what you agreed to and when, how to withdraw, and the
-      rights below. You also get a receipt of each answer you give to "include me" and in step 2. When your account
+      rights below. You also get a receipt of each answer you give in step 2, and each time you leave a series of trainings or undo that. When your account
       is deleted, we e-mail you a second receipt: what was deleted and when, and what is still kept. It is the last
       e-mail the site sends you.</p>
     <p>You can, at any time and free of charge:</p>
@@ -371,8 +376,8 @@ SPDX-License-Identifier: Apache-2.0
         from you. So ask us while you still have it;</li>
       <li><b>say no to a model, or take back your yes</b> to it, without deleting your account (art. 7(3)): see
         <i>Step 2</i> above;</li>
-      <li><b>take back your yes to "include me"</b>, without deleting your account (art. 7(3)): on the site, or by writing
-        to us. See <i>When recordings are used</i> above;</li>
+      <li><b>leave your recordings out of a series of trainings</b>, without deleting your account: on the site, or by
+        writing to us. See <i>When recordings are used</i> above;</li>
       <li><b>withdraw your consent and have your data erased</b>, at any time: <i>My data</i> → <i>Delete my
         account</i>, or by writing to us (art. 7(3) and 17). We then delete your data from our storage at once and
         from its second copy at its next nightly run, and leave it out of every training prepared afterwards (a

@@ -31,8 +31,8 @@ export function trainingText(stats, now = new Date()) {
   const reached = date(stats.minimum_reached_at);
   return new Date(stats.earliest_training_at) > now
     ? `The minimum was reached on ${reached}. The first training starts no earlier than ${date(stats.earliest_training_at)}.`
-    : `The minimum was reached on ${reached}, and the waiting time is over. Before a training starts, we ask each `
-      + "volunteer by e-mail whether to include their recordings.";
+    : `The minimum was reached on ${reached}, and the waiting time is over. Before a new series of trainings `
+      + "starts, we tell each volunteer by e-mail, and they can leave their recordings out of it.";
 }
 
 async function main() {

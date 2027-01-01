@@ -49,6 +49,7 @@ const STATE = "mirror/missing.json";
 const NOT_COPIED = ["auth/", "mirror/"];
 const OF_VOLUNTEER = /^(?:volunteers|recordings|queue|accepted)\/([0-9a-f]{16})\//;
 const TEST_INVITATION = /^volunteers\/[0-9a-f]{16}\/model-tests\/([^/]+)\/invited\.json$/;
+const TRAINING_NOTICE = /^volunteers\/[0-9a-f]{16}\/trainings\/([^/]+)\/mails\.json$/;
 const ERASURE = /^erasures\/([0-9a-f]{16})\.json$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -236,7 +237,11 @@ export async function mirror(storage, copy, {
 // published: a no, or a yes taken back, that came after the last nightly run is lost, and the copy cannot know. With an
 // invitation missing the outcome of that test is no, for good (verdict in model-tests.js): the model is not published,
 // and the people in it can be asked again in a new test. Their answers do come back.
-// Returns {restored, left_out}, and tests_ended when model tests ended that way: how many.
+// Nor is the note that someone got the notice of a series of trainings (volunteers/<volunteer>/trainings/<series>/mails.json):
+// that they left the series after the last nightly run is lost too. Without the note nobody counts as told, so the series
+// uses nobody's recordings. The site tells them again if there is time before the start (sendTrainingMails in trainings.js).
+// Returns {restored, left_out}, and how many, when there are any: tests_ended (model tests that ended that way) and
+// notices_void (series whose notice no longer counts).
 export async function restore(storage, copy, { lostAt = null, check = false, now = Date.now() } = {}) {
   const inStorage = await everything(storage);
   const inCopy = await everything(copy);
@@ -245,11 +250,17 @@ export async function restore(storage, copy, { lostAt = null, check = false, now
   let leftOut = 0;
   const published = (name) => [inStorage, inCopy].some((bucket) => bucket.has(`model-tests/${name}-published.json`));
   const ended = new Set();
+  const untold = new Set();
   for (const key of inCopy.keys()) {
     if (!copied(key) || inStorage.has(key)) continue;
     const name = TEST_INVITATION.exec(key)?.[1];
     if (name && !published(name)) {
       ended.add(name);
+      continue;
+    }
+    const series = TRAINING_NOTICE.exec(key)?.[1];
+    if (series) {
+      untold.add(series);
       continue;
     }
     const before = missingSince[key] && (lostAt === null ? key.startsWith("addresses/") : Date.parse(missingSince[key]) < lostAt);
@@ -260,5 +271,6 @@ export async function restore(storage, copy, { lostAt = null, check = false, now
     restored: check ? wanted.length : await copyObjects(copy, storage, wanted),
     left_out: leftOut,
     ...(ended.size ? { tests_ended: ended.size } : {}),
+    ...(untold.size ? { notices_void: untold.size } : {}),
   };
 }

@@ -87,7 +87,7 @@ test("admin.js: the admin exports and erases the data of someone who cannot sign
   await call(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: wav });
 
   await assert.rejects(run(env, ["erase"]), /usage/);
-  assert.match(await run(env, ["show", " Ana@Example.org "]), /^ana@example\.org: accepted the terms on .*1 recordings with 1 takes \(draft\).*0 answers about trainings, 0 about models$/);
+  assert.match(await run(env, ["show", " Ana@Example.org "]), /^ana@example\.org: accepted the terms on .*1 recordings with 1 takes \(draft\).*0 choices about trainings, 0 answers about models$/);
   assert.match(await run(env, ["show", "nobody@example.org"]), /never accepted the terms.*0 recordings/);
 
   const out = join(folder, "export");
@@ -264,7 +264,7 @@ test("the daily clean-up: a step that fails does not stop the others, and the ad
   const failed = await tidy(env);
   assert.deepEqual(failed.map((line) => line.split(":")[0]), ["erasures to finish", "notices to the admins that could not be sent",
     "unused invitations, old sign-in codes and sessions", "recordings nobody worked on for a long time",
-    "questions before a series of trainings", "model tests", "unused recordings", "accounts nobody uses"]);
+    "model tests", "notices before a series of trainings", "unused recordings", "accounts nobody uses"]);
   assert.ok(!`${failed.join(" ")} ${logged.join(" ")} ${mails.at(-1).text}`.includes("ana@example.org"));
 });
 

@@ -29,7 +29,8 @@ SPDX-License-Identifier: Apache-2.0
       sounds you do not have the right to share.</p>
 
     <h2>3. How your recordings are used</h2>
-    <p>You decide in two steps: before you record, and again before a model that learned from you is published.</p>
+    <p>You decide in two steps, and we ask you for two consents: one before you record, and one before a model that learned
+      from you is published.</p>
     <p><b>Step 1: to train and test.</b> When you submit a recording for review, you give {{controller}} a free,
       worldwide, non-exclusive licence to use it to train speech models and to test them. Testing includes that the
       other volunteers whose recordings trained the same model hear audio made with that model. They never hear your
@@ -54,14 +55,13 @@ SPDX-License-Identifier: Apache-2.0
       saying why. We are not obliged to use any recording, or to publish any model.</p>
     <p>Recordings are used for training only once the accepted recordings of all volunteers reach
       {{minimum_training_minutes}} minutes, and the first training waits {{training_wait_days}} days after that. A
-      recording is used only once it has been accepted for {{recording_wait_days}} days. Before each new series of
-      trainings we ask you by e-mail whether to include your recordings ("include me"). You have about
-      {{include_me_days}} days to answer, and only the recordings of those who say yes are used. You can take back
-      that yes at any time (see section 5). The <a href="privacy.html">Privacy Notice</a> says what happens to
-      recordings that stay unused. The
+      recording is used only once it has been accepted for {{recording_wait_days}} days. About
+      {{training_notice_days}} days before each new series of trainings we tell you by e-mail. You do not have to do
+      anything, and you can leave your recordings out of it (see section 5). We do not use the recordings of anyone who got
+      that notice later than {{training_notice_minimum_days}} days before the start. The
       <a href="stats.html">progress page</a> shows where we are.</p>
-    <p>We train on no volunteer's recordings and publish no model before "include me", the test for imitation and
-      step 2 work as described here.</p>
+    <p>We train on no volunteer's recordings and publish no model before the notice, the test for imitation and step 2
+      work as described here.</p>
     <p><b>The model test (step 2).</b> We ask everyone whose recordings trained a model before we publish it:</p>
     <ul>
       <li>first the model must pass <b>two automatic tests</b>: neither its voice nor audio made with it may sound like
@@ -76,8 +76,12 @@ SPDX-License-Identifier: Apache-2.0
       <li>we may then train again without the recordings of those who said no, took back their yes or let their time run
         out, and ask everyone who is left again about the new model. A test can end before your own time is over. Then it
         does not count as a no that you have not answered, and a repeated training may use your recordings again;</li>
-      <li>if you said no, took back your yes or let your time run out, you choose: keep your recordings for later models,
-        or delete your account.</li>
+      <li>if you said no or took back your yes, you choose: keep your recordings for later models, or delete your account.
+        If you keep them or do not choose, the next series of trainings may use them, after the same notice, unless you leave
+        them out;</li>
+      <li>if you let your time run out, no training uses your recordings until you tell us that we can use them again. An
+        answer about another model does not do that, unless you also choose to keep your recordings for later models. The
+        <a href="privacy.html">Privacy Notice</a> says when we delete recordings that stay unused.</li>
     </ul>
     <p>What you hear in a model test is only for you. As long as that model is not published, do not record the audio
       or pass it on: it may sound somewhat like you or another volunteer. We cannot stop someone from doing it all the
@@ -101,11 +105,12 @@ SPDX-License-Identifier: Apache-2.0
       Anyone who has a sample of your voice can try to imitate it with a published model, as with other tools; the
       licence forbids it.</p>
 
-    <h2>5. Taking back a yes, and withdrawing</h2>
-    <p>You can <b>take back your yes to "include me"</b> at any time, also after the question has closed, without deleting
-      your account: on the site, under <i>Include me</i>, or by writing to us. No training prepared after that uses your recordings. One that
-      had already fetched them, at most a day before it started, may still finish. We publish a model that was trained
-      with them only if you say yes to it in step 2.</p>
+    <h2>5. Leaving a training, taking back a yes, and withdrawing</h2>
+    <p>You can <b>leave your recordings out of a series of trainings</b> at any time, also after it has started, without
+      deleting your account: on the site, under <i>Next training</i>, or by writing to us. No training of that series prepared
+      after that uses them. One that had already fetched them, at most a day before it started, may still finish. It counts for
+      that series only: before the next one we tell you again. We publish a model that was trained with them only if you say
+      yes to it in step 2.</p>
     <p>You can <b>take back your yes to a model</b> at any time, without deleting your account: on the site, under
       <i>Model test</i> or <i>My data</i>, or by writing to <a
       href="mailto:{{contact_email}}">{{contact_email}}</a>. If the model is not published yet, we do not publish

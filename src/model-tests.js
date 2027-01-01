@@ -15,8 +15,9 @@
 //     heard.json                           the site: {at, model_sha256}, the first audio this person got
 //     answers/<stamp>.json                 the site: {answer: "yes" | "no" | "taken_back", at, model_sha256, wording,
 //                                          keep: true | null}; the newest counts. unanswered: true, with the answer
-//                                          "no", for someone who did not answer in time and then chose to keep their
-//                                          recordings: that is what the wording and the page say, never "you said no"
+//                                          "no" and keep, for someone who did not answer in time and then said that we
+//                                          can use their recordings again: that is what the wording and the page say,
+//                                          never "you said no"
 //     mails.json                           the site's daily step: {opened_at, reminders: [{day, at}], closes_at,
 //                                          days_added, silence_told_at, closed_at, told_at, published_told_at,
 //                                          take_down_told_at}. Two things do not wait for that step: closed_at when an
@@ -30,8 +31,10 @@
 // no it waits until that no is 24 hours old, so that the person can still change it.
 //
 // One no closes the test for everyone. Whoever had not answered yet, and whose own time (closes_at) was not over by
-// then, did not fail to answer (ranOut): a training that repeats this one may use their recordings again (Series in
-// quenya_tts.model_tests), and no time runs against them (unusedSince in worker.js).
+// then, did not fail to answer (ranOut in answers.js): a training that repeats this one may use their recordings again
+// (Series in quenya_tts.model_tests). Whoever did fail to answer has their recordings paused (pauseOf in answers.js): no
+// training uses them until they say that we can, which they can do at any time, also long after the test. An answer about
+// another model does not say that; choosing to keep the recordings after a no or a yes taken back does.
 //
 // What is stored about one person may be damaged. Then the others can still answer, take back a yes and get their
 // e-mails; that person counts as unclear, which never gives a yes, and the admins hear of it every day. If it is not
@@ -46,27 +49,29 @@
 // - Nobody's time ends sooner than a week after their last reminder.
 //
 // API, for whoever is signed in (worker.js passes these on to handleModelTests):
-//   GET  /api/model-tests                  the tests this person was invited to, newest first, with what they can do
+//   GET  /api/model-tests                  the tests this person was invited to, newest first, with what they can do;
+//                                          and paused: {test}, when their recordings are, or null
 //   POST /api/model-tests/<test>/read      {text}: the model reads it (a WAV file)
-//   POST /api/model-tests/<test>/answer    {answer: "yes" | "no" | "taken_back", keep}; e-mails a receipt. Whoever never
-//                                          answered can choose {answer: null, keep: true} once the test is over
+//   POST /api/model-tests/<test>/answer    {answer: "yes" | "no" | "taken_back", keep}; e-mails a receipt.
+//                                          {answer: null, keep: true} ends a pause that began with this test
 // All need a consent that stands, not the current terms. Nothing says who else is in a test, how many, or what they
 // answered. What is typed and the audio are never stored nor logged.
 
+import {
+  addressOf, answersKept, endOf, error, forEach, formOf, invitationEnded, json, newestAnswer, pauseOf, ranOut, sendAnswerReceipt,
+  standingConsent, storeAnswer, testsOf, validName,
+} from "./answers.js";
 import { later, oneAtATime } from "./background.js";
 import { oneMonthAfter } from "./consent.js";
 import { erasureOf, isAfter } from "./erasures.js";
 import { isInvited, listed } from "./invites.js";
 import { tellAdmins } from "./mail.js";
 import {
-  KEEP, TEST_ANSWERS, TEST_INTRO, TEST_UNANSWERED, faultNotice, silentNotice, takeDownNotice, testClosedMail, testOpenMail,
-  testPublishedMail, testReceipt, testReminderMail,
+  KEEP, PAUSED, TEST_ANSWERS, TEST_INTRO, TEST_UNANSWERED, USE_AGAIN, faultNotice, silentNotice, takeDownNotice, testClosedMail,
+  testOpenMail, testPublishedMail, testReceipt, testReminderMail, useAgainReceipt,
 } from "./model-test-mails.js";
 import { listAll, readJson, writePadded } from "./storage.js";
-import {
-  addressOf, error, forEach, formOf, inclusionOf, invitationEnded, json, newestAnswer, sendAnswerReceipt, standingConsent,
-  storeAnswer, validName,
-} from "./trainings.js";
+import { leftOut } from "./trainings.js";
 import { MAX_TEXT, NOT_AVAILABLE, cleanText, isFault, messageFor, voiceOf } from "./voice.js";
 import site from "../site.json" with { type: "json" };
 
@@ -101,17 +106,6 @@ function isGone(person) {
 
 const timeOver = (person, now) => !person.unreadable?.size && Date.parse(person.mails?.closes_at) <= now;
 
-// When a test ended, as far as one person's mails.json and the tool's record of the end say it, or null while it runs.
-const endOf = (mails, closed) => [mails?.closed_at, closed?.at].map((time) => Date.parse(time)).filter((time) => !Number.isNaN(time))
-  .reduce((first, time) => (first === null ? time : Math.min(first, time)), null);
-
-// Since when someone without an answer counts as having failed to answer (milliseconds): from the end of the test, if
-// their own time was over by then. null: the test still runs, or it ended before that, or they were never asked.
-export function ranOut(mails, closed) {
-  const end = endOf(mails, closed);
-  return end !== null && !Number.isNaN(Date.parse(mails?.opened_at)) && Date.parse(mails.closes_at) <= end ? end : null;
-}
-
 // Whether the test is over whatever people answer: the tool closed it, the daily step had begun to tell people, or
 // someone in it is gone. An erasure deletes a person's invitation to the test, so fewer are found then.
 const isStopped = ({ test, closed, people }) => Boolean(closed) || people.some((person) => person.mails?.closed_at)
@@ -119,7 +113,7 @@ const isStopped = ({ test, closed, people }) => Boolean(closed) || people.some((
 
 function saidOf(person, test) {
   if (person.unreadable?.has("answers")) return null;
-  const said = counted(newestAnswer(person.answers, "yes"), person, test);
+  const said = counted(newestAnswer(person.answers), person, test);
   return said === "yes" && person.unreadable?.size ? null : said;
 }
 
@@ -127,7 +121,7 @@ function saidOf(person, test) {
 // their recordings later is a newer record, but no new no. null while the newest answer is a yes or there is none; NaN
 // when the times cannot be read.
 export function refusedAt(answers) {
-  const newest = newestAnswer(answers, "yes");
+  const newest = newestAnswer(answers);
   if (!newest || newest.answer === "yes") return null;
   const times = (records) => records.map((record) => Date.parse(record.at)).filter((time) => !Number.isNaN(time));
   const lastYes = Math.max(...times(answers.filter((record) => record.answer === "yes")));
@@ -213,33 +207,23 @@ function stateOf({ test, published, closed, people }) {
   return isStopped({ test, closed, people }) ? "stopped" : "open";
 }
 
-// Where a person's recordings stand beside a model test: a function that gives {tookBack, inOthers} for a test's record.
-// tookBack: they took back their yes to "include me" for its series, so that a training that repeats it leaves them out.
-// inOthers: they are included in another series, asked at the same time or later, which may still use them. Not in one in
-// which they gave no yes to a model: that one leaves them out as well (Series.problem in quenya_tts.model_tests).
+// Where a person's recordings stand beside the model tests: {paused: as pauseOf gives it, leftOut: a function that says
+// whether they left their recordings out of a series}.
 async function standingOf(env, volunteer) {
-  const place = `volunteers/${volunteer}/model-tests/`;
-  const ids = [...new Set((await listAll(env, place)).map(({ key }) => key.slice(place.length).split("/")[0]))];
-  const [inclusion, own] = await Promise.all([inclusionOf(env, volunteer), Promise.all(ids.map((id) => readPerson(env, volunteer, id)))]);
-  const left = own.filter((person) => person?.invited && (person.answers.length ? newestAnswer(person.answers, "yes").answer !== "yes"
-    : ranOut(person.mails, null) !== null)).map((person) => person.invited.series);
-  return (test) => {
-    const { taken_back: tookBack, others } = inclusion(test.series, test.opened_at);
-    return { tookBack, inOthers: others.some((series) => !left.includes(series)) };
-  };
+  const kept = await answersKept(env, volunteer, { damaged: true });
+  return { paused: pauseOf(await testsOf(env, volunteer, kept, { damaged: true })), leftOut: (series) => leftOut(env, volunteer, series, kept) };
 }
 
 const hasHeard = (person, test) => person.heard?.model_sha256 === test.model_sha256;
 
-function view(entry, person, now, standing) {
+async function view(entry, person, now, standing) {
   const { id, test, closed, people } = entry;
   const state = stateOf(entry);
-  const newest = newestAnswer(person.answers, "yes");
+  const newest = newestAnswer(person.answers);
   const live = state === "open" && isUsable(test, id) && person.invited.model_sha256 === test.model_sha256 && !people.some(isUnknown);
   const over = timeOver(person, now);
   const unclear = person.unreadable.size > 0;
   const failedToAnswer = !newest && !unclear && state === "not_published" && ranOut(person.mails, closed) !== null;
-  const { tookBack, inOthers } = standing(test);
   return {
     test: id,
     state,
@@ -254,27 +238,28 @@ function view(entry, person, now, standing) {
     // they did not answer in time, which counts as no
     unanswered: failedToAnswer || newest?.unanswered === true,
     unclear, // something stored about their part of this test cannot be read
-    include_me_taken_back: tookBack,
-    in_other_series: inOthers,
+    left_out: await standing.leftOut(test.series), // of the series of trainings of this model
+    paused: standing.paused !== null, // their recordings, because of this test or another one
     can: {
       listen: live,
       yes: live && hasHeard(person, test) && !over && !unclear && newest?.answer !== "yes",
       no: ["open", "stopped"].includes(state) && !newest,
       take_back: newest?.answer === "yes" || person.unreadable.has("answers"),
-      // also for whoever failed to answer: the e-mail that says the test is over offers this choice
-      keep: newest ? newest.answer !== "yes" && newest.keep !== true : failedToAnswer,
+      keep: Boolean(newest) && newest.answer !== "yes" && newest.keep !== true,
+      use_again: standing.paused?.tests.includes(id) === true,
     },
   };
 }
 
-// The tests this person was invited to, newest first, each with `voice`: whether its model can be heard now ("ready",
-// "starting", "off", "fault"; "none" without a test voice; null when there is nothing to hear).
-export async function modelTestsOf(env, volunteer, now = Date.now()) {
-  if (!(await standingConsent(env, volunteer))) return [];
+// {tests: those this person was invited to, newest first, each with `voice`: whether its model can be heard now ("ready",
+// "starting", "off", "fault"; "none" without a test voice; null when there is nothing to hear), paused: {test}, the one
+// that their recordings are paused because of, or null}
+async function modelTestsOf(env, volunteer, now) {
+  if (!(await standingConsent(env, volunteer))) return { tests: [], paused: null };
   const place = `volunteers/${volunteer}/model-tests/`;
   const ids = (await listAll(env, place)).map(({ key }) => key.slice(place.length).split("/"))
     .filter(([, name]) => name === "invited.json").map(([id]) => id);
-  const standing = ids.length ? await standingOf(env, volunteer) : null;
+  const standing = await standingOf(env, volunteer);
   const shown = await Promise.all(ids.map(async (id) => {
     // no record: the tool writes it last, so the test is not open yet. One that cannot be read does not hide the others
     const found = await readTest(env, id).catch(() => null);
@@ -282,31 +267,14 @@ export async function modelTestsOf(env, volunteer, now = Date.now()) {
     const people = await readPeople(env, id);
     const person = people.find((one) => one.volunteer === volunteer);
     if (!person || isUnknown(person) || !isAfter(person.erasure, person.invited.opened_at)) return null;
-    const mine = view({ ...found, people }, person, now, standing);
+    const mine = await view({ ...found, people }, person, now, standing);
     const voice = voiceOf(env);
     return { opened_at: found.test.opened_at, ...mine, voice: !mine.can.listen ? null : voice ? await voice.state(mine.model_sha256) : "none" };
   }));
-  return shown.filter(Boolean).sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at));
-}
-
-// Every answer of a volunteer, to "include me" and in model tests, with what the site noted beside them: for My data
-// (exportVolunteer in worker.js), and for the proof that is kept when an account is deleted. {trainings: [{series,
-// answers, mails}], model_tests: [{test, invited, heard, answers, mails}]}, each object as stored.
-export async function answersKept(env, volunteer) {
-  const gather = async (folder, name) => {
-    const place = `volunteers/${volunteer}/${folder}/`;
-    const found = new Map();
-    for (const { key } of await listAll(env, place)) {
-      const [id, ...rest] = key.slice(place.length).split("/");
-      if (!found.has(id)) found.set(id, { [name]: id, answers: [] });
-      const file = rest.join("/");
-      const record = await readJson(env, key);
-      if (["invited.json", "heard.json", "mails.json"].includes(file)) found.get(id)[file.slice(0, -".json".length)] = record;
-      else if (record) found.get(id).answers.push(record);
-    }
-    return [...found.values()];
+  return {
+    tests: shown.filter(Boolean).sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at)),
+    paused: standing.paused && { test: standing.paused.tests[0] },
   };
-  return { trainings: await gather("trainings", "series"), model_tests: await gather("model-tests", "test") };
 }
 
 // Ends every model test of this volunteer whose model is not published, for good, as the daily step does once the
@@ -403,28 +371,40 @@ async function readSentence(env, { volunteer }, id, form, now) {
 
 // ---- Answering ----
 
+// Ends the pause of someone's recordings: they say that we can use them again. Stored as an answer in the test they were
+// silent in, with what happened. It is no yes to its model, and that test need not be there any more. In the
+// volunteer's turn. Returns {refusal: [status, message]}, or {}.
+async function recordUseAgain(env, { volunteer, email }, id, now) {
+  if (!validName(id) || !(await standingConsent(env, volunteer))) return { refusal: NO_TEST };
+  const { paused } = await standingOf(env, volunteer);
+  if (!paused?.tests.includes(id)) return { refusal: [409, "There is nothing to change: your recordings are not paused because of this test."] };
+  // later than the silence, also when the clock was set back: only then does it end the pause
+  const record = await storeAnswer(env, `${placeOf(volunteer, id)}answers/`, { at: iso(paused.last) }, {
+    answer: "no",
+    model_sha256: (await readJson(env, `model-tests/${id}.json`))?.model_sha256 ?? null,
+    wording: { told: PAUSED, answer: TEST_UNANSWERED, keep: USE_AGAIN },
+    keep: true,
+    unanswered: true,
+  }, now);
+  sendAnswerReceipt(env, volunteer, useAgainReceipt(email, record));
+  return {};
+}
+
 // Stores an answer of a volunteer and e-mails the receipt to `email`. In the volunteer's turn. Returns
-// {refusal: [status, message]}, or {entry, person, standing, isNew}, and for a new answer {record, receipt}. Also for admin.js:
+// {refusal: [status, message]}, or {entry, person, isNew}, and for a new answer {record, receipt}. Also for admin.js:
 // someone who cannot sign in any more can take back a yes by writing to us; it sends the receipt itself (send: false).
 export async function recordAnswer(env, { volunteer, email }, id, form, now = Date.now(), { send = true } = {}) {
   const found = await find(env, volunteer, id);
   if (found.refusal) return found;
   const { test, person, state } = found;
-  const newest = newestAnswer(person.answers, "yes");
+  const newest = newestAnswer(person.answers);
   // Some answer of theirs cannot be read: it may have been a yes. A no and a yes taken back are stored all the same.
   const mayBeYes = person.unreadable.has("answers");
   let { answer } = form;
-  // Only the choice to keep the recordings, from someone who did not answer in time: once the test is over their silence
-  // counts as a no, and is stored as one with that choice and with what happened. Before that, it takes a no in so many
-  // words. Whoever still had time when the test ended has nothing to choose.
-  const unanswered = (answer === null || answer === "no") && form.keep === true && state === "not_published" && !newest && !mayBeYes
-    && ranOut(person.mails, found.closed) !== null;
-  if (unanswered) answer = "no";
   if (typeof answer !== "string" || !Object.hasOwn(TEST_ANSWERS, answer)) return { refusal: [400, "Answer yes or no, or take back your yes."] };
   if (![undefined, null, true, false].includes(form.keep)) return { refusal: [400, "Say whether we keep your recordings."] };
   const keep = answer !== "yes" && form.keep === true ? true : null;
-  const standing = await standingOf(env, volunteer);
-  const same = { entry: found, person, standing, isNew: false };
+  const same = { entry: found, person, isNew: false };
 
   if (answer === "yes") {
     if (OVER[state]) return { refusal: OVER[state] };
@@ -441,19 +421,19 @@ export async function recordAnswer(env, { volunteer, email }, id, form, now = Da
     if (["published", "withdrawn"].includes(state)) answer = "taken_back";
   } else {
     if (answer === "taken_back") return { refusal: [409, "There is no yes of yours to take back."] };
-    if (state !== "open" && state !== "stopped" && !unanswered) return { refusal: OVER[state] };
+    if (state !== "open" && state !== "stopped") return { refusal: OVER[state] };
   }
 
   const record = await storeAnswer(env, `${placeOf(volunteer, id)}answers/`, newest, {
     answer,
     model_sha256: test.model_sha256,
-    wording: { told: TEST_INTRO, answer: unanswered ? TEST_UNANSWERED : TEST_ANSWERS[answer], ...(keep ? { keep: KEEP } : {}) },
+    wording: { told: TEST_INTRO, answer: TEST_ANSWERS[answer], ...(keep ? { keep: KEEP } : {}) },
     keep,
-    ...(unanswered ? { unanswered: true } : {}),
   }, now);
   person.answers.push(record);
   const receipt = testReceipt(email, record, {
-    published: Boolean(found.published), closesAt: state === "open" ? person.mails?.closes_at : null, inOthers: standing(test).inOthers,
+    published: Boolean(found.published), closesAt: state === "open" ? person.mails?.closes_at : null,
+    paused: (await standingOf(env, volunteer)).paused !== null, // also after this answer
   });
   if (send) sendAnswerReceipt(env, volunteer, receipt);
   // A month runs now for a published model: the admins hear of it at once. What does not leave, the daily step sends.
@@ -462,8 +442,7 @@ export async function recordAnswer(env, { volunteer, email }, id, form, now = Da
       : inTurn(env, volunteer, id, (fresh, note) => tellOfTakeDown(env, id, fresh, note, now))),
       "the admins could not be told at once that a published model must go");
   }
-  // what they just said to this model changes nothing about the other series, so `standing` is still right
-  return { entry: found, person, standing, isNew: true, record, receipt };
+  return { entry: found, person, isNew: true, record, receipt };
 }
 
 // Tells the admins by when a published model must go, once for each person who took back their yes. The month runs from
@@ -481,8 +460,8 @@ export async function handleModelTests(request, env, who, rest, now = Date.now()
   if (rest === "") {
     if (request.method !== "GET") return error(405, "Method not allowed.");
     return json({
-      tests: await modelTestsOf(env, who.volunteer, now),
-      wording: { told: TEST_INTRO, answers: TEST_ANSWERS, keep: KEEP },
+      ...await modelTestsOf(env, who.volunteer, now),
+      wording: { told: TEST_INTRO, answers: TEST_ANSWERS, keep: KEEP, paused: PAUSED },
       voice_not_available: NOT_AVAILABLE[1],
       max_text: MAX_TEXT,
     });
@@ -492,8 +471,13 @@ export async function handleModelTests(request, env, who, rest, now = Date.now()
   if (request.method !== "POST") return error(405, "Method not allowed.");
   const form = await formOf(request);
   if (what === "read") return readSentence(env, who, id, form, now);
+  if (form.answer === null && form.keep === true) {
+    const { refusal } = await recordUseAgain(env, who, id, now);
+    return refusal ? error(...refusal) : json({ paused: null }, 201);
+  }
   const done = await recordAnswer(env, who, id, form, now);
-  return done.refusal ? error(...done.refusal) : json(view(done.entry, done.person, now, done.standing), done.isNew ? 201 : 200);
+  if (done.refusal) return error(...done.refusal);
+  return json(await view(done.entry, done.person, now, await standingOf(env, who.volunteer)), done.isNew ? 201 : 200);
 }
 
 // ---- The daily step ----
@@ -554,7 +538,7 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
     if (closed) return failures; // taken down: there is nothing left to say
     await each(people, async (person, note) => {
       await tellOfTakeDown(env, id, person, note, now);
-      const newest = newestAnswer(person.answers, "yes");
+      const newest = newestAnswer(person.answers);
       if (newest?.answer === "yes" && person.mails?.opened_at && !person.mails.published_told_at && !person.ended) {
         await env.sendMail(testPublishedMail(await addressOf(env, person.volunteer, person.consent), {
           askedAt: person.mails.opened_at, publishedAt: published.at,
@@ -618,14 +602,16 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
     ({ people } = await outcome());
     if (!people.some((person) => person.mails?.closed_at)) return failures; // tried again at the next run
     await each(people, async (person, note) => {
-      const newest = newestAnswer(person.answers, "yes");
+      const newest = newestAnswer(person.answers);
       // whoever was never asked and never answered hears nothing; whoever's invitation was ended was told then
       if (!(person.mails?.opened_at || newest) || person.mails?.told_at || person.ended) return;
+      const standing = await standingOf(env, person.volunteer);
       await env.sendMail(testClosedMail(await addressOf(env, person.volunteer, person.consent), {
         askedAt: person.mails?.opened_at || person.invited.opened_at,
         said: newest ? (newest.answer === "yes" ? "yes" : "no") : ranOut(person.mails, closed) === null ? "early" : "silent",
         keep: newest?.keep === true,
-        ...(await standingOf(env, person.volunteer))(test),
+        leftOut: await standing.leftOut(test.series),
+        paused: standing.paused !== null,
       }));
       await note({ told_at: iso(now) });
       done.closed += 1;

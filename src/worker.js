@@ -34,7 +34,8 @@
 //   volunteers/<volunteer>/unused.json                   {warned_at, kept_at}: when the warning about unused
 //                                                        recordings was sent, and when an admin last noted that
 //                                                        this person wants them kept (removeUnused)
-//   trainings/..., volunteers/<volunteer>/trainings/...  "include me", before a series of trainings (trainings.js)
+//   trainings/..., volunteers/<volunteer>/trainings/...  the notice before a series of trainings, and who left their
+//                                                        recordings out (trainings.js)
 //   model-tests/..., volunteers/<volunteer>/model-tests/...   step 2, the yes or no to one model (model-tests.js)
 //   config/key-check.json                                opens only with the right STORAGE_KEY (checkKey)
 //   notices/<id>.json                                    an e-mail to the admins that is not sent to all of them
@@ -70,10 +71,12 @@
 //                                                   X-Script-Sha256: the script the page is showing)
 //   GET  /api/recordings/<recording>/takes/<line>   play back your own take
 //   GET  /api/reference/<line>                      the TTS reading of a line, if there is one
-//   GET  /api/trainings, POST /api/trainings/<series>          "include me" (trainings.js)
+//   GET  /api/trainings, POST /api/trainings/<series>   the notice before a series of trainings, and leaving it
+//                                                   (trainings.js)
 //   GET  /api/model-tests, POST /api/model-tests/<test>/read, POST /api/model-tests/<test>/answer
 //                                                   step 2: hear a model, say yes or no, take back a yes, also after
-//                                                   the publication (model-tests.js)
+//                                                   the publication; and say after a silence that the recordings can
+//                                                   be used again (model-tests.js)
 // Reviewers only:
 //   GET  /api/review                                waiting submissions, oldest first, and accepted totals
 //   GET  /api/review/<volunteer>/<recording>        a submission waiting for review, and its takes
@@ -85,9 +88,9 @@
 //   DELETE /api/admin/invites                       {email, data}: end the invitation. data ("erase" or "keep") is
 //                                                   needed when the person has accepted the terms; they are told
 // For someone who cannot sign in any more, the admin answers a request for their data or its erasure on the server,
-// with admin.js: it calls exportVolunteer and eraseVolunteer below, and takes back a yes for them (to a model, or to
-// "include me"). The e-mail address
-// of an account is changed there too, and nowhere else (changeAddress).
+// with admin.js: it calls exportVolunteer and eraseVolunteer below, takes back a yes to a model for them, and leaves
+// their recordings out of a series of trainings. The e-mail address of an account is changed there too, and nowhere else
+// (changeAddress).
 
 import {
   SESSION_DAYS, codesSentTo, endSessions, noteSignIn, removeExpired, sessionOwners, sessionsOf, signOut, signedInVolunteer,
@@ -97,6 +100,7 @@ import {
   VOLUNTEER_ID, addressKeysOf, findVolunteer, forgetAddress, inTurnOf, reachedIds, tieAddress, tieOldAccounts,
   volunteerId, volunteerOf,
 } from "./addresses.js";
+import { addressOf, answersKept, forEach, newestAnswer, pauseOf, testsOf } from "./answers.js";
 import { busy, later, oneAtATime, withRetries } from "./background.js";
 import { erasureOf, isAfter, writtenAt } from "./erasures.js";
 import { erasureMark, erasureMarkKey, listAll, readJson } from "./storage.js";
@@ -109,8 +113,8 @@ import {
   changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, listed,
   moveInvite, validEmail,
 } from "./invites.js";
-import { answersKept, endTestsOf, handleModelTests, isReading, ranOut } from "./model-tests.js";
-import { LEAST_TIME_MS, addressOf, forEach, handleTrainings, newestAnswer, standingAnswers, trainingsOf } from "./trainings.js";
+import { endTestsOf, handleModelTests, isReading } from "./model-tests.js";
+import { handleTrainings } from "./trainings.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
 import { REASONS, checkReview } from "../public/lib/review.js";
@@ -528,8 +532,8 @@ export async function exportVolunteer(env, email) {
     invited_at: (await invitations(env)).find((invite) => invite.email === email)?.invited_at || null,
     consent: await kept(`volunteers/${volunteer}/consent.json`),
     invitation_ended_at: (await kept(endedKey(volunteer)))?.ended_at || null,
-    // every answer to "include me" and about a model: what was shown, when, for which model file, and what the site
-    // noted beside them (when they were asked and reminded, when they first heard the model)
+    // every choice about a series of trainings and every answer about a model: what was shown, when, for which model
+    // file, and what the site noted beside them (when they were e-mailed, when they first heard the model)
     trainings: answers.trainings,
     model_tests: answers.model_tests,
     recordings,
@@ -621,7 +625,7 @@ async function removeFromBefore(env, volunteer, since, keepNewer) {
 const DATED = /^volunteers\/[0-9a-f]{16}\/(?:trainings\/|model-tests\/|ended\.json$|unused\.json$)/;
 
 // When such an object was last written, as far as it says (milliseconds); without any time, it counts as old.
-const timeOf = (record) => Math.max(...["at", "opened_at", "asked_at", "closed_at", "ended_at", "warned_at", "kept_at"]
+const timeOf = (record) => Math.max(...["at", "opened_at", "notified_at", "closed_at", "ended_at", "warned_at", "kept_at"]
   .map((name) => Date.parse(record?.[name])).filter((time) => !Number.isNaN(time)));
 
 // What the receipt of a deletion says of the withdrawal and of the proof of consent, from the deletion's record.
@@ -1606,81 +1610,40 @@ function warningRuns(warnedAt, now) {
   return warnedFor >= 0 && warnedFor <= 2 * site.inactive_warning_days * DAY_MS;
 }
 
-// Since when the recordings of a volunteer are unused (milliseconds), or null when they are not. They become unused
-// - when a question before a series of trainings closes that they were asked, at least LEAST_TIME_MS before, and did not
-//   answer, or on the day they say no or take back their yes;
-// - when a model test ends that they were asked in and their own time was over by then without an answer (ranOut in
-//   model-tests.js), or on the day they say no or take back their yes. Silence counts only while their invitation to that
-//   test is there: a restore leaves it out (mirror.js), and from then on they could not answer any more;
-// - when their invitation ends and their data is kept.
-// Whoever was never asked is not covered, nor whoever still had time when somebody else's no, or the tool, ended a test.
-// Never unused are the recordings of someone who is in a model test that is still open or waits for its publication, or
-// whose yes stands for a model that is published.
-// An "include me" ends all that came from an earlier question, and from a test of a series that was not asked later than
-// its own. (Not from a test of that same series: everyone in it had said "include me".) The months count from the newest
-// choice the person made, among those that still stand; without one, from the first silence or the end of the
-// invitation. They start again when an admin notes that the person wants the recordings kept (keptAt).
-// erasure: the record of an earlier deletion, whose answers are over. A time that is missing or cannot be read starts
-// nothing: then nobody is warned and nothing is deleted.
+// Since when the recordings of a volunteer are unused (milliseconds), or null when they are not:
+// - since their recordings are paused, because they let their time run out in a model test (pauseOf in answers.js);
+// - or since their invitation ended and their data was kept.
+// Nobody else is covered: not who left a series of trainings or got no notice of it, and not who said no to a model. And
+// nobody while they are in a model test that is still open or waits for its publication, or while their yes stands for a
+// model that is published. The months start again when an admin notes that the person wants the recordings kept
+// (keptAt). A time that is missing or cannot be read starts nothing: then nobody is warned and nothing is deleted.
 async function unusedSince(env, volunteer, { erasure, ended, keptAt }, now) {
-  const { trainings, model_tests: tests } = await answersKept(env, volunteer);
-  const theirs = (records) => records.filter((record) => isAfter(erasure, record.at));
-  const included = []; // [{series, asked: when its question opened, at: when they said yes}]
-  const unused = []; // [{test: of which series, or undefined, asked, from: since when unused, chosen: by an answer}]
-  const questionOf = async (series) => (series ? readJson(env, `trainings/${series}.json`) : null);
-  const questions = await Promise.all(trainings.map(async ({ series, answers, mails }) => (
-    { ...await questionOf(series), series, mails, answers: theirs(answers) })));
-  const answered = standingAnswers(questions);
-  for (const { series, mails, opened_at: opened, closes_at: closes } of questions) {
-    const newest = answered[series];
-    if (newest?.elsewhere) continue; // the no that took this yes back stands with its own question
-    const [asked, closed] = [Date.parse(opened), Date.parse(closes)];
-    if (newest?.answer === "in") included.push({ series, asked, at: Date.parse(newest.at) || Infinity });
-    else if (newest) unused.push({ asked, from: Date.parse(newest.at), chosen: true });
-    else if (mails?.asked_at && isAfter(erasure, mails.asked_at) && closed - Date.parse(mails.asked_at) >= LEAST_TIME_MS) {
-      unused.push({ asked, from: closed });
-    }
-  }
-  for (const { test, invited, answers, mails } of tests) {
-    const [record, published, closed] = await Promise.all(["", "-published", "-closed"].map((end) => readJson(env, `model-tests/${test}${end}.json`)));
-    const newest = newestAnswer(theirs(answers), "yes");
+  const tests = await testsOf(env, volunteer, await answersKept(env, volunteer));
+  for (const { test, invited, mails, closed, newest } of tests) {
+    const [record, published] = await Promise.all(["", "-published"].map((end) => readJson(env, `model-tests/${test}${end}.json`)));
     if (published ? newest?.answer === "yes" && !closed
       : record && invited && isAfter(erasure, invited.opened_at) && !closed && !mails?.closed_at) return null;
-    if (newest?.answer === "yes") continue;
-    const series = invited?.series || record?.series;
-    // the time of its series, not of its e-mail: a test can come after the question of the next series
-    const asked = Date.parse((await questionOf(series))?.opened_at || mails?.opened_at || invited?.opened_at);
-    if (newest) unused.push({ test: series, asked, from: Date.parse(newest.at), chosen: true });
-    else if (invited && isAfter(erasure, mails?.opened_at)) unused.push({ test: series, asked, from: ranOut(mails, closed) ?? NaN });
   }
-  if (ended) unused.push({ asked: Date.parse(ended.ended_at), from: Date.parse(ended.ended_at) });
-  const isOver = ({ test, asked, from }) => included.some((one) => (test === undefined
-    ? one.at > (Number.isNaN(asked) ? from : asked)
-    : one.series !== test && (Number.isNaN(one.asked) ? one.at : one.asked) >= (Number.isNaN(asked) ? from : asked)));
-  const standing = unused.filter((one) => one.from <= now && !isOver(one));
-  if (!standing.length) return null;
-  const chosen = standing.filter((one) => one.chosen).map(({ from }) => from);
-  const since = chosen.length ? Math.max(...chosen) : Math.min(...standing.map(({ from }) => from));
+  const since = Math.min(...[pauseOf(tests)?.since, Date.parse(ended?.ended_at)].filter((time) => time <= now));
+  if (since === Infinity) return null;
   const kept = Date.parse(keptAt);
   return kept <= now ? Math.max(since, kept) : since;
 }
 
 // Ends accounts whose recordings stay unused, as the Privacy Notice says: after unused_recordings_months (site.json; 0
 // switches this off) an e-mail says so, and inactive_warning_days later the account is erased like any other, with a
-// receipt. The whole account, because only that also clears the second copy and the copies made for training. An "include
-// me" stops it, and so does writing to us ("admin.js keep"); signing in does not. Nobody is warned or erased whose model
-// test is still open or whose yes stands for a published model (unusedSince), and nobody is erased while a question waits
-// for their answer: the e-mail about it names a later day. Nobody is warned while a warning about an unused
-// account runs. server.js runs this every day. Returns {warned, erased}; one account that cannot be handled does not
-// hold back the others, and the first failure is thrown at the end.
+// receipt. The whole account, because only that also clears the second copy and the copies made for training. "Use my
+// recordings again" stops it, and so does writing to us ("admin.js keep"); signing in does not. Nobody is warned while a
+// warning about an unused account runs. server.js runs this every day. Returns {warned, erased}; one account that cannot
+// be handled does not hold back the others, and the first failure is thrown at the end.
 export async function removeUnused(env, now = Date.now()) {
   const done = { warned: 0, erased: 0 };
   const months = site.unused_recordings_months;
   if (!months) return done;
   const wait = site.inactive_warning_days * DAY_MS;
-  // whoever was never asked and never had their invitation ended has none of these
+  // whoever was in no model test and never had their invitation ended has none of these
   const volunteers = new Set((await listAll(env, "volunteers/")).map(({ key }) => key)
-    .filter((key) => /^volunteers\/[0-9a-f]{16}\/(?:trainings\/|model-tests\/|ended\.json$)/.test(key)).map((key) => key.split("/")[1]));
+    .filter((key) => /^volunteers\/[0-9a-f]{16}\/(?:model-tests\/|ended\.json$)/.test(key)).map((key) => key.split("/")[1]));
   const failures = await forEach(volunteers, "unused recordings could not be looked after", (volunteer) => (
     oneAtATime(`volunteer:${volunteer}`, async () => {
       const consent = await standingConsent(env, volunteer);
@@ -1700,15 +1663,14 @@ export async function removeUnused(env, now = Date.now()) {
       }, now);
       if (since === null || since > monthsBefore(now, months)) return;
       const to = await addressOf(env, volunteer, consent);
-      const open = canSignIn ? (await trainingsOf(env, volunteer, now)).filter((question) => question.open) : [];
       if (!warningRuns(noted.warned_at, now)) {
         if (warningRuns((await readJson(env, `volunteers/${volunteer}/seen.json`))?.warned_at, now)) return;
         await env.sendMail(unusedMail(to, {
-          since: new Date(since).toISOString(), eraseOn: new Date(now + wait).toISOString(), canSignIn, closesAt: open[0]?.closes_at,
+          since: new Date(since).toISOString(), eraseOn: new Date(now + wait).toISOString(), canSignIn,
         }));
         await writeJson(env, unusedKey(volunteer), { ...noted, warned_at: new Date(now).toISOString() });
         done.warned += 1;
-      } else if (now - Date.parse(noted.warned_at) >= wait && !open.some((question) => !question.answer)) {
+      } else if (now - Date.parse(noted.warned_at) >= wait) {
         const erased = await eraseVolunteer(env, to, { now: new Date(now), reason: "unused", volunteer });
         done.erased += 1;
         afterErasure(env, to, erased, { origin: site.site_url, by: "unused" });
@@ -1728,9 +1690,9 @@ export async function noteKept(env, email, now = Date.now()) {
 }
 
 // The rules the training must keep, for Quenya-TTS (quenya_tts.volunteers reads them: it has no site.json). It does
-// not read the last four yet. The two about models that are not published are kept by hand (README, Running it).
-// The two about the time people have to answer are for step 2 of the consent: how long they are asked before a new
-// series of trainings, and how long they have to say yes or no to a model, before which none is published.
+// not read unpublished_model_months and replaced_model_days yet: they are kept by hand (README, Running it).
+// training_notice_days: how long before a new series of trainings people get the notice. model_test_days: how long they
+// have to say yes or no to a model, before which none is published.
 // unused_recordings_months is not here: only the site itself needs it (removeUnused). server.js writes them at every start.
 export async function writeRules(env) {
   const rules = {
@@ -1740,7 +1702,7 @@ export async function writeRules(env) {
     maximum_share_percent: site.maximum_share_percent,
     unpublished_model_months: site.unpublished_model_months,
     replaced_model_days: site.replaced_model_days,
-    include_me_days: site.include_me_days,
+    training_notice_days: site.training_notice_days,
     model_test_days: site.model_test_days,
   };
   const key = "stats/rules.json";

@@ -6,11 +6,12 @@
 // statements they ticked. The version is the date in site.json, so changing the legal pages (and that date) asks
 // everyone to accept again.
 //
-// Consent comes in two steps. This file holds step 1, before recording: consent to train models and to test them.
+// There are two consents, in two steps, and no third one. This file holds step 1, before recording: consent to train models and to test them.
 // It is no yes to publishing. Step 2 comes later, for each model by itself: everyone whose recordings trained it
 // hears it, and then says yes or no to that exact file. Without a yes from all of them it is not published, and a
 // yes never carries over to another model. So a model that is not published yet is never published once the
-// account of someone in it is gone, whatever the reason: nobody is left to say yes.
+// account of someone in it is gone, whatever the reason: nobody is left to say yes. The e-mail before a new series of
+// trainings (trainings.js) is a notice and asks for nothing: training rests on step 1 alone.
 //
 // The statements of step 1 are kept apart on purpose (GDPR art. 7(2)): a confirmation (age, own voice), the
 // consent itself, and the Terms (a contract). The consent has one purpose: to train and test Quenya speech models,
@@ -40,7 +41,9 @@ export const INTRO = [
   "This is step 1 of 2. Here you agree only to training and testing. We publish no model trained on your recordings "
     + "without your separate yes to that exact model. We ask for it in step 2, once you can hear the model. A model "
     + "may also be trained and never published.",
-  "Your recordings are never published. We use the ones a reviewer accepts only to train models and to test them.",
+  "Your recordings are never published. We use the ones a reviewer accepts only to train models and to test them. "
+    + `About ${site.training_notice_days} days before a new series of trainings we e-mail you. You do not have to do anything, `
+    + "and you can leave your recordings out of that series. A series can include repeated trainings, without a new e-mail.",
   "Before any volunteer listens to a model, it must pass two automatic tests: it must not sound like you, and it "
     + "must not imitate you clearly better than it imitates people it never heard.",
   "For step 2 we will e-mail you and the other volunteers whose recordings trained the model. Each of you types "
@@ -109,8 +112,8 @@ export function consentCurrent(consent) {
 
 // What is kept of a consent after an erasure, when recordings had been accepted: the proof of what was agreed
 // and when, without e-mail address or name. tests: the answers in step 2, [{test, heard_at, answers}], each answer as
-// it was stored (what was shown, when, for which model file, also a yes taken back). Answers to "include me" are not
-// kept: the Privacy Notice says they go with the account.
+// it was stored (what was shown, when, for which model file, also a yes taken back). Who left a series of trainings is not
+// kept: the Privacy Notice says it goes with the account.
 export function consentProof(consent, tests = []) {
   return {
     consent_version: consent.consent_version,
@@ -417,35 +420,31 @@ export function inactivityMail(email, { since, eraseOn, canSignIn = true }) {
 }
 
 // The warning e-mailed when recordings stayed unused for a long time (removeUnused in worker.js): {to, subject, text}.
-// since: the day they became unused, or their owner last chose to keep them (ISO); eraseOn: the day (ISO) the account
-// is deleted unless they are included or kept before. canSignIn: false for someone whose invitation was ended.
-// closesAt: when a question before a series of trainings closes that this person can answer now, or null: then only an
-// e-mail to us keeps the recordings (noted with "admin.js keep").
-export function unusedMail(email, { since, eraseOn, canSignIn = true, closesAt = null }) {
-  const noted = `We then keep them, still unused, and ask you again when another ${site.unused_recordings_months} months have passed.`;
+// since: the day they became unused, or their owner last asked us to keep them (ISO); eraseOn: the day (ISO) the account
+// is deleted unless its owner does something before. canSignIn: true for someone who did not answer in time in a model
+// test, and has a button on the site for this; false for someone whose invitation was ended, who can only write to us
+// (noted with "admin.js keep").
+export function unusedMail(email, { since, eraseOn, canSignIn = true }) {
+  const write = `write to ${site.contact_email} before ${dayUtc(eraseOn)} and say that you want them kept. We then keep them, `
+    + `still unused, and write to you again when another ${site.unused_recordings_months} months have passed.`;
   return {
     to: email,
     subject: "Quenya Voices: do you want to keep your account?",
     text: [
       `Your recordings for Quenya Voices have been unused since ${dayUtc(since)}. We keep unused recordings for `
-        + `${site.unused_recordings_months} months: then we ask, and then delete.`,
+        + `${site.unused_recordings_months} months: then we write to you, and then delete.`,
       canSignIn
-        ? "Recordings are unused when you did not include them in a new series of trainings, when you did not say yes to a "
-          + "model, or when you chose to keep them for later models."
+        ? "They are unused because you did not answer in time in a model test, and have not told us since that we can use them."
         : "They are unused because your invitation was ended: you cannot sign in to say yes to a model.",
       "",
       "TO KEEP YOUR RECORDINGS",
-      ...(canSignIn && closesAt ? [
-        `We are asking now whether to include your recordings in a new series of trainings. Sign in and answer yes before `
-          + `${whenUtc(closesAt)}: ${site.site_url}/#include-me`,
-        `Or write to ${site.contact_email} before ${dayUtc(eraseOn)} and say that you want them kept. ${noted}`,
-      ] : canSignIn ? [
-        `Write to ${site.contact_email} before ${dayUtc(eraseOn)} and say that you want them kept. ${noted} If we ask you `
-          + "before that day whether to include them in a new series of trainings, a yes to that is enough too.",
-      ] : [
-        `You cannot sign in, so write to ${site.contact_email} before ${dayUtc(eraseOn)} and say that you want them kept. ${noted}`,
-      ]),
-      ...(canSignIn ? ["Signing in alone does not change this."] : []),
+      ...(canSignIn ? [
+        `Sign in before ${dayUtc(eraseOn)} and choose "Use my recordings again": ${site.site_url}/#my-data`,
+        "Other series of trainings may then use them. We e-mail you before each one, and you can leave them out. This is not a "
+          + "yes to any model.",
+        `Or ${write}`,
+        "Signing in alone does not change this.",
+      ] : [`You cannot sign in, so ${write}`]),
       "",
       "IF YOU DO NOTHING",
       `On ${dayUtc(eraseOn)} we delete your account, your recordings and their reviews. We delete the whole account, `
@@ -460,7 +459,7 @@ export function unusedMail(email, { since, eraseOn, canSignIn = true, closesAt =
 }
 
 // E-mailed when an admin ends an invitation and keeps the person's data: {to, subject, text}. Their recordings are
-// unused from that day: someone who cannot sign in can say yes neither to "include me" nor to a model in step 2. So
+// unused from that day: someone who cannot sign in can neither leave a training nor say yes to a model in step 2. So
 // the rule for unused recordings covers them too (unused_recordings_months in site.json; removeUnused in worker.js).
 export function invitationEndedMail(email) {
   return {

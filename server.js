@@ -275,15 +275,15 @@ export async function tidy(env, now = Date.now()) {
       const removed = await removeOldDrafts(env, now);
       if (removed) console.log(`removed ${removed} drafts and sent-back recordings nobody recorded in for a long time`);
     }],
-    // before the unused recordings: whoever is asked today can still include them
-    ["questions before a series of trainings", async () => {
-      const { asked, reminded } = await sendTrainingMails(env, now);
-      if (asked || reminded) console.log(`asked ${asked} people whether to include their recordings, and reminded ${reminded}`);
-    }],
     ["model tests", async () => {
       const { asked, reminded, closed, published } = await sendModelTestMails(env, now);
       if (asked || reminded) console.log(`asked ${asked} people about a model, and reminded ${reminded}`);
       if (closed || published) console.log(`told ${closed} people that a model will not be published, and ${published} that one was`);
+    }],
+    // after the model tests: whoever let their time run out in one gets no notice from now on
+    ["notices before a series of trainings", async () => {
+      const { notified } = await sendTrainingMails(env, now);
+      if (notified) console.log(`told ${notified} people about a new series of trainings`);
     }],
     ["unused recordings", async () => {
       const { warned, erased } = await removeUnused(env, now);

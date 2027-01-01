@@ -17,9 +17,9 @@ SPDX-License-Identifier: Apache-2.0
     <h1>Quenya Voices</h1>
     <p id="who" class="muted"></p>
     <nav id="nav" aria-label="Site" hidden>
-      <button id="nav-home" type="button" class="link">Your recordings</button>
-      <button id="nav-include-me" type="button" class="link" hidden>Include me</button>
       <button id="nav-model-test" type="button" class="link" hidden>Model test</button>
+      <button id="nav-home" type="button" class="link">Your recordings</button>
+      <button id="nav-next-training" type="button" class="link" hidden>Next training</button>
       <button id="nav-account" type="button" class="link">My data</button>
       <button id="nav-invites" type="button" class="link" hidden>Invitations</button>
       <button id="nav-signout" type="button" class="link">Sign out</button>
@@ -77,7 +77,8 @@ SPDX-License-Identifier: Apache-2.0
     </form>
 
     <section id="account" hidden>
-      <h2>My data</h2>
+      <h2 id="account-title" tabindex="-1">My data</h2>
+      <div id="account-paused"></div>
       <dl class="facts">
         <dt>E-mail</dt><dd id="account-email"></dd>
         <dt>Terms accepted</dt><dd id="account-accepted"></dd>
@@ -92,7 +93,7 @@ SPDX-License-Identifier: Apache-2.0
       </form>
       <div id="account-models"></div>
       <h3>Download</h3>
-      <p>Everything we keep about you: your consent, your answers to our questions, your recordings and their reviews,
+      <p>Everything we keep about you: your consent, your answers about models, the series of trainings you left, your recordings and their reviews,
         and when you signed in. Your recordings are yours: you may publish them yourself, under any licence you like.</p>
       <div class="controls">
         <a id="account-export" class="button" href="/api/me/export" download>Download my data (JSON)</a>
@@ -119,14 +120,16 @@ SPDX-License-Identifier: Apache-2.0
       </form>
     </section>
 
-    <section id="include-me" hidden>
-      <h2 id="include-me-title" tabindex="-1">Include me: the next series of trainings</h2>
-      <div id="include-me-questions"></div>
+    <section id="next-training" hidden>
+      <h2 id="next-training-title" tabindex="-1">Next training</h2>
+      <div id="trainings"></div>
     </section>
 
     <section id="model-test" hidden>
       <h2 id="model-test-title" tabindex="-1">Model test: step 2 of 2</h2>
+      <div id="model-test-needed"></div>
       <div id="model-tests"></div>
+      <div id="model-test-done"></div>
     </section>
 
     <section id="invites" hidden>
@@ -147,7 +150,7 @@ SPDX-License-Identifier: Apache-2.0
     </section>
 
     <section id="home" hidden>
-      <div id="questions" class="line" hidden></div>
+      <section id="waiting" tabindex="-1" aria-label="News for you"></section>
       <div id="contribution" class="line" aria-live="polite"></div>
       <h2>Your recordings</h2>
       <p class="muted">Each recording is one session of the script, 100 lines. Record the lines in any order,

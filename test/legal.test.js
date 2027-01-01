@@ -5,7 +5,7 @@
 // accept again. So a change to the legal pages or to the consent statements must come with a new date. This test
 // remembers the texts that belong to the date (test/legal-version.json) and fails when they differ.
 //
-// The second test reads the wording itself: the pages and the e-mails must say the same, and nothing from the time
+// The others read the wording itself: the pages and the e-mails must say the same, and nothing from the time
 // when one consent covered publishing too may come back.
 //
 // After changing the texts: set last_updated in site.json to the day of the release, then record them:
@@ -17,6 +17,7 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 
 import { INTRO, STATEMENTS, invitationEndedMail } from "../src/consent.js";
+import { PAUSED, TEST_INTRO, TRAINING_NONE, TRAINING_NOTICE, trainingNotice } from "../src/model-test-mails.js";
 import site from "../site.json" with { type: "json" };
 
 const LEGAL = new URL("../legal/", import.meta.url);
@@ -75,26 +76,41 @@ test("the pages say the same as the e-mails, and nothing from the time when one 
   }
   // a rule that stays true while the project moves on: every change to these pages makes everyone accept again
   for (const text of [terms, privacy, progress]) {
-    assert.match(text, /We train on no volunteer's recordings and publish no model before "include me", the test for imitation and step 2 work as described here\./);
+    assert.match(text, /We train on no volunteer's recordings and publish no model before the notice, the test for imitation and step 2 work as described here\./);
     assert.doesNotMatch(text, /are built|have not used them|are new\.|\bToday\b|We will offer/);
   }
-  // what the code does when a yes is taken back, and when somebody did not answer
+  // what the code does when someone leaves a series, and when somebody did not answer
   for (const text of [terms, privacy]) {
-    assert.match(text, /take back (that yes at any time|your yes to "include me" at any time), also after the question has closed, without deleting your account/i);
+    assert.match(text, /You can leave your recordings out of a series( of trainings)? at any time, also after it has started, without deleting your account/);
+    assert.match(text, /no training (at all )?uses your recordings until you tell us that we can use them again\. An answer about another model does not do that, unless you also choose to keep your recordings for later models\./);
     assert.match(text, /it does not count as a no that you have not answered/);
   }
+  for (const told of [TEST_INTRO, PAUSED]) {
+    assert.match(told.join(" "), /until you tell us that we can use them again\. An answer about another model does not do that, unless you also choose to keep your recordings for later models\./);
+  }
   assert.match(privacy, /After a no we wait at least 24 hours before we close it/);
-  assert.match(privacy, /count from your newest choice/);
-  assert.match(privacy, new RegExp(`at least ${site.include_me_minimum_days} days before it closes, or not at all`));
+  assert.match(privacy, new RegExp(`Nobody who got the notice later than ${site.training_notice_minimum_days} days before the start is in the series`));
   for (const text of [terms, privacy, ended]) assert.match(text, /for as long as it is published/);
   // the outsiders of the test for imitation: what the tools do with that data set outside the training machine, too
   assert.match(privacy, /To choose the speakers, we need archives of the data set once on our own computer, and delete them right after\./);
   assert.match(privacy, /we keep a public list, for as long as the test uses it: the codes that the data set gives the chosen speakers, and the file names and checksums/);
   assert.doesNotMatch(privacy, /We keep only totals/);
-  // a pause asks nothing new, and does not stop what was asked before it
+  // a pause announces nothing new, and does not stop a test that was open before it
   for (const text of [privacy, plain(await read("README.md"))]) {
-    assert.match(text, /A question that was already open runs to its end(\. So does a model test, unless we|, and so does a model test unless you) close it before\. (This|The) rule applies to both as usual\./);
-    assert.doesNotMatch(text, /covers nobody new|nobody new is covered/);
+    assert.match(text, /no new series( is announced)?\. A model test that was already open runs to its end, unless (we|you) close it before, and this rule applies to it as usual\./);
   }
-  assert.match(privacy, /Then that other series may still use them, and the months do not count\./);
+});
+
+test("two consents and no third: the notice before a training is never called a question, an answer or a yes", async () => {
+  const files = ["README.md", "CONTRIBUTING.md", "admin.js", "mirror.js", "server.js", "site.json", "public/index.html", "public/app.js", "public/model-test.js",
+    "public/stats.js", ...(await readdir(LEGAL)).map((name) => `legal/${name}`), ...(await readdir(new URL("../src/", import.meta.url))).map((name) => `src/${name}`)];
+  for (const name of files) assert.doesNotMatch(await read(name), /include[- _]me\b|third consent|three consents/i, name);
+  for (const name of ["README.md", "legal/terms.html", "legal/privacy.html"]) assert.match(plain(await read(name)), /\btwo consents\b/, name);
+  // step 1 says what happens before a training, and that a repeated one sends no e-mail
+  assert.ok(INTRO.some((text) => text.endsWith(`About ${site.training_notice_days} days before a new series of trainings we e-mail you. You do not have to do `
+    + "anything, and you can leave your recordings out of that series. A series can include repeated trainings, without a new e-mail.")));
+  const notice = [...TRAINING_NOTICE, TRAINING_NONE, trainingNotice("ana@example.org", { startsAt: "2027-01-18T06:00:00.000Z" }).text].join("\n");
+  assert.match(notice, /You do not have to do anything\./);
+  assert.match(notice, /The training rests on what you agreed to in step 1\./);
+  assert.doesNotMatch(notice.replaceAll("say yes or no to it in step 2", ""), /\byes\b|\?|\bconsent|\bquestion about|\banswer|\bask you\b|\bmay we\b/i);
 });

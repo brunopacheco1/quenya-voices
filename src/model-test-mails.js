@@ -1,23 +1,26 @@
 // SPDX-FileCopyrightText: 2026 Bruno Pacheco (https://bruno.pacheco.lu)
 // SPDX-License-Identifier: Apache-2.0
 
-// The words of what comes after step 1 of the consent (consent.js): the question before a new series of trainings
-// ("include me", trainings.js) and step 2, the yes or no to one exact model (model-tests.js). First what the page
-// shows; each answer is stored with the wording that belonged to it. Then the e-mails: the question, one reminder,
-// a receipt for every answer, and what became of a model.
+// The words of what comes after step 1 of the consent (consent.js): the notice before a new series of trainings
+// (trainings.js) and step 2, the yes or no to one exact model (model-tests.js). First what the page shows; each answer
+// and choice is stored with the wording that belonged to it. Then the e-mails: the notice, the model test with its
+// reminders, a receipt for every answer and choice, and what became of a model.
 //
 // Rules for these texts:
+// - There are two consents: step 1 and step 2. The notice before a training asks for nothing, and never reads like a
+//   third one. It is information, and a way to leave one series.
 // - They never say who else was asked, how many, or what others answered. A model that is not published gets the
 //   same sentence whatever the reason.
-// - What a yes means, and how it is taken back, is said before the yes and again in its receipt.
+// - What a yes means, and how it is taken back, is said before the yes and again in its receipt. What a no means for the
+//   recordings is said before it too.
 // - Subjects do not say what an e-mail is about: the mail provider's list of sent e-mails keeps them.
 // - Whole sentences with their values filled in, never put together from pieces: they will be translated.
 
 import site from "../site.json" with { type: "json" };
 import { dayUtc, whenUtc } from "./consent.js";
 
-// Where the e-mails lead: the page opens at the question. It needs no accepted new terms (like #my-data).
-export const PAGES = { trainings: "#include-me", tests: "#model-test" };
+// Where the e-mails lead: the page opens there. It needs no accepted new terms (like #my-data).
+export const PAGES = { trainings: "#next-training", tests: "#model-test" };
 
 const trainingsPage = `${site.site_url}/${PAGES.trainings}`;
 const testsPage = `${site.site_url}/${PAGES.tests}`;
@@ -28,39 +31,28 @@ const when = (time) => whenUtc(new Date(time).toISOString());
 
 // ---- What the page shows ([label](link) is a link, as in consent.js) ----
 
-export const TRAINING_QUESTION = [
-  "We are about to start a new series of trainings. May we include your recordings?",
-  "A series is one training and, if its model is not published, the trainings that repeat it with fewer people. For "
-    + "those we do not ask you again.",
-  "If you say yes, we train with your recordings that a reviewer accepted. This is not a yes to publishing: we ask you "
-    + "for that later, for each model, once you can hear it.",
-  "If you say no, or do not answer in time, your recordings stay unused, and we ask you again before the next series. "
-    + `After ${site.unused_recordings_months} unused months we warn you by e-mail, and delete your account `
-    + `${site.inactive_warning_days} days later unless you include your recordings before.`,
-  "You can change your answer until the question closes. After that you can no longer say yes, but you can take back a yes at "
-    + "any time, without deleting your account. No training that we prepare after that uses your recordings.",
-  "A no also takes back a yes that you gave to an earlier series of trainings.",
+export const TRAINING_NOTICE = [
+  "We have planned a new series of trainings. It may use your recordings that a reviewer accepted. You do not have to do "
+    + "anything.",
+  "A series is one training and, if its model is not published, the trainings that repeat it with fewer people. For those "
+    + "we send no new notice.",
+  "The training rests on what you agreed to in step 1. This notice is not about publishing. Before we publish a model that learned "
+    + "from your recordings, you hear it and say yes or no to it in step 2.",
+  "If you do not want your recordings in this series, leave them out. You can do that now or at any time later, without "
+    + "deleting your account. No training of this series that we prepare after that uses them. A training that had already "
+    + "fetched them, at most a day before it started, may still finish.",
+  "This counts for this series only. Before the next one we e-mail you again, and we may use your recordings unless you "
+    + "leave them out again.",
 ];
 
-export const TRAINING_ANSWERS = {
-  in: "Yes, include my recordings in this series of trainings.",
-  out: "No, leave my recordings out of this series of trainings.",
+// What is stored with a choice. "in" only undoes an "out".
+export const TRAINING_CHOICES = {
+  out: "Leave my recordings out of this series of trainings.",
+  in: "Use my recordings in this series of trainings. I no longer want to leave them out.",
 };
 
-// Once the question is closed: what taking back a yes does, and the words of it. It is stored as an "out".
-export const TRAINING_TAKE_BACK = [
-  "You can take back your yes at any time, without giving a reason or deleting your account. No training that we prepare "
-    + "after that uses your recordings. A training that had already fetched them, at most a day before it started, may "
-    + "still finish.",
-  "If a model was already trained with your recordings, we still publish it only if you say yes to it in step 2. If you "
-    + "have said yes to it there, that yes stands until you take it back too.",
-  "Taking back your yes counts for every series of trainings you had said yes to, and you cannot include your recordings in "
-    + `those series again. They then stay unused, and we ask you again before the next series. After ${site.unused_recordings_months} unused months we warn you by e-mail, `
-    + `and delete your account ${site.inactive_warning_days} days later unless you include your recordings before.`,
-];
-
-export const TRAINING_TAKEN_BACK = "I take back my yes. Leave my recordings out of every training that you prepare from now "
-  + "on, until I include them in a new series of trainings.";
+export const TRAINING_NONE = "There is no notice for you at the moment. When we plan a new series of trainings that may use your "
+  + `recordings, we e-mail you about ${site.training_notice_days} days before.`;
 
 export const TEST_INTRO = [
   "This is step 2 of 2. Your recordings helped to train the model you can hear here. It passed the two automatic voice "
@@ -72,6 +64,10 @@ export const TEST_INTRO = [
     + "you nothing.",
   `You have ${site.model_test_days} days from the e-mail in which we asked you. No answer counts as no. We publish nothing `
     + "before everyone's days are over.",
+  "If you say no or take back a yes, we leave your recordings out if we repeat the training of this model. Another series of "
+    + "trainings may use them: we e-mail you before each one, and you can leave them out. If you do not want that, you can delete your account.",
+  "If you do not answer in time, we use your recordings in no training until you tell us that we can use them again. An answer "
+    + "about another model does not do that, unless you also choose to keep your recordings for later models.",
   "If you say yes, anyone can download the model and use it, under a licence that forbids imitating real people. We "
     + "publish it together with audio made with it. The [Terms](terms.html) say what you allow us with a yes.",
   "You can take back your yes at any time, without deleting your account. Before the publication, that stops the model. "
@@ -87,14 +83,25 @@ export const TEST_ANSWERS = {
   taken_back: "I take back my yes to this model.",
 };
 
-// What is stored for someone who never answered and then chooses to keep their recordings: what happened, not the
-// words of a no they never said.
+// What is stored for someone who did not answer in time and then says that we can use their recordings again: what
+// happened, not the words of a no they never said.
 export const TEST_UNANSWERED = "You did not answer in time, which counts as no.";
 
-// What someone who did not say yes can choose. The other choice is to delete the account (My data). True also for
-// someone who has included the recordings in another series already.
-export const KEEP = "Keep my recordings for later models. The series of trainings of this model does not use them again. Another "
-  + "series uses them only if I include them.";
+// What someone who said no can choose. The other choice is to delete the account (My data).
+export const KEEP = "Keep my recordings for later models. Leave them out if you repeat the training of this model. Another series of "
+  + "trainings may use them, unless I leave them out after your e-mail about it.";
+
+// What someone is told whose recordings are paused (pauseOf in answers.js), and what the button for it says.
+export const PAUSED = [
+  "We do not use your recordings at the moment. You did not answer in time in a model test, so no training uses them until "
+    + "you tell us that we can use them again. An answer about another model does not do that, unless you also choose to keep "
+    + "your recordings for later models.",
+  "If you choose “Use my recordings again”, other series of trainings may use them. We e-mail you before each one, and you can "
+    + "leave them out. If we repeat the training of that model, we do not use them. This is not a yes to any model.",
+  `If you choose nothing, we warn you by e-mail after ${site.unused_recordings_months} months, and delete your account `
+    + `${site.inactive_warning_days} days later. You can also delete your account now.`,
+];
+export const USE_AGAIN = "Use my recordings again. This is not a yes to any model.";
 
 // ---- The e-mails: {to, subject, text} ----
 
@@ -115,73 +122,64 @@ const footer = () => [
 
 const mail = (to, subject, lines) => ({ to, subject, text: [...lines, "", ...footer()].join("\n") });
 
-const unusedRule = `After ${site.unused_recordings_months} unused months we warn you by e-mail, and delete your account `
-  + `${site.inactive_warning_days} days later unless you include your recordings before.`;
+const deleteAccount = `You can delete your account at any time under My data: ${myData}`;
 
-// "Include me": the question, or the one reminder of it. closesAt: when the question closes. needsTerms: the consent
-// of this person is older than the one a training needs.
-export function trainingMail(to, { closesAt, needsTerms = false, reminder = false }) {
-  return mail(to, reminder ? REMINDER : QUESTION, [
-    reminder
-      ? "We asked you whether to include your recordings in a new series of trainings, and have no answer from you yet. "
-        + "This is the only reminder."
-      : "We are about to start a new series of trainings, and ask you first whether to include your recordings.",
+// The notice before a new series of trainings. startsAt: nothing of it is trained before. needsTerms: the consent of this
+// person is older than the one a training needs.
+export function trainingNotice(to, { startsAt, needsTerms = false }) {
+  return mail(to, NEWS, [
+    "This is a notice. You do not have to do anything.",
+    `We have planned a new series of trainings. It starts on ${when(startsAt)} at the earliest, and it may use your recordings.`,
+    ...(needsTerms ? ["The terms have changed since you accepted them. We can use your recordings only if you accept the new ones. "
+      + `The site shows them when you sign in: ${site.site_url}`] : []),
     "",
-    "WHAT TO DO",
-    `Sign in and answer yes or no before ${when(closesAt)}: ${trainingsPage}`,
-    ...(needsTerms ? ["The terms have changed since you accepted them. Please accept the new ones too when the site asks you: "
-      + "without that we cannot use your recordings."] : []),
+    "IF YOU DO NOT WANT THAT",
+    `Sign in and choose "Leave me out this time": ${trainingsPage}`,
     "",
-    "WHAT WE ASK",
-    ...list(TRAINING_QUESTION),
+    "WHAT YOU SHOULD KNOW",
+    ...list(TRAINING_NOTICE.slice(1)), // the first one is said above
   ]);
 }
 
-// What else may happen to the recordings after a model test. inOthers: this person has included them in another series,
-// asked at the same time or later: then they are not unused, and no 12 months run (unusedSince in worker.js).
-const otherSeries = (inOthers) => (inOthers ? [
-  "You have also included your recordings in another series of trainings, so that series may still use them. If you do not want "
-    + `that, take back your yes to it: ${trainingsPage}`,
-] : [unusedRule]);
-
-// For someone who did not say no to the model. tookBack: they took back their yes to "include me" for its series.
-const includedAgain = ({ tookBack, inOthers }) => [
-  ...(tookBack ? [
-    "You took back your yes to including your recordings, so a training that repeats this one does not use them.",
-    ...otherSeries(inOthers),
-    ...(inOthers ? [] : ["We count these months from your newest choice about your recordings."]),
-  ] : [
-    "Nothing changes for your recordings. A training that repeats this one may use them again without a new question, and "
-      + "we then ask you about the new model.",
-    `If you do not want that, take back your yes to including them: ${trainingsPage}`,
-  ]),
-  `You can delete your account at any time under My data: ${myData}`,
-];
-
-// The receipt of an answer to "include me". record: as stored (trainings.js). closesAt: when the question closes, or
-// null when it is closed: then the answer is a yes that was taken back.
-export function trainingReceipt(to, record, { closesAt }) {
+// The receipt of a choice about a series. record: as stored (trainings.js). undoUntil: until when an "out" can be undone,
+// or null when it cannot.
+export function trainingReceipt(to, record, { undoUntil = null } = {}) {
+  const out = record.choice === "out";
   return mail(to, RECEIPT, [
-    closesAt
-      ? `This is a receipt. On ${when(record.at)} you answered our question about a new series of trainings. Keep this `
-        + "e-mail: it is your own proof."
-      : `This is a receipt. On ${when(record.at)} you took back your yes to including your recordings in a series of `
-        + "trainings. Keep this e-mail: it is your own proof.",
+    out
+      ? `This is a receipt. On ${when(record.at)} you left your recordings out of a series of trainings. Keep this e-mail: it is `
+        + "your own proof."
+      : `This is a receipt. On ${when(record.at)} you undid your choice to leave your recordings out of a series of trainings. Keep `
+        + "this e-mail: it is your own proof.",
     "",
-    "YOUR ANSWER",
-    `- ${record.wording.answer}`,
+    "WHAT YOU CHOSE",
+    `- ${record.wording.choice}`,
     "",
     "WHAT WE TOLD YOU",
     ...list(record.wording.told),
-    ...(closesAt ? [
-      "",
-      "IF YOU CHANGE YOUR MIND",
-      `You can change your answer until ${when(closesAt)}: ${trainingsPage}`,
-      ...(record.answer === "in" ? [`After that you can still take back your yes at any time, on the same page. You do not have to `
-        + "delete your account."] : []),
-    ] : []),
+    ...(!out ? ["", "IF YOU CHANGE YOUR MIND", `You can leave your recordings out again at any time: ${trainingsPage}`]
+      : undoUntil ? ["", "IF YOU CHANGE YOUR MIND", `You can undo this before ${when(undoUntil)}: choose "Use my recordings" at ${trainingsPage}`]
+        : []),
   ]);
 }
+
+// For someone whose recordings are paused because of another model test than the one an e-mail is about.
+const pausedElsewhere = "We do not use your recordings at the moment, because you did not answer in time in another model test. You can "
+  + `tell us that we can use them again: ${testsPage}`;
+
+// For someone who did not say no to the model. leftOut: they left their recordings out of its series. paused: their
+// recordings are paused, because of another model test.
+const notRefused = ({ leftOut, paused }) => [
+  ...(paused ? [pausedElsewhere] : leftOut ? [
+    "You left your recordings out of the series of trainings of this model, so no training that repeats it uses them. Another "
+      + "series may use them: we e-mail you before each one, and you can leave them out.",
+  ] : [
+    "Nothing changes for your recordings. If we repeat the training of this model, we may use them again without a new notice. "
+      + "We then ask you about the new model.",
+    `If you do not want that, leave them out of this series: ${trainingsPage}`,
+  ]),
+  deleteAccount,
+];
 
 // Step 2: a model can be heard. closesAt: when this person's days end.
 export function testOpenMail(to, { closesAt }) {
@@ -218,37 +216,43 @@ const takeBack = [
     + "nobody can take back the copies that other people already have.",
 ];
 
-const recordingsAfterNo = (keep, { inOthers = false, silent = false } = {}) => [
+// paused: as for notRefused. Then a choice not made does not keep the recordings for ever, and no notice comes. The
+// choice to keep them ends the pause (pauseOf in answers.js).
+const recordingsAfterNo = (keep, { paused = false } = {}) => [
   "YOUR RECORDINGS",
-  ...(silent ? ["We had no answer from you in time, and that counts as no."] : []),
-  keep
-    ? "You chose to keep your recordings for later models."
-    : "You can choose what happens to your recordings: keep them for later models, or delete your account. If you do not "
-      + `choose, we keep them. You can choose here: ${testsPage}`,
-  "The series of trainings of this model does not use them again. Another series uses them only if you include them, and we ask "
-    + "you before each new one.",
-  ...otherSeries(inOthers),
-  `You can delete your account at any time under My data: ${myData}`,
+  keep ? "You chose to keep your recordings for later models."
+    : paused ? "You can choose what happens to your recordings: keep them for later models, which also tells us that we can use them "
+      + `again, or delete your account. You can choose here: ${testsPage}`
+      : "You can choose what happens to your recordings: keep them for later models, or delete your account. If you do not "
+        + `choose, we keep them. You can choose here: ${testsPage}`,
+  ...(paused ? ["If we repeat the training of this model, we do not use them.", pausedElsewhere]
+    : ["If we repeat the training of this model, we do not use them. Another series of trainings may use them: we e-mail you before "
+      + "each one, and you can leave them out."]),
+  deleteAccount,
 ];
 
+// The receipt of someone who said that we can use their recordings again. record: as stored (model-tests.js).
+export function useAgainReceipt(to, record) {
+  return mail(to, RECEIPT, [
+    `This is a receipt. On ${when(record.at)} you told us that we can use your recordings again. Keep this e-mail: it is your own `
+      + "proof.",
+    "",
+    "WHAT WE NOTED",
+    `- ${record.wording.answer}`,
+    `- ${record.wording.keep}`,
+    "",
+    "WHAT HAPPENS NOW",
+    "Other series of trainings may use your recordings. We e-mail you before each one, and you can leave them out. If we "
+      + "repeat the training of the model you did not answer about, we do not use them.",
+    deleteAccount,
+  ]);
+}
+
 // The receipt of an answer in step 2. record: as stored (model-tests.js). published: the model was published before
-// this answer. closesAt: when this person's days end, or null while the e-mail that starts them has not left. inOthers:
-// as for otherSeries.
-export function testReceipt(to, record, { published = false, closesAt = null, inOthers = false } = {}) {
+// this answer. closesAt: when this person's days end, or null while the e-mail that starts them has not left. paused: as
+// for notRefused, after this answer.
+export function testReceipt(to, record, { published = false, closesAt = null, paused = false } = {}) {
   const yes = record.answer === "yes";
-  if (record.unanswered) {
-    return mail(to, RECEIPT, [
-      `This is a receipt. On ${when(record.at)} you chose what happens to your recordings after the test of one model. Keep `
-        + "this e-mail: it is your own proof.",
-      "",
-      "WHAT WE NOTED",
-      `- ${record.wording.answer}`,
-      `- ${record.wording.keep}`,
-      `The model file has this checksum (SHA-256), which names it exactly: ${record.model_sha256}`,
-      "",
-      ...recordingsAfterNo(true, { inOthers }),
-    ]);
-  }
   return mail(to, RECEIPT, [
     `This is a receipt. On ${when(record.at)} you gave us this answer about one model. Keep this e-mail: it is your own proof.`,
     "",
@@ -261,6 +265,7 @@ export function testReceipt(to, record, { published = false, closesAt = null, in
       "WHAT HAPPENS NOW",
       "We publish this model only if everyone whose recordings trained it says yes, and not before everyone's days to "
         + "answer are over. We will write to you when it is decided.",
+      ...(paused ? ["", "YOUR RECORDINGS", "Your yes is about this model only.", pausedElsewhere] : []),
       "",
       ...takeBack,
       "",
@@ -276,26 +281,30 @@ export function testReceipt(to, record, { published = false, closesAt = null, in
         ? ["If you change your mind, you can still say yes until we close this test. After a no we wait at least 24 hours before we "
           + `close it, unless it ends for another reason. After ${when(closesAt)} you can no longer say yes.`] : []),
       "",
-      ...recordingsAfterNo(record.keep, { inOthers }),
+      ...recordingsAfterNo(record.keep, { paused }),
     ]),
   ]);
 }
 
 // The model will not be published: the same for everyone, whatever the reason. Only the part about their own
 // recordings follows what they did themselves. askedAt: when they were asked; said: "yes", "no" (also a yes taken back),
-// "silent" (their time ran out without an answer) or "early" (the test ended before their time was over, so that no
-// answer says nothing about them). tookBack, inOthers: as for includedAgain.
-export function testClosedMail(to, { askedAt, said, keep, tookBack = false, inOthers = false }) {
+// "silent" (their time ran out without an answer; paused is false if they have since said that we can use their
+// recordings again) or "early" (the test ended before their
+// time was over, so that no answer says nothing about them). leftOut, paused: as for notRefused.
+export function testClosedMail(to, { askedAt, said, keep, leftOut = false, paused = false }) {
   return mail(to, NEWS, [
-    `This model will not be published. It is the one we asked you about on ${dayUtc(askedAt)}. The test is over, and you do `
-      + "not have to do anything.",
+    `This model will not be published. It is the one we asked you about on ${dayUtc(askedAt)}. The test is over.`,
     "We may train another model. If your recordings are part of it, we will ask you again: an answer never counts for "
       + "another model.",
     "",
-    ...(said === "yes" ? ["YOUR RECORDINGS", "You said yes to this model.", ...includedAgain({ tookBack, inOthers })]
+    ...(said === "yes" ? ["YOUR RECORDINGS", "You said yes to this model.", ...notRefused({ leftOut, paused })]
       : said === "early" ? ["YOUR RECORDINGS", "The test ended before your time to answer was over. So it does not count as a no that you "
-        + "have not answered.", ...includedAgain({ tookBack, inOthers })]
-        : recordingsAfterNo(keep, { inOthers, silent: said === "silent" })),
+        + "have not answered.", ...notRefused({ leftOut, paused })]
+        : said === "silent" ? ["YOUR RECORDINGS", "We had no answer from you in time, and that counts as no.",
+          ...(paused ? [...PAUSED, `You can choose here: ${testsPage}`] : ["You told us that we can use your recordings again. Another "
+            + "series of trainings may use them: we e-mail you before each one, and you can leave them out. If we repeat the training "
+            + "of this model, we do not use them."]), deleteAccount]
+          : recordingsAfterNo(keep, { paused })),
   ]);
 }
 

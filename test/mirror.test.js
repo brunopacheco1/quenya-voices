@@ -283,6 +283,11 @@ test("mirror.js: run, check and restore say what they did, in numbers only", asy
   assert.equal((await run(new Bucket(), other, ["restore", "--check"])).line, "a restore would bring back: 0 objects. Model tests that would end "
     + "without a publication: 1, because an answer given after the last copy may be lost. Close them with the tool");
   assert.match((await run(new Bucket(), other, ["restore"])).line, /Model tests that ended without a publication: 1,/);
+  // and so does the notice of a series of trainings
+  const told = new Bucket();
+  for (const key of [`${A}/trainings/s1/mails.json`, `${B}/trainings/s1/mails.json`, `${B}/trainings/s2/mails.json`]) await told.put(`volunteers/${key}`, "x");
+  assert.match((await run(new Bucket(), told, ["restore", "--check"])).line, /^a restore would bring back: 0 objects\. Series of trainings whose notice would no longer count: 2, /);
+  assert.match((await run(new Bucket(), told, ["restore"])).line, /whose notice no longer counts: 2, .*For any later training, announce a new series$/);
   await assert.rejects(run(storage, copy, ["restore", "--lost-at", "yesterday"]), /usage/);
   await assert.rejects(run(fresh, copy, ["restore", "--chek"]), /Unknown option/);
   await assert.rejects(run(storage, copy, ["delete"]), /usage/);

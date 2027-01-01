@@ -1,0 +1,339 @@
+{
+  "_comment": "Whether someone's recordings are paused, case by case: no training uses them after a silence in a model test, until the person says that they can be used again. Two programs work it out: quenya-voices (pauseOf in src/answers.js) and Quenya-TTS (is_paused in quenya_tts/model_tests.py). Both test suites run this file, and both copies must be the same bytes. Each case holds what is stored about one person: erasure (erasures/<volunteer>.json), and for each model test invited (invited.json), mails (mails.json), answers (answers/*.json, in any order) and closed (model-tests/<test>-closed.json); null when the object is not there. now: when the tools look. paused_in_tools: only where the tools are stricter, because a record is missing or unclear. Only what the rule reads is there. All of it is invented.",
+  "cases": [
+    {
+      "name": "in no model test",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {}
+    },
+    {
+      "name": "silent in a model test until their time was over",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "silent, and nothing said for years",
+      "paused": true,
+      "now": "2030-01-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "Use my recordings again, after the silence",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-10T06:00:00.000Z", "keep": true, "unanswered": true}]}
+      }
+    },
+    {
+      "name": "a yes in another test after the silence does not end it",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "yes", "at": "2027-02-10T06:00:00.000Z", "keep": null}]}
+      }
+    },
+    {
+      "name": "a no in another test after the silence does not end it",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-10T06:00:00.000Z", "keep": null}]}
+      }
+    },
+    {
+      "name": "a yes taken back in another test after the silence does not end it",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "taken_back", "at": "2027-02-10T06:00:00.000Z", "keep": null}]}
+      }
+    },
+    {
+      "name": "several answers in another test, none with the choice to keep the recordings",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-05T06:00:00.000Z", "keep": null}, {"answer": "yes", "at": "2027-02-06T06:00:00.000Z", "keep": null}, {"answer": "taken_back", "at": "2027-02-07T06:00:00.000Z", "keep": null}]}
+      }
+    },
+    {
+      "name": "a no in another test, then the choice to keep the recordings",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-10T06:00:00.000Z", "keep": null}, {"answer": "no", "at": "2027-02-11T06:00:00.000Z", "keep": true}]}
+      }
+    },
+    {
+      "name": "a yes taken back in another test, then the choice to keep the recordings",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "yes", "at": "2027-01-25T06:00:00.000Z", "keep": null}, {"answer": "taken_back", "at": "2027-02-10T06:00:00.000Z", "keep": null}, {"answer": "taken_back", "at": "2027-02-11T06:00:00.000Z", "keep": true}]}
+      }
+    },
+    {
+      "name": "the no was before the silence, and the choice to keep the recordings after it",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-01-25T06:00:00.000Z", "keep": null}, {"answer": "no", "at": "2027-02-10T06:00:00.000Z", "keep": true}]}
+      }
+    },
+    {
+      "name": "the choice to keep the recordings was before the silence",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-01-25T06:00:00.000Z", "keep": null}, {"answer": "no", "at": "2027-01-26T06:00:00.000Z", "keep": true}]}
+      }
+    },
+    {
+      "name": "the choice to keep the recordings at the very moment the silence began",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-01T06:00:00.000Z", "keep": true}]}
+      }
+    },
+    {
+      "name": "the choice to keep the recordings, and a yes after it",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-10T06:00:00.000Z", "keep": true}, {"answer": "yes", "at": "2027-02-11T06:00:00.000Z", "keep": null}]}
+      }
+    },
+    {
+      "name": "a yes never says that the recordings can be used, whatever stands beside it",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "yes", "at": "2027-02-10T06:00:00.000Z", "keep": true}]}
+      }
+    },
+    {
+      "name": "only the value true is the choice to keep the recordings",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-10T06:00:00.000Z", "keep": "yes"}, {"answer": "no", "at": "2027-02-11T06:00:00.000Z", "keep": false}, {"answer": "no", "at": "2027-02-12T06:00:00.000Z", "keep": 1}]}
+      }
+    },
+    {
+      "name": "the choice to keep the recordings without a readable time",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "soon", "keep": true}]}
+      }
+    },
+    {
+      "name": "silent in two tests: Use my recordings again after both",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-20T06:00:00.000Z", "keep": true, "unanswered": true}]}
+      }
+    },
+    {
+      "name": "silent in two tests: Use my recordings again between them ends only the first",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-10T06:00:00.000Z", "keep": true, "unanswered": true}]},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "silent in two tests, and a no with the choice to keep the recordings in a third",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-20T06:00:00.000Z", "closes_at": "2027-02-19T06:00:00.000Z", "closed_at": "2027-02-19T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t3": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-03-10T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-25T06:00:00.000Z", "keep": true}]}
+      }
+    },
+    {
+      "name": "they answered in the test, with a no and no choice",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-01-10T06:00:00.000Z", "keep": null}]}
+      }
+    },
+    {
+      "name": "they answered in the test, with a yes",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "yes", "at": "2027-01-10T06:00:00.000Z", "keep": null}]}
+      }
+    },
+    {
+      "name": "the test ended before their own time was over",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-01-20T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "the tool closed the test before their own time was over",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-02T06:00:00.000Z"}, "closed": {"at": "2027-01-31T06:00:00.000Z"}, "answers": []}
+      }
+    },
+    {
+      "name": "the tool closed the test after their own time was over",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z"}, "closed": {"at": "2027-02-02T06:00:00.000Z"}, "answers": []}
+      }
+    },
+    {
+      "name": "the test is open and they still have time",
+      "paused": false,
+      "now": "2027-01-20T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "they were never asked",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "a restore left out the invitation, after the site had noted the end",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": null, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "a restore left out the invitation before the end: they could not answer any more",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": null, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z"}, "closed": {"at": "2027-02-02T06:00:00.000Z"}, "answers": []}
+      }
+    },
+    {
+      "name": "the silence is from before a deletion of the account",
+      "paused": false,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": {"erased_at": "2027-02-05T06:00:00.000Z"},
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "the choice to keep the recordings is from before a deletion of the account, and the silence from after it",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": {"erased_at": "2027-02-05T06:00:00.000Z"},
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-02-06T06:00:00.000Z", "closes_at": "2027-02-20T06:00:00.000Z", "closed_at": "2027-02-20T06:00:00.000Z"}, "closed": null, "answers": []},
+        "t2": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-03T06:00:00.000Z", "keep": true}]}
+      }
+    },
+    {
+      "name": "an answer from before a deletion of the account is none of theirs",
+      "paused": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": {"erased_at": "2027-02-05T06:00:00.000Z"},
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-02-06T06:00:00.000Z", "closes_at": "2027-02-20T06:00:00.000Z", "closed_at": "2027-02-20T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "2027-02-03T06:00:00.000Z", "keep": null}]}
+      }
+    },
+    {
+      "name": "their time is over and nobody noted the end of the test yet",
+      "paused": false,
+      "paused_in_tools": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "nothing says readably until when they had time",
+      "paused": false,
+      "paused_in_tools": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "soon", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": []}
+      }
+    },
+    {
+      "name": "an answer in the test without a readable time",
+      "paused": false,
+      "paused_in_tools": true,
+      "now": "2027-03-01T06:00:00.000Z",
+      "erasure": null,
+      "tests": {
+        "t1": {"invited": {"opened_at": "2027-01-01T06:00:00.000Z"}, "mails": {"opened_at": "2027-01-02T06:00:00.000Z", "closes_at": "2027-02-01T06:00:00.000Z", "closed_at": "2027-02-01T06:00:00.000Z"}, "closed": null, "answers": [{"answer": "no", "at": "soon", "keep": null}]}
+      }
+    }
+  ]
+}

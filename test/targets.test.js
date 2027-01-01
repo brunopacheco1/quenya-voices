@@ -35,6 +35,6 @@ test("the Progress page says what a training still waits for, and never that it 
   assert.equal(trainingText({ ...reached, earliest_training_at: "2027-03-20T12:00:00Z" }, now),
     "The minimum was reached on 1 February 2027. The first training starts no earlier than 20 March 2027.");
   assert.equal(trainingText({ ...reached, earliest_training_at: "2027-03-03T12:00:00Z" }, now),
-    "The minimum was reached on 1 February 2027, and the waiting time is over. Before a training starts, we ask each "
-    + "volunteer by e-mail whether to include their recordings.");
+    "The minimum was reached on 1 February 2027, and the waiting time is over. Before a new series of trainings "
+    + "starts, we tell each volunteer by e-mail, and they can leave their recordings out of it.");
 });
