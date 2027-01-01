@@ -11,10 +11,13 @@
 //   key                      print ERASURE_MARK_KEY for /etc/quenya-voices-mirror.env. It is derived from
 //                            STORAGE_KEY (so this one command needs the site's settings only) and lets the copy
 //                            check which accounts the site deleted, nothing else (src/storage.js).
-//   restore [--lost-at <time>] [--check]
+//   restore [--lost-at <time>] [--keep-tests] [--check]
 //                            bring back into the storage what the copy has and the storage lacks. With
 //                            --lost-at (for example 2026-12-07T10:00:00Z), what was already missing from the
-//                            storage before that time is left out: it was deleted on purpose.
+//                            storage before that time is left out: it was deleted on purpose. It also ends every
+//                            model test and every series of trainings without a published model, because a no or a
+//                            choice to leave may be lost. --keep-tests leaves those that are still in the storage
+//                            alone: only when you know that no answer and no choice is lost.
 //
 // If a run fails, if many objects have disappeared from the storage at once, or if an object named like the
 // record of a deleted account does not carry the site's mark, the admins (ADMINS) get an e-mail, when the site's
@@ -28,7 +31,7 @@ import { mailerFromEnvironment, tellAdmins as tell } from "./src/mail.js";
 import { mirror, restore } from "./src/mirror.js";
 import { erasureMarkKey, rawBucketFromEnvironment } from "./src/storage.js";
 
-const USAGE = "usage: mirror.js run | check | key | restore [--lost-at <time>] [--check]";
+const USAGE = "usage: mirror.js run | check | key | restore [--lost-at <time>] [--keep-tests] [--check]";
 
 const numbers = (result) => Object.entries(result).filter(([name]) => name !== "warning")
   .map(([name, value]) => `${name.replace(/_/g, " ")} ${value}`).join(", ");
@@ -46,19 +49,24 @@ export async function run(storage, copy, [command, ...rest], { markKey } = {}) {
   }
   if (command === "restore") {
     // strict: an option it does not know stops it (a mistyped --check must not start a real restore)
-    const { values: { check, "lost-at": time } } = parseArgs({
-      args: rest, options: { check: { type: "boolean", default: false }, "lost-at": { type: "string" } },
+    const { values: { check, "keep-tests": keepTests, "lost-at": time } } = parseArgs({
+      args: rest,
+      options: { check: { type: "boolean", default: false }, "keep-tests": { type: "boolean", default: false }, "lost-at": { type: "string" } },
     });
     const at = time === undefined ? null : Date.parse(time);
     if (Number.isNaN(at)) throw new Error(USAGE);
-    const result = await restore(storage, copy, { lostAt: at, check });
+    const result = await restore(storage, copy, { lostAt: at, check, keepTests });
+    const { tests_ended: tests = [], series_void: series = 0 } = result;
     return { line: `${check ? "a restore would bring back" : "brought back into the storage"}: ${result.restored} objects`
       + (result.left_out ? ` (${result.left_out} left out: deleted before the loss)` : "")
-      + (result.tests_ended ? `. Model tests that ${check ? "would end" : "ended"} without a publication: ${result.tests_ended}, `
-        + "because an answer given after the last copy may be lost. Close them with the tool" : "")
-      + (result.notices_void ? `. Series of trainings whose notice ${check ? "would no longer count" : "no longer counts"}: ${result.notices_void}, `
-        + "because someone may have left after the last copy. The site sends the notice again if there is time before the start. "
-        + "For any later training, announce a new series" : "") };
+      + (tests.length || series ? `. Without a published model, so they ${check ? "would end" : "ended"}: model tests ${tests.length}, `
+        + `series of trainings ${series}. An answer or a choice given after the last copy may be lost. `
+        + (tests.length ? `Close these tests with the tool: ${tests.join(", ")}. ` : "")
+        + (series ? "Announce a new series before the next training" : "The same models cannot be tested again") : "")
+      + (result.deleted ? `. Objects ${check ? "to delete" : "deleted"} from the storage for that: ${result.deleted}` : "")
+      + (result.deleted && check ? ". If you know that no answer and no choice is lost, add --keep-tests: then nothing is deleted" : "")
+      + (result.notes_left_out ? `. Lost notes of who got the notice of a series, left out: ${result.notes_left_out}. The site tells these `
+        + "people again if there is time before the start" : "") };
   }
   throw new Error(USAGE);
 }

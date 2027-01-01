@@ -39,15 +39,15 @@ export function stateText(test, when) {
   if (!test.can.listen) {
     return "This model cannot be heard at the moment, because something is wrong with its test. Your computer is fine. Please write to us.";
   }
+  // whoever said no before we asked: the e-mail that starts the days does not come any more
+  if (!closes && answer && answer !== "yes") return "You can still change your answer to yes until we close this test.";
   if (!closes) return "Your days to answer have not started yet. They start when our e-mail about this model has left.";
   if (over) return `Your time to answer ended on ${when(closes)}, your local time.`;
   if (answer === "yes") {
     return `Your time to answer ends on ${when(closes)}, your local time. You can take back your yes at any time, also after that.`;
   }
-  // never only the day their time ends: the test closes at the first daily step after the no is 24 hours old
   if (answer) {
-    return "You can still change your answer to yes until we close this test. After a no we wait at least 24 hours before we close it, "
-      + `unless it ends for another reason. After ${when(closes)}, your local time, you can no longer say yes.`;
+    return `You can still change your answer to yes until ${when(closes)}, your local time, unless the test ends before for another reason.`;
   }
   return `You can answer until ${when(closes)}, your local time. No answer counts as no.`;
 }
@@ -665,15 +665,14 @@ class Card {
     return form;
   }
 
-  // After a no: a yes is possible until their time is over, or until the test is closed.
+  // After a no: a yes is possible until their time is over (stateText says until when), unless the test ends before.
   changeToYes(wording) {
     const { pages } = this;
     const button = pages.button("Change my answer to yes", () => this.answer("yes"));
     button.setAttribute("aria-describedby", this.reason.id);
     this.yes = button;
     return pages.element("details", {}, pages.element("summary", { textContent: "I have changed my mind" }),
-      pages.element("p", { textContent: "You can still say yes until we close this test, or until your time is over. After a no we wait at least 24 hours "
-        + "before we close it, unless it ends for another reason. This is what you then say:" }),
+      pages.element("p", { textContent: "You can still say yes. This is what you then say:" }),
       pages.element("p", { textContent: wording.answers.yes }), this.reason, pages.element("div", { className: "controls" }, button));
   }
 

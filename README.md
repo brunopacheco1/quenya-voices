@@ -155,12 +155,14 @@ The rules promised on the site; the numbers are in `site.json`:
   `model_test_days` (30) to answer, counted from that e-mail, with two reminders, and no answer counts as no. For
   each day on which the daily step finds the test voice not ready, or a reading had failed through our fault,
   whoever has not answered gets one more day. One missing yes, a deleted account or an ended invitation (also after
-  a yes), and the model is not published. The test then closes for everyone; after a no the site waits until that no is
-  24 hours old, so that the person can still change it. The model may be trained again without the people who said no,
-  took back a yes or let their own time run out. Whoever still had time when the test closed stays in, and everyone
-  left is asked again: a yes never counts for another model. The model runs on a second private machine,
-  never on the web server (`src/voice.js` is the site's side of it), and neither the sentences nor the audio are
-  stored. A yes can be taken back at any time: before the publication that stops the model, after it the project
+  a yes), and the model is not published. A no does not end the test: it goes on for everyone until nobody has time
+  left, at most twice `model_test_days` after its opening, and until their own time is over whoever said no can change it
+  to yes. Nobody is told that somebody said no. A
+  deleted account or an ended invitation ends the test at once, and so does the tool (`close`). The model may be trained
+  again without the people who said no, took back a yes or let their own time run out. Whoever still had time when the
+  test ended stays in, and everyone left is asked again: a yes never counts for another model. The model runs on a second
+  private machine, never on the web server (`src/voice.js` is the site's side of it), and neither the sentences nor the
+  audio are stored. A yes can be taken back at any time: before the publication that stops the model, after it the project
   stops offering the model within one month.
 - **What is published**: nothing made with a model before the model. The model and audio made with it are published
   together, only with a yes from everyone in it, and not before everyone's `model_test_days` are over. They will be
@@ -317,21 +319,31 @@ sudo systemctl restart quenya-voices && sudo systemctl start quenya-voices-mirro
 
 Mind the order of the two files here, the other way round than for `check`: a restore writes to the first
 storage, so the site's own keys must win over a read-only key in the copy's file (the file read last wins). It
-copies back what the copy has and the storage lacks, and overwrites nothing. If only part was lost, add
-`--lost-at 2026-12-07T10:00:00Z` (when it happened): what volunteers had deleted before then is left out.
+copies back what the copy has and the storage lacks, overwrites nothing, and deletes only what the next paragraphs say.
+If only part was lost, add `--lost-at 2026-12-07T10:00:00Z` (when it happened): what volunteers had deleted before
+then is left out.
 What tied an e-mail address to an account and had left the storage before the loss is always left out (a change
 of address, a deleted account): it must not lead there again. One that the fault itself lost is tied again from
 the account's consent, at the next sign-in or the next daily clean-up.
 
-A model test whose model was not published ends with a restore, because a no given after the last copy may be lost. The
-command says how many (`Model tests that ended without a publication`): close each with `python -m
-quenya_tts.model_tests close`, and open a new test if you still want to publish. That someone left a
-series of trainings after the last copy may be lost too. So a restore leaves out the lost notes of who got a notice: these
-people no longer count as told, and a series that was announced before does not use their recordings. The command says how
-many series that are (`Series of trainings whose notice no longer counts`). The site sends the notice again if there are
-still `training_notice_minimum_days` (7) before the start. For any later training, also one that repeats an old series,
-announce a new series (`announce`). Do that also when only part of the storage was lost: a note that is still there counts,
-although a choice to leave may be gone.
+A no, a yes taken back or a choice to leave that came after the last copy may be lost, and nothing shows it. So a restore
+ends whatever could count without it, also when only part of the storage was lost:
+
+- **Every model test whose model was not published.** Lost invitations stay out, and those still in the storage are deleted
+  from it. Its outcome is then "no", for good. The command names those that were still open: close each with `python -m
+  quenya_tts.model_tests close`. The same model cannot be tested again: it takes a new series, a new training and a new test.
+- **Every series of trainings without a published model.** Its record (`trainings/<series>.json`) stays out, or is deleted
+  from the storage. The site sends no notice about it any more, and the tools refuse it. Announce a new series, with a new
+  name, before the next training (`announce`).
+
+The answers, the choices and the notes of who got a notice come back: they are proofs. Published models and their series
+stay as they are. `--check` says how many tests and series would end, and how many objects would be deleted from the
+storage for that. Nobody hears from the site that a test or a series ended this way: write to the volunteers yourself.
+
+For a small loss, such as a draft deleted by mistake, add `--keep-tests`: then a restore deletes nothing from the storage,
+and the tests and series there go on. Use it only if you know that no answer and no choice can be gone. Lost invitations and
+records of series still stay out. So do lost notes of who got the notice of a series that goes on: the site tells these
+people again if there are still `training_notice_minimum_days` (7) before the start.
 
 Everyone signs in again afterwards (sign-ins are not copied). Try a restore once, into an empty test bucket,
 before you need it.
@@ -342,6 +354,10 @@ What the copy cannot do:
   a restore. Volunteers who asked for erasure by e-mail in those hours must be erased again (`admin.js erase`),
   and an address changed in those hours must be changed again (`admin.js address`);
   one who used *Delete my account* in those hours cannot be known.
+- It does not know that someone took back a yes to a published model in those hours. The admins got an e-mail about it at
+  once, which names nobody: take that model down all the same.
+- It does not know about a model that was published in those hours, if the note of it is lost too: its test ends like the
+  others. Nobody can take back a yes to it on the site then: they must write to you.
 - An object overwritten with something wrong is copied like any change: there are no old versions, on purpose.
 - It does not replace the copy of `STORAGE_KEY` in your password manager: without that key the storage and its
   copy are both unreadable.

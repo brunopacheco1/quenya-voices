@@ -251,9 +251,9 @@ export function useAgainReceipt(to, record) {
 }
 
 // The receipt of an answer in step 2. record: as stored (model-tests.js). published: the model was published before
-// this answer. closesAt: when this person's days end, or null while the e-mail that starts them has not left. paused: as
-// for notRefused, after this answer.
-export function testReceipt(to, record, { published = false, closesAt = null, paused = false } = {}) {
+// this answer. canChange: whether this person can still change a no to yes; closesAt: until when, or nothing
+// while the e-mail that starts their days has not left. paused: as for notRefused, after this answer.
+export function testReceipt(to, record, { published = false, canChange = false, closesAt = null, paused = false } = {}) {
   const yes = record.answer === "yes";
   return mail(to, RECEIPT, [
     `This is a receipt. On ${when(record.at)} you gave us this answer about one model. Keep this e-mail: it is your own proof.`,
@@ -279,9 +279,8 @@ export function testReceipt(to, record, { published = false, closesAt = null, pa
         ? "This model was already published. We stop offering it within one month. Audio we published with it stays "
           + "published, and nobody can take back the copies that other people already have."
         : "With this answer we do not publish this model. We tell no other volunteer what you answered.",
-      ...(!published && closesAt && Date.parse(closesAt) > Date.parse(record.at)
-        ? ["If you change your mind, you can still say yes until we close this test. After a no we wait at least 24 hours before we "
-          + `close it, unless it ends for another reason. After ${when(closesAt)} you can no longer say yes.`] : []),
+      ...(canChange ? [`If you change your mind, you can still say yes until ${closesAt
+        ? `${when(closesAt)}, unless the test ends before for another reason` : "we close this test"}.`] : []),
       "",
       ...recordingsAfterNo(record.keep, { paused }),
     ]),

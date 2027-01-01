@@ -25,7 +25,7 @@
 // Both need a consent that stands (standingConsent), not the current terms.
 
 import {
-  addressOf, answersKept, error, forEach, formOf, invitationEnded, json, newestAnswer, pauseOf, sendAnswerReceipt, standingConsent,
+  addressOf, answersKept, endOf, error, forEach, formOf, invitationEnded, json, newestAnswer, pauseOf, sendAnswerReceipt, standingConsent,
   storeAnswer, testsOf, validName,
 } from "./answers.js";
 import { oneAtATime } from "./background.js";
@@ -192,6 +192,10 @@ export async function handleTrainings(request, env, who, rest, now = Date.now())
 const needsTerms = (consent) => consent.accepted?.train_and_test !== true
   || String(consent.consent_version) < site.consent_minimum_version;
 
+// Whether someone gave no answer in their time, in a model test that is not over yet.
+const isSilentSoFar = ({ invited, mails, closed, answers }, now) => Boolean(invited) && !answers.length && endOf(mails, closed) === null
+  && Date.parse(mails?.closes_at) <= now;
+
 // The daily step: one e-mail about each series to everyone with accepted recordings who can sign in, whose recordings
 // are not paused, and who has not left them out already. Nobody hears of it later than training_notice_minimum_days
 // before the start: then the series does not use their recordings. The e-mail is noted once the mail server has taken it,
@@ -212,7 +216,9 @@ export async function sendTrainingMails(env, now = Date.now()) {
       const erasure = await erasureOf(env, volunteer);
       const notified = ownSeries(kept, training.series).mails?.notified_at;
       if ((notified && isAfter(erasure, notified)) || isOut(choiceOf(kept, training.series, training, erasure))) return;
-      if (pauseOf(await testsOf(env, volunteer, kept))) return;
+      const tests = await testsOf(env, volunteer, kept);
+      // nor whoever let their time run out in a test that is still open for others: the pause is noted when it ends
+      if (pauseOf(tests) || tests.some((test) => isSilentSoFar(test, now))) return;
       const to = await addressOf(env, volunteer, consent);
       if (!(await isInvited(env, to))) return; // cannot sign in
       await env.sendMail(trainingNotice(to, { startsAt: training.starts_at, needsTerms: needsTerms(consent) }));

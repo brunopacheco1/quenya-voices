@@ -70,7 +70,8 @@ SPDX-License-Identifier: Apache-2.0
             the storage keeps what was deleted this way for up to {{backup_keep_days}} more days, in case it was deleted
             by a fault. Submitted and accepted recordings: until you withdraw your consent, or your account is
             deleted because nobody used it (see the row above) or because your recordings stayed unused for
-            {{unused_recordings_months}} months (see <i>When recordings are used</i> below).</td></tr>
+            {{unused_recordings_months}} months (see <i>When recordings are used</i> below). Once a year we check whether the
+            project still needs the recordings. If it does not, we tell you and delete them.</td></tr>
           <tr><td>Trained models that learned from your recordings and are not published</td><td>To make audio with
             them: for the two automatic checks, for our own listening checks, and for step 2, in which you and the
             other volunteers whose recordings trained the model hear it. We never publish this audio. The
@@ -165,7 +166,8 @@ SPDX-License-Identifier: Apache-2.0
       <li>they are not paused because you did not answer in a model test (see below), and you can still sign in.</li>
     </ul>
     <p><b>The notice.</b> We send it about {{training_notice_days}} days before a new series of trainings. It asks you for
-      nothing: training rests on what you agreed to in step 1. A series is a training and, if its model is not published, the
+      nothing: training rests on what you agreed to in step 1, which covers every later series too, also after a model is
+      published, until you withdraw. A series is a training and, if its model is not published, the
       trainings that repeat it with fewer people: for those we send no new notice. Nobody who got the notice later than
       {{training_notice_minimum_days}} days before the start is in the series.</p>
     <p><b>You can leave your recordings out of a series</b> at any time, also after it has started, without deleting your
@@ -214,11 +216,13 @@ SPDX-License-Identifier: Apache-2.0
       e-mail has left. For each day on which the site finds that the model cannot be heard, through a fault on our
       side, you get one more day if you have not answered yet. We remind you twice before your time ends. No answer
       counts as no. Please do not type names of real people, or anything private.</p>
-    <p>You can change your answer: from yes at any time (see below), and from no to yes until we close the test or
-      your time is over. After a no we wait at least 24 hours before we close it, unless it ends for another reason. A
-      closed test is never opened again.</p>
+    <p>You can change your answer: from yes at any time (see below), and from no to yes until your time is over. A no does
+      not end the test: everyone keeps their time to listen and to answer. It ends sooner only if the account of someone in
+      it is deleted, if someone in it can no longer sign in because we ended their invitation, or if we close it for another
+      reason. A closed test is never opened again.</p>
     <p><b>If someone says no or does not answer</b>, that model is not published. We tell the others only that it
-      will not be published, not who or how many did not say yes. While a test is open, the site tells us by e-mail
+      will not be published, not who or how many did not say yes. We who run the site can look up what you answered, but you
+      never have to explain it. While a test is open, the site tells us by e-mail
       how many people have not answered: the number, not who. We may train again without the recordings of those who
       said no, took back their yes or let their time run out, and then ask everyone who is left again: a yes never
       counts for another model. If the test ended before your own time was over, it does not count as a no that you

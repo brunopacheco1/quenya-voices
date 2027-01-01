@@ -783,13 +783,15 @@ test("a change of address: the answers stay with the account, and what follows g
   assert.equal(await outcome("t1"), "open");
   assert.equal((await as("anna")("/api/model-tests/t1/answer", { answer: "taken_back" })).status, 201);
   assert.deepEqual(to(await outbox()), ["anna@example.org"]);
-  await sendModelTestMails(env, day(3));
+  for (const n of [15, 24]) await sendModelTestMails(env, day(n));
+  await outbox();
+  await sendModelTestMails(env, day(31));
   assert.deepEqual(to(await outbox()), ["anna@example.org", "bea@example.org", "cis@example.org"]);
   assert.deepEqual((await (await as("ana")("/api/model-tests")).json()).tests, [], "the old address starts as someone new");
 });
 
 test("a restore never brings back a yes: a no given after the last copy may be lost", async (t) => {
-  const { env, at, as, open, publish, outcome, outbox, answer } = await setup(t, { voice: true });
+  const { env, at, get, as, open, publish, outcome, outbox, answer, place } = await setup(t, { voice: true });
   for (const id of ["t1", "t2"]) await open(id, 0);
   await sendModelTestMails(env);
   for (const id of ["t1", "t2"]) {
@@ -798,39 +800,97 @@ test("a restore never brings back a yes: a no given after the last copy may be l
       await answer(name, id, "yes");
     }
   }
-  at(31);
-  await publish("t2", 31);
+  at(29);
   const copy = new Bucket();
+  await publish("t2", 29);
   await mirror(env.TAKES, copy, { markKey: await erasureMarkKey(env) });
+  const answers = env.TAKES.keys(place("bea", "model-tests/t1/answers/"));
   assert.equal(await answer("bea", "t1", "taken_back"), 201);
   await outbox();
-  env.TAKES = new Bucket(); // the storage is lost, with that answer
-  const looked = await restore(env.TAKES, copy, { check: true });
-  assert.equal(looked.tests_ended, 1);
-  assert.deepEqual(await restore(env.TAKES, copy), looked);
+  at(31);
+  const whole = env.TAKES;
   assert.equal(await outcome("t1"), "no");
-  assert.equal(await outcome("t2"), "yes", "a published one comes back whole");
-  const shown = (await (await as("ana")("/api/model-tests")).json()).tests;
-  assert.deepEqual(shown.map((one) => [one.test, one.can.take_back]), [["t2", true]]);
-  const kept = (await (await as("ana")("/api/me/export")).json()).model_tests.find((one) => one.test === "t1");
-  assert.deepEqual(kept.answers.map((one) => one.answer), ["yes"], "her answer is still hers to see");
-  await assert.rejects(sendModelTestMails(env), (err) => /nobody who was invited to the model test "t1" is found any more/.test(err.code));
+
+  // part of the storage is lost, with that answer: the invitations are still there, and the yes before it counts again
+  const partly = () => {
+    env.TAKES = new Bucket();
+    env.TAKES.objects = new Map([...whole.objects].filter(([key]) => !key.startsWith(place("bea", "model-tests/t1/answers/")) || answers.includes(key)));
+  };
+  partly();
+  assert.equal(await outcome("t1"), "yes", "nothing shows that an answer is gone");
+  await restore(env.TAKES, copy, { keepTests: true });
+  assert.equal(await outcome("t1"), "yes", "with --keep-tests the maintainer answers for it");
+  assert.equal((await restore(env.TAKES, copy, { check: true })).deleted, 3);
+  assert.equal(await outcome("t1"), "yes", "--check changes nothing");
+
+  for (const lose of [partly, () => { env.TAKES = new Bucket(); }]) {
+    lose();
+    const looked = await restore(env.TAKES, copy, { check: true });
+    assert.deepEqual(looked.tests_ended, ["t1"]);
+    assert.deepEqual(await restore(env.TAKES, copy), looked);
+    assert.equal(await outcome("t1"), "no");
+    assert.equal(await outcome("t2"), "yes", "a published one stays whole");
+    const shown = (await (await as("ana")("/api/model-tests")).json()).tests;
+    assert.deepEqual(shown.map((one) => [one.test, one.can.take_back]), [["t2", true]]);
+    assert.equal(await answer("bea", "t1", "yes"), 404, "nobody can say yes to it any more");
+    const kept = (await (await as("ana")("/api/me/export")).json()).model_tests.find((one) => one.test === "t1");
+    assert.deepEqual(kept.answers.map((one) => one.answer), ["yes"], "her answer is still hers to see");
+    await assert.rejects(sendModelTestMails(env), (err) => /nobody who was invited to the model test "t1" is found any more/.test(err.code));
+    await outbox();
+  }
+  // and the proof that is kept when she deletes her account has it
+  assert.equal((await as("ana")("/api/me", { confirm: "delete" }, "DELETE")).status, 200);
+  const proof = (await get(`erasures/${PEOPLE.ana}.json`)).consent.model_tests;
+  assert.deepEqual(proof.map((one) => [one.test, one.answers.map((said) => said.answer)]), [["t1", ["yes"]], ["t2", ["yes"]]]);
 });
 
 test("after a restore nobody counts as told of a series: that someone left it after the last copy may be lost", async (t) => {
-  const { env, at, get, place, announce, outbox, choose } = await setup(t);
+  const { env, at, get, as, place, announce, outbox, choose } = await setup(t);
   await announce("s1", 0, 14);
   await tidy(env);
   assert.equal(await choose("bea", "s1", "out"), 201);
   const copy = new Bucket();
   await mirror(env.TAKES, copy, { markKey: await erasureMarkKey(env) });
+  const before = new Set(env.TAKES.keys());
   at(1);
   assert.equal(await choose("ana", "s1", "out"), 201);
   await outbox();
-  env.TAKES = new Bucket(); // the storage is lost, and with it that ana left
-  assert.equal((await restore(env.TAKES, copy)).notices_void, 1);
-  for (const name of Object.keys(PEOPLE)) assert.equal(await get(place(name, "trainings/s1/mails.json")), null, name);
-  // there is time before the start: the notice goes out again, and not to bea, whose choice came back
-  await tidy(env);
-  assert.deepEqual(to((await outbox()).filter((mail) => /This is a notice/.test(mail.text))), ["ana@example.org", "cis@example.org"]);
+  const whole = env.TAKES;
+  const seriesOf = async (name) => (await (await as(name)("/api/trainings")).json()).trainings;
+
+  // part of the storage is lost, and with it that ana left: the notice and the series are still there
+  const partly = () => {
+    env.TAKES = new Bucket();
+    env.TAKES.objects = new Map([...whole.objects].filter(([key]) => !key.startsWith(place("ana", "trainings/")) || before.has(key)));
+  };
+  partly();
+  assert.equal((await seriesOf("ana"))[0].left_out, false, "nothing shows that a choice is gone");
+  await restore(env.TAKES, copy, { keepTests: true });
+  assert.ok(await get("trainings/s1.json"), "with --keep-tests the maintainer answers for it");
+
+  for (const lose of [partly, () => { env.TAKES = new Bucket(); }]) {
+    lose();
+    assert.equal((await restore(env.TAKES, copy)).series_void, 1);
+    assert.equal(await get("trainings/s1.json"), null);
+    // nobody is told of it, nobody sees it, and there is nothing to choose: no training can use it (read_series in the tool)
+    assert.deepEqual(await tidy(env), []);
+    assert.deepEqual(await outbox(), []);
+    for (const name of Object.keys(PEOPLE)) {
+      assert.deepEqual(await seriesOf(name), [], name);
+      assert.ok((await get(place(name, "trainings/s1/mails.json"))).notified_at, "what was sent is still on record");
+    }
+    assert.equal(await choose("ana", "s1", "out"), 404);
+    assert.match(await run(env, ["leave-out", address("ana")]), /No series of trainings that could use their recordings is running or planned/);
+    // what bea chose is still hers to see
+    const data = await (await as("bea")("/api/me/export")).json();
+    assert.deepEqual(data.trainings.map((one) => [one.series, one.choices.map((said) => said.choice)]), [["s1", ["out"]]]);
+  }
+  // a new series starts afresh, for everyone
+  at(2);
+  await announce("s2", 2, 16);
+  assert.deepEqual(await tidy(env), []);
+  assert.deepEqual(to(await outbox()), Object.keys(PEOPLE).map(address));
+  // deleting an account takes the choices with it
+  assert.equal((await as("bea")("/api/me", { confirm: "delete" }, "DELETE")).status, 200);
+  assert.deepEqual(env.TAKES.keys(place("bea")), []);
 });
