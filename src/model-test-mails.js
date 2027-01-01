@@ -35,7 +35,7 @@ export const TRAINING_NOTICE = [
   "We have planned a new series of trainings. It may use your recordings that a reviewer accepted. You do not have to do "
     + "anything.",
   "A series is one training and, if its model is not published, the trainings that repeat it with fewer people. For those "
-    + "we send no new notice.",
+    + "we send no new notice. There is only one series at a time: a new one ends the one before.",
   "The training rests on what you agreed to in step 1. This notice is not about publishing. Before we publish a model that learned "
     + "from your recordings, you hear it and say yes or no to it in step 2.",
   "If you do not want your recordings in this series, leave them out. You can do that now or at any time later, without "
@@ -170,11 +170,14 @@ const pausedElsewhere = "We do not use your recordings at the moment, because yo
   + `tell us that we can use them again: ${testsPage}`;
 
 // For someone who did not say no to the model. leftOut: they left their recordings out of its series. paused: their
-// recordings are paused, because of another model test.
-const notRefused = ({ leftOut, paused }) => [
+// recordings are paused, because of another model test. replaced: a newer series was announced, so this one is over.
+const notRefused = ({ leftOut, paused, replaced }) => [
   ...(paused ? [pausedElsewhere] : leftOut ? [
     "You left your recordings out of the series of trainings of this model, so no training that repeats it uses them. Another "
       + "series may use them: we e-mail you before each one, and you can leave them out.",
+  ] : replaced ? [
+    "We do not repeat the training of this model. Another series of trainings may use your recordings: we e-mail you before each one, "
+      + "and you can leave them out.",
   ] : [
     "Nothing changes for your recordings. If we repeat the training of this model, we may use them again without a new notice. "
       + "We then ask you about the new model.",
@@ -291,16 +294,16 @@ export function testReceipt(to, record, { published = false, canChange = false, 
 // recordings follows what they did themselves. askedAt: when they were asked; said: "yes", "no" (also a yes taken back),
 // "silent" (their time ran out without an answer; paused is false if they have since said that we can use their
 // recordings again) or "early" (the test ended before their
-// time was over, so that no answer says nothing about them). leftOut, paused: as for notRefused.
-export function testClosedMail(to, { askedAt, said, keep, leftOut = false, paused = false }) {
+// time was over, so that no answer says nothing about them). leftOut, paused, replaced: as for notRefused.
+export function testClosedMail(to, { askedAt, said, keep, leftOut = false, paused = false, replaced = false }) {
   return mail(to, NEWS, [
     `This model will not be published. It is the one we asked you about on ${dayUtc(askedAt)}. The test is over.`,
     "We may train another model. If your recordings are part of it, we will ask you again: an answer never counts for "
       + "another model.",
     "",
-    ...(said === "yes" ? ["YOUR RECORDINGS", "You said yes to this model.", ...notRefused({ leftOut, paused })]
+    ...(said === "yes" ? ["YOUR RECORDINGS", "You said yes to this model.", ...notRefused({ leftOut, paused, replaced })]
       : said === "early" ? ["YOUR RECORDINGS", "The test ended before your time to answer was over. So it does not count as a no that you "
-        + "have not answered.", ...notRefused({ leftOut, paused })]
+        + "have not answered.", ...notRefused({ leftOut, paused, replaced })]
         : said === "silent" ? ["YOUR RECORDINGS", "We had no answer from you in time, and that counts as no.",
           ...(paused ? [...PAUSED, `You can choose here: ${testsPage}`] : ["You told us that we can use your recordings again. Another "
             + "series of trainings may use them: we e-mail you before each one, and you can leave them out. If we repeat the training "

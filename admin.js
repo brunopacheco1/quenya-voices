@@ -39,8 +39,8 @@
 // a name it lists what they said yes to; <test> is the name of a model test. The yes is over at once, and cannot be given
 // again here. It e-mails the receipt that the site sends; --no-receipt as for erase. The site need not be stopped. If the
 // model was published already, every admin is e-mailed the day by which it must go.
-// leave-out is for someone who asks by e-mail to leave their recordings out of a training. Without a name it takes the newest
-// series that was announced and is not over for them; an older one that may still be repeated needs its name. It counts for
+// leave-out is for someone who asks by e-mail to leave their recordings out of a training. It takes the series
+// that was announced last, if it is not over for them: there is only one at a time. With a name it refuses any other. It counts for
 // every training of that series that is prepared afterwards. It e-mails a receipt too. A yes to a model
 // that is trained already stands: if they want to take that back too, use take-back.
 // address is for someone who asked by e-mail, from the address their account has, to use another one: a change
@@ -176,7 +176,8 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
     const volunteer = await findVolunteer(env, email);
     if (!volunteer) return `${email}: nothing was changed. There is no account with this address.`;
     const running = await seriesToLeave(env, volunteer);
-    const name = rest.find((argument) => !argument.startsWith("-")) || running[0]?.series;
+    const last = running[0]?.series;
+    const name = rest.find((argument) => !argument.startsWith("-")) || last;
     if (!name) {
       return `${email}: nothing was changed. No series of trainings that could use their recordings is running or planned. Before the next one `
         + "they get a notice by e-mail. If they cannot sign in then, run this again once it is announced.";
@@ -184,15 +185,15 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
     if (!rest.includes("--yes")) {
       return `${email}: ${running.map((one) => `series ${one.series}, from ${one.starts_at}${one.left_out ? ", left already" : ""}`).join("; ")
         || "no series that could use their recordings is running or planned"}.\n`
-        + `Nothing was changed. To leave their recordings out of the series ${name}, add --yes. For another one, give its name.`;
+        + `Nothing was changed. ${name === last ? `To leave their recordings out of the series ${name}, add --yes.`
+          : `The series ${name} is over, or there is none of that name.`}`;
     }
     const done = await oneAtATime(`volunteer:${volunteer}`, () => leaveOut(env, { volunteer, email }, name));
     if (done.refusal) return `${email}: nothing was changed. ${done.refusal[1]}`;
     if (!done.isNew) return `${email}: nothing was changed. Their recordings are left out of the series ${name} already.`;
-    const others = running.filter((one) => one.series !== name && !one.left_out).map((one) => one.series);
     return withReceipt(env, rest, `${email}: their recordings are left out of the series ${name}. No training of it that is prepared from `
       + "now on uses them; one that had already fetched them may still finish. This is for that series only: before the next one "
-      + `they get a new notice.${others.length ? ` They have not left these, which are not over: ${others.join(", ")}.` : ""}`, done.receipt);
+      + "they get a new notice.", done.receipt);
   }
 
   if (command === "export") {

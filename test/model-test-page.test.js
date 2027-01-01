@@ -50,7 +50,8 @@ test("what happens to the recordings after a test: true also for someone who lef
   assert.match(other({}), /^Nothing changes for your recordings\. If we repeat the training of this model, we may use them again/);
   assert.match(other({ left_out: true }), /^You left your recordings out.* no training that repeats it uses them/);
   assert.match(other({ paused: true }), /^At the moment no training uses your recordings/);
-  assert.doesNotMatch(other({ left_out: true }) + other({ paused: true }), /we may use them again without/);
+  assert.match(other({ replaced: true }), /^We do not repeat the training of this model\. Another series of trainings may use your recordings/);
+  assert.doesNotMatch(other({ replaced: true }) + other({ left_out: true }) + other({ paused: true }), /we may use them again without/);
 });
 
 test("which model tests wait for an answer: the one that closes soonest first, and the words for it", () => {

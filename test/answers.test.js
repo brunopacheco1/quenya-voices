@@ -641,7 +641,7 @@ test("admin.js leave-out: for someone who asks by e-mail, out of one series, and
   await announce("s2", 18, 32);
   await announce("s3", 25, 39); // not announced yet
   await outbox();
-  assert.match(await run(env, ["leave-out", address("ana")]), /: series s2, from 2027-02-05T\S+; series s1, from 2027-01-18T\S+\.\nNothing was changed\. .* series s2, add --yes/);
+  assert.match(await run(env, ["leave-out", address("ana")]), /: series s2, from 2027-02-05T\S+\.\nNothing was changed\. .* series s2, add --yes/);
   assert.match(await run(env, ["leave-out", "nobody@example.org", "--yes"]), /There is no account with this address/);
   await assert.rejects(run(env, ["leave-out", address("ana"), "s1", "s2", "--yes"]), /has no option s2/);
   for (const name of ["s3", "s9"]) assert.match(await run(env, ["leave-out", address("ana"), name, "--yes"]), /nothing was changed\. There is no such series/);
@@ -650,21 +650,23 @@ test("admin.js leave-out: for someone who asks by e-mail, out of one series, and
 
   // she cannot sign in any more, and asks by e-mail
   await changeInvite(env, address("ana"), false);
-  assert.match(await run(env, ["leave-out", address("ana"), "--yes"]), /left out of the series s2\. .*This is for that series only.* not over: s1\. A receipt was e-mailed to them\.$/);
+  assert.match(await run(env, ["leave-out", address("ana"), "--yes"]), /left out of the series s2\. .*This is for that series only: before the next one they get a new notice\. A receipt was e-mailed to them\.$/);
   const mails = await outbox();
   assert.deepEqual(to(mails), ["ana@example.org"], "one receipt");
   assert.match(mails[0].text, /you left your recordings out of a series of trainings/);
   assert.equal(stored().length, 1);
   assert.equal((await readJson(env, stored()[0])).choice, "out");
   const { trainings } = await (await as("ana")("/api/trainings")).json();
-  assert.deepEqual(trainings.map((one) => [one.series, one.left_out]), [["s2", true], ["s1", false]]);
+  assert.deepEqual(trainings.map((one) => [one.series, one.left_out]), [["s2", true]], "only the last one");
   assert.equal((await (await as("ana")("/api/model-tests")).json()).tests[0].answer, "yes", "the yes to the model stands");
   assert.match(await run(env, ["leave-out", address("ana"), "--yes"]), /nothing was changed\. Their recordings are left out of the series s2 already/);
   assert.match(await run(env, ["leave-out", address("bea"), "--yes", "--no-receipt"]), /No receipt was sent: tell them yourself\.$/);
   assert.deepEqual(await outbox(), []);
-  // the older series may still be repeated
-  assert.match(await run(env, ["leave-out", address("ana"), "s1", "--yes"]), /left out of the series s1\. /);
-  assert.equal((await (await as("ana")("/api/trainings")).json()).trainings.every((one) => one.left_out), true);
+  // there is only one series at a time: the one before is over
+  for (const name of ["s1", "nonsense"]) {
+    assert.match(await run(env, ["leave-out", address("cis"), name]), new RegExp(`series s2, .*\\nNothing was changed\\. The series ${name} is over, or there is none of that name\\.$`));
+  }
+  assert.match(await run(env, ["leave-out", address("cis"), "s1", "--yes"]), /nothing was changed\. This series of trainings is over, because we planned a newer one\./);
 });
 
 test("admin.js leave-out: never a series that is over, and then no receipt either", async (t) => {

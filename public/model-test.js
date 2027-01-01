@@ -85,12 +85,17 @@ export function afterNoTexts(test) {
   ];
 }
 
-// The same for someone who did not say no: their recordings stay part of the series, unless they left them out of it.
+// The same for someone who did not say no: their recordings stay part of the series, unless they left them out of it or a
+// newer series ended it.
 export function notRefusedTexts(test) {
   if (test.paused) return [PAUSED];
   if (test.left_out) {
     return ["You left your recordings out of the series of trainings of this model, so no training that repeats it uses them. Another series "
       + "may use them: we e-mail you before each one, and you can leave them out."];
+  }
+  if (test.replaced) {
+    return ["We do not repeat the training of this model. Another series of trainings may use your recordings: we e-mail you before each one, "
+      + "and you can leave them out."];
   }
   return ["Nothing changes for your recordings. If we repeat the training of this model, we may use them again without a new notice. We "
     + "then ask you about the new model. If you do not want that, leave them out under “Next training”."];
@@ -624,7 +629,7 @@ class Card {
   // What happens to the recordings of someone who did not say no.
   notRefused() {
     const { pages, test } = this;
-    return [...pages.paragraphs(notRefusedTexts(test)), ...(test.left_out || test.paused ? [] : [
+    return [...pages.paragraphs(notRefusedTexts(test)), ...(test.left_out || test.paused || test.replaced ? [] : [
       pages.element("div", { className: "controls" }, pages.button("Go to “Next training”", () => pages.nextTraining()))])];
   }
 

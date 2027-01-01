@@ -7,8 +7,9 @@
 // quenya_tts.model_tests announce) and reads what people chose; this file sends the notice and keeps the choices. One
 // writer for each object, and a choice is never overwritten:
 //
-//   trainings/<series>.json                               the tool: {series, opened_at, starts_at}. Nothing of the
-//                                                         series is trained before starts_at
+//   trainings/<series>.json                               the tool: {series, opened_at, starts_at}, and ended_at once
+//                                                         another series was announced. Nothing of the series is
+//                                                         trained before starts_at
 //   volunteers/<volunteer>/trainings/<series>/<stamp>.json   the site: {choice: "out" | "in", at, wording}; the
 //                                                         newest counts
 //   volunteers/<volunteer>/trainings/<series>/mails.json  the site's daily step: {notified_at}
@@ -19,8 +20,12 @@
 // after the start: no training prepared after it uses them, in this series or when it is repeated. It says nothing
 // about other series. An "in" only undoes an "out", and only before the start.
 //
+// There is only one series at a time: the one announced last (lastOf; why_over in the tool). Every other one is over, and its
+// record says so, so that it does not come back when that of the newer one is lost. The tool refuses to announce one while
+// a model test is open.
+//
 // API, for whoever is signed in (worker.js passes these on to handleTrainings):
-//   GET  /api/trainings            the series this person got a notice of, newest first, while they can still matter
+//   GET  /api/trainings            the series this person got a notice of, in a list, while it can still matter
 //   POST /api/trainings/<series>   {choice: "out" | "in"}; e-mails a receipt
 // Both need a consent that stands (standingConsent), not the current terms.
 
@@ -50,14 +55,15 @@ async function readTraining(env, series) {
 const isAnnounced = (training, now) => Date.parse(training.opened_at) <= now;
 const hasStarted = (training, now) => Date.parse(training.starts_at) <= now;
 
-// Every series that was announced, newest first: {trainings, unclear: how many records cannot be used}. One that cannot
-// be read is unclear too: it does not keep people from the others.
+// Every series that was announced, newest first: {trainings, unclear: the names of the records that cannot be used}. Only
+// one counts (lastOf). One that cannot be read is unclear too: it does not keep people from the others.
 async function allTrainings(env, now) {
   const names = (await listAll(env, "trainings/")).map(({ key }) => /^trainings\/([^/]+)\.json$/.exec(key)?.[1]).filter(Boolean);
   const read = await Promise.all(names.map((name) => readTraining(env, name).catch(() => null)));
   return {
-    trainings: read.filter((training) => training && isAnnounced(training, now)).sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at)),
-    unclear: read.filter((training) => !training).length,
+    trainings: read.filter((training) => training && isAnnounced(training, now))
+      .sort((a, b) => Date.parse(b.opened_at) - Date.parse(a.opened_at) || (a.series < b.series ? 1 : -1)),
+    unclear: names.filter((_, i) => !read[i]),
   };
 }
 
@@ -76,6 +82,15 @@ const isOut = (choice) => choice !== null && choice.choice !== "in";
 // Whether this person left their recordings out of a series.
 export async function leftOut(env, volunteer, series, kept) {
   return isOut(choiceOf(kept, series, await readTraining(env, series).catch(() => null), await erasureOf(env, volunteer)));
+}
+
+// The one series that counts, in a list, or an empty list. trainings: as allTrainings gives them.
+const lastOf = (trainings) => trainings.slice(0, 1).filter((training) => !training.ended_at);
+
+// Whether a series is over because another one was announced after it.
+export async function isReplaced(env, series, now) {
+  const { trainings } = await allTrainings(env, now);
+  return trainings.length > 0 && !lastOf(trainings).some((last) => last.series === series);
 }
 
 // The series that no training can use any more: one of their models was published.
@@ -108,18 +123,18 @@ function view(training, { kept, erasure, paused }, now) {
   };
 }
 
-// The series that were announced and are not over for this person, newest first. Over: a model of it was published, or they
-// said no to one, took a yes back or let their time run out, so that no training that repeats it uses them. tests: what
-// testsOf gave.
+// The series that was announced last, in a list, or an empty list when it is over for this person: a model of it was
+// published, or they said no to one, took a yes back or let their time run out, so that no training that repeats it uses
+// them. tests: what testsOf gave.
 async function notOver(env, tests, now) {
   const over = new Set(await publishedSeries(env));
   for (const { invited, newest, silent } of tests) {
     if (silent !== null || (newest && newest.answer !== "yes")) over.add(invited?.series);
   }
-  return (await allTrainings(env, now)).trainings.filter(({ series }) => !over.has(series));
+  return lastOf((await allTrainings(env, now)).trainings).filter(({ series }) => !over.has(series));
 }
 
-// The series this person got a notice of, as the page shows them.
+// The series this person got a notice of, as the page shows it, in a list.
 async function trainingsOf(env, volunteer, now) {
   if (!(await standingConsent(env, volunteer)) || await invitationEnded(env, volunteer)) return [];
   const standing = await standingOf(env, volunteer);
@@ -133,8 +148,14 @@ async function trainingsOf(env, volunteer, now) {
 // series as the person sees it now}, and for a new choice {receipt}, which the caller sends.
 async function recordChoice(env, { volunteer, email }, series, form, now) {
   const refuse = (status, message) => ({ refusal: [status, message] });
-  const training = await readTraining(env, series);
-  if (!training || !isAnnounced(training, now)) return refuse(404, "There is no such series of trainings.");
+  const { trainings } = await allTrainings(env, now);
+  const training = trainings.find((one) => one.series === series);
+  if (!training) return refuse(404, "There is no such series of trainings.");
+  // a page that was open since before: whoever leaves must not believe that they left the new one
+  if (!lastOf(trainings).includes(training)) {
+    return refuse(409, "This series of trainings is over, because we planned a newer one. This choice would not count for the newer one. If "
+      + "that one may use your recordings, we e-mail you before it starts, and you can leave it then.");
+  }
   const { choice } = form;
   if (typeof choice !== "string" || !Object.hasOwn(TRAINING_CHOICES, choice)) return refuse(400, "Say whether to leave your recordings out.");
   if (!(await standingConsent(env, volunteer))) return refuse(403, "Accept the terms first.");
@@ -156,8 +177,8 @@ async function recordChoice(env, { volunteer, email }, series, form, now) {
   return { isNew: true, shown, receipt: trainingReceipt(email, record, { undoUntil: shown.can.undo ? training.starts_at : null }) };
 }
 
-// The series that admin.js can leave someone's recordings out of, newest first, whether or not they got the notice:
-// [{series, starts_at, left_out}, ...], each as the page would show it.
+// The series that admin.js can leave someone's recordings out of, whether or not they got the notice, as the page would
+// show it, in a list: [{series, starts_at, left_out}], or [].
 export async function seriesToLeave(env, volunteer, now = Date.now()) {
   const standing = await standingOf(env, volunteer);
   return (await notOver(env, standing.tests, now)).map((training) => view(training, standing, now));
@@ -196,7 +217,7 @@ const needsTerms = (consent) => consent.accepted?.train_and_test !== true
 const isSilentSoFar = ({ invited, mails, closed, answers }, now) => Boolean(invited) && !answers.length && endOf(mails, closed) === null
   && Date.parse(mails?.closes_at) <= now;
 
-// The daily step: one e-mail about each series to everyone with accepted recordings who can sign in, whose recordings
+// The daily step: one e-mail about the last series to everyone with accepted recordings who can sign in, whose recordings
 // are not paused, and who has not left them out already. Nobody hears of it later than training_notice_minimum_days
 // before the start: then the series does not use their recordings. The e-mail is noted once the mail server has taken it,
 // so a restart does not send it again, and one that failed is tried again at the next run. Returns {notified}; the
@@ -204,7 +225,7 @@ const isSilentSoFar = ({ invited, mails, closed, answers }, now) => Boolean(invi
 export async function sendTrainingMails(env, now = Date.now()) {
   const done = { notified: 0 };
   const { trainings, unclear } = await allTrainings(env, now);
-  const ahead = trainings.filter((training) => Date.parse(training.starts_at) - now >= LEAST_NOTICE_MS);
+  const ahead = lastOf(trainings).filter((training) => Date.parse(training.starts_at) - now >= LEAST_NOTICE_MS);
   const accepted = ahead.length ? await listAll(env, "accepted/") : [];
   const volunteers = [...new Set(accepted.map(({ key }) => key.split("/")[1]))];
   const pairs = ahead.flatMap((training) => volunteers.map((volunteer) => ({ training, volunteer })));
@@ -225,9 +246,11 @@ export async function sendTrainingMails(env, now = Date.now()) {
       await writePadded(env, `${prefixOf(volunteer, training.series)}mails.json`, { notified_at: new Date(now).toISOString() });
       done.notified += 1;
     })));
-  if (unclear) {
+  if (unclear.length) {
     failures.push(Object.assign(new Error("trainings"), {
-      code: "the record of a series of trainings is not complete or cannot be read, so nobody is told about it: announce a new series",
+      code: `the record of a series of trainings is not complete or cannot be read (${unclear.join(", ")}), so nobody is told about `
+        + "it. Delete nothing yet: this is tried again tomorrow. If it comes back, look at that record in the storage (trainings/). Only if it is "
+        + "really damaged, delete it and announce a new series",
     }));
   }
   if (failures.length) throw failures[0];

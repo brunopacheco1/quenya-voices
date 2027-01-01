@@ -123,7 +123,10 @@ The rules promised on the site; the numbers are in `site.json`:
   training rests on step 1 alone. Nobody gets it less than `training_notice_minimum_days` (7) before the start, and
   whoever has not got it by then is not in the series. Anyone can leave their recordings out of the series, at any time:
   every download after that leaves them out, also for a training that repeats it. Until the start they can undo it. It
-  counts for that series only. A repeated training, with fewer people, sends no new notice. **Until this is released and
+  counts for that series only. A repeated training, with fewer people, sends no new notice. **There is only one series at a
+  time**: the one announced last. Every other one is over. The tool announces none while a model test is open, and it ends a
+  series without a published model only when told to (`--replace`). It writes the end into the record of the old one (`ended_at`), so that it never comes
+  back. **Until this is released and
   people got the notice, start no training on volunteers' recordings**: the Terms and the Privacy Notice promise it. In
   Quenya-TTS, `python -m quenya_tts.model_tests announce --series <name>` announces a series, and
   `download --for-training` refuses before its first day.
@@ -342,7 +345,8 @@ storage for that. Nobody hears from the site that a test or a series ended this 
 
 For a small loss, such as a draft deleted by mistake, add `--keep-tests`: then a restore deletes nothing from the storage,
 and the tests and series there go on. Use it only if you know that no answer and no choice can be gone. Lost invitations and
-records of series still stay out. So do lost notes of who got the notice of a series that goes on: the site tells these
+records of series still stay out. If the record of the last series was lost, no series is left, because the one before it ended
+when the last one was announced: announce a new one. Lost notes of who got the notice of a series that goes on stay out too: the site tells these
 people again if there are still `training_notice_minimum_days` (7) before the start.
 
 Everyone signs in again afterwards (sign-ins are not copied). Try a restore once, into an empty test bucket,
@@ -404,8 +408,8 @@ is switched off (`deploy/Caddyfile`). Look for problems in `journalctl -u quenya
   unused recordings by e-mail too. The recordings stay unused: to have them used again, they press the button on the site. These are commands on the server, not pages of the
   site, so that an admin's sign-in on the site cannot show or export anybody's consent and recordings. `take-back`
   is for someone who asks by e-mail to take back a yes to a model, and `leave-out` for someone who asks to be left out of a
-  training: without a name it takes the newest series that is not over for them, and an older one that may still be repeated needs its
-  name. If none is running or planned, it says so and changes nothing. Both e-mail them the receipt, and `--no-receipt` works as
+  training: it takes the series that was announced last, if it is not over for them. There is only one at a time, so it
+  refuses any other name. If none is running or planned, it says so and changes nothing. Both e-mail them the receipt, and `--no-receipt` works as
   for `erase`. A yes to a model stands until it is taken back, also when they leave a series. The
   site's one page for admins, *Invitations*, invites people and ends invitations; ending
   the invitation of someone who accepted the terms erases their data or keeps it, as the admin chooses (see *Ending

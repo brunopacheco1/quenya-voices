@@ -76,7 +76,7 @@ import {
   testOpenMail, testPublishedMail, testReceipt, testReminderMail, useAgainReceipt,
 } from "./model-test-mails.js";
 import { listAll, readJson, writePadded } from "./storage.js";
-import { leftOut } from "./trainings.js";
+import { isReplaced, leftOut } from "./trainings.js";
 import { MAX_TEXT, NOT_AVAILABLE, cleanText, isFault, messageFor, voiceOf } from "./voice.js";
 import site from "../site.json" with { type: "json" };
 
@@ -229,7 +229,7 @@ async function standingOf(env, volunteer) {
 
 const hasHeard = (person, test) => person.heard?.model_sha256 === test.model_sha256;
 
-async function view(entry, person, now, standing) {
+async function view(env, entry, person, now, standing) {
   const { id, test, closed, people } = entry;
   const state = stateOf(entry);
   const newest = newestAnswer(person.answers);
@@ -252,6 +252,7 @@ async function view(entry, person, now, standing) {
     unanswered: failedToAnswer || newest?.unanswered === true,
     unclear, // something stored about their part of this test cannot be read
     left_out: await standing.leftOut(test.series), // of the series of trainings of this model
+    replaced: await isReplaced(env, test.series, now), // that series is over, because a newer one was announced
     paused: standing.paused !== null, // their recordings, because of this test or another one
     can: {
       listen: live,
@@ -280,7 +281,7 @@ async function modelTestsOf(env, volunteer, now) {
     const people = await readPeople(env, id);
     const person = people.find((one) => one.volunteer === volunteer);
     if (!person || isUnknown(person) || !isAfter(person.erasure, person.invited.opened_at)) return null;
-    const mine = await view({ ...found, people }, person, now, standing);
+    const mine = await view(env, { ...found, people }, person, now, standing);
     const voice = voiceOf(env);
     return { opened_at: found.test.opened_at, ...mine, voice: !mine.can.listen ? null : voice ? await voice.state(mine.model_sha256) : "none" };
   }));
@@ -491,7 +492,7 @@ export async function handleModelTests(request, env, who, rest, now = Date.now()
   }
   const done = await recordAnswer(env, who, id, form, now);
   if (done.refusal) return error(...done.refusal);
-  return json(await view(done.entry, done.person, now, await standingOf(env, who.volunteer)), done.isNew ? 201 : 200);
+  return json(await view(env, done.entry, done.person, now, await standingOf(env, who.volunteer)), done.isNew ? 201 : 200);
 }
 
 // ---- The daily step ----
@@ -624,6 +625,7 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
         keep: newest?.keep === true,
         leftOut: await standing.leftOut(test.series),
         paused: standing.paused !== null,
+        replaced: await isReplaced(env, test.series, now),
       }));
       await note({ told_at: iso(now) });
       done.closed += 1;
