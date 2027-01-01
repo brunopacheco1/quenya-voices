@@ -26,8 +26,8 @@ SPDX-License-Identifier: Apache-2.0
       no to that exact model. Without a yes from everyone whose recordings trained it, it is not published.</p>
     <p>Between the two there is only a notice. About {{training_notice_days}} days before a new series of trainings we tell
       you by e-mail. You do not have to do anything, and you can leave your recordings out.</p>
-    <p>We train on no volunteer's recordings and publish no model before the notice, the test for imitation and step 2
-      work as described here.</p>
+    <p>We train on no volunteer's recordings and publish no model before the notice, the two automatic checks and
+      step 2 work as described here.</p>
 
     <h2>Who is responsible</h2>
     <p>The controller is {{controller}}, {{controller_address}} ({{website}}). Contact for anything about your
@@ -62,7 +62,7 @@ SPDX-License-Identifier: Apache-2.0
           <tr><td>Your voice recordings</td><td>To review them, to train speech models, and to test those
             models. The aim is a public model, but this consent does not cover publishing one: for that we ask for your
             yes in step 2. Your recordings are never published.</td>
-            <td>Your consent (art. 6(1)(a)); for the two voice tests, your explicit consent
+            <td>Your consent (art. 6(1)(a)); for the two automatic checks, your explicit consent
             (art. 9(2)(a)), see below.</td><td>Drafts: until you delete them, and at the latest
             {{unused_draft_months}} months after you last recorded in them. Recordings a reviewer sent back to
             you: {{unused_redo_months}} months after they were sent back, or after you last recorded in them if
@@ -72,7 +72,7 @@ SPDX-License-Identifier: Apache-2.0
             deleted because nobody used it (see the row above) or because your recordings stayed unused for
             {{unused_recordings_months}} months (see <i>When recordings are used</i> below).</td></tr>
           <tr><td>Trained models that learned from your recordings and are not published</td><td>To make audio with
-            them: for our two automatic voice tests, for our own listening checks, and for step 2, in which you and the
+            them: for the two automatic checks, for our own listening checks, and for step 2, in which you and the
             other volunteers whose recordings trained the model hear it. We never publish this audio. The
             <i>Listen</i> button never plays such a model. Its readings come from a public model made by others,
             which learned from no volunteer's recordings, or from a model we published.</td>
@@ -107,16 +107,6 @@ SPDX-License-Identifier: Apache-2.0
             and of the machine that runs the model (see <i>Who receives your data</i>), until you have the audio,
             and in your browser's memory while the page is open. How many sentences you ask for is counted, in the
             server's memory only, for at most a day.</td></tr>
-          <tr><td>Public recordings of other people, who are not volunteers here: speakers of the data set SLR83 (see
-            <i>The two voice tests</i> below), and voiceprints computed from them</td><td>Only to compare: does a model
-            imitate our volunteers better than people it never heard? Never to train a model or to recognise
-            anyone.</td><td>Our legitimate interest in protecting the volunteers' voices (art. 6(1)(f)). The
-            recordings were published with the speakers' agreement.</td><td>To choose the speakers, we need archives of
-            the data set once on our own computer, and delete them right after. In a test, the recordings of the chosen
-            speakers are only on the training machine, and gone with it, at the latest after a few hours. We keep the
-            totals of each test, which name nobody. And we keep a public list, for as long as the test uses it: the codes
-            that the data set gives the chosen speakers, and the file names and checksums of their recordings. It holds no
-            name of a person and no audio.</td></tr>
           <tr><td>Review notes on your lines</td><td>To tell you what to record again.</td><td>Your consent
             (art. 6(1)(a)).</td><td>As long as the recording they belong to.</td></tr>
           <tr><td>Sign-in codes and sessions (your e-mail address, when you signed in; only scrambled forms of
@@ -212,7 +202,7 @@ SPDX-License-Identifier: Apache-2.0
       imitating real people. It speaks with an artificial voice, not yours. But a model may also be trained and never
       published. We publish a model, and audio made with it, together, and only when all of this is true:</p>
     <ul>
-      <li>it passed <b>two automatic voice tests</b> (see below). Until then no volunteer listens to it;</li>
+      <li>it passed <b>two automatic checks</b> (see below). Until then no volunteer listens to it;</li>
       <li>at least {{minimum_volunteers}} volunteers trained it, and none of them gave more than
         {{maximum_share_percent}}% of the speech. There are no exceptions;</li>
       <li><b>everyone whose recordings trained it said yes</b> to that exact model;</li>
@@ -243,29 +233,24 @@ SPDX-License-Identifier: Apache-2.0
       for whatever reason, or if that person can no longer sign in, a model that is not published yet is not
       published, even if they had said yes to it before. A new invitation does not change that.</p>
 
-    <h2>The two voice tests</h2>
+    <h2>The two automatic checks</h2>
     <p>Both run on the training machine, before any volunteer listens to a model. If a model does not pass both, no volunteer
       hears it and nothing made with it is published.</p>
     <ul>
-      <li><b>It must not sound like you.</b> A speaker-recognition model computes numbers that describe the sound of each
-        volunteer's voice (a voiceprint) from their accepted recordings, and compares them with the artificial voice and
-        with audio the model makes.</li>
-      <li><b>It must not imitate you too well.</b> The model is asked to imitate each volunteer from samples of their
-        accepted recordings, and also at least 20 people whose recordings it never heard. A public model that heard none
-        of them does the same. Voiceprints show how close each imitation comes. Our model must not imitate the
-        volunteers clearly better than the others.</li>
+      <li><b>The voice comparison: it must not sound like you.</b> A speaker-recognition model computes numbers that
+        describe the sound of each volunteer's voice (a voiceprint) from their accepted recordings, and compares them with
+        the artificial voice and with audio the model makes.</li>
+      <li><b>The imitation check: it must not imitate you much better than the model we started from.</b> That one is a
+        public model, which learned from no volunteer's recordings. Both are asked to imitate each volunteer from samples
+        of their accepted recordings, and a voiceprint shows how close each imitation comes to that volunteer. If our
+        model comes much closer to any of them than the public one, it does not pass.</li>
     </ul>
+    <p>We never compare one volunteer's voice with another's.</p>
     <p>We do this only to make sure that a model does not sound like you or imitate you too well. The voiceprints and
-      the audio of these tests stay on the training machine and are not kept. Only the results are written down: totals,
+      the audio of these checks stay on the training machine and are not kept. Only the results are written down: numbers,
       such as how close the closest voice was and how many volunteers were compared, without names. Because such use of a
       voice counts as biometric data, we do it only with your explicit consent (art. 9(2)(a)), which is part of
       step 1.</p>
-    <p>The people whose recordings the model never heard are not volunteers of this project. They are speakers of a public
-      data set, <a href="https://openslr.org/83/">SLR83</a> ("Crowdsourced high-quality UK and Ireland English Dialect
-      speech data set", by Google, under the licence CC BY-SA 4.0), recorded in London. They agreed to that release, not
-      to this project, and the data set does not name them. So we use their recordings only for this test. If you are one
-      of them, you can object: write to <a href="mailto:{{contact_email}}">{{contact_email}}</a>. This project has no
-      link with SLR83 or Google.</p>
     <p>The training itself also computes voiceprints, to tell the model which voice it is hearing. They are not used to
       recognise anyone. They stay with the temporary copies made for the training, and a model that is not published
       can hold one of them. They are never published.</p>
@@ -274,14 +259,13 @@ SPDX-License-Identifier: Apache-2.0
       Published models are licensed so that imitating real people, and removing the mark, are forbidden. Someone
       who runs a published model with other software gets audio without the mark: the licence forbids them to pass
       it off as real, but no technique prevents it. A model still learns from every voice it hears, so it may
-      produce speech that sounds somewhat like you, and anyone who has a sample of your voice can try to imitate it
-      with a published model, as with other tools.</p>
+      produce speech that sounds somewhat like you. Someone who has a sample of your voice may be able to imitate it with a
+      published model, as with other tools. The licence forbids it, and the imitation check cannot rule it out.</p>
 
     <p>We do not use your voice to identify you, we do not profile you, and we make no automated decisions that
       affect you. The automatic checks on each take only ask you to record it again when it is clipped, silent or
-      empty. Apart from the two voice tests described above, we process no special categories of data. From
-      you we want no data about anyone else: a recording found to be another person's voice is deleted. The only
-      recordings of other people we use are the public ones named above, for the imitation test.</p>
+      empty. Apart from the two checks described above, we process no special categories of data. From
+      you we want no data about anyone else: a recording found to be another person's voice is deleted.</p>
 
     <h2>Who receives your data</h2>
     <ul>
@@ -323,7 +307,7 @@ SPDX-License-Identifier: Apache-2.0
         a training writes there is on a disk whose key exists only in the machine's memory: once the machine is
         switched off, at the latest after a few hours, nothing on it can be read any more. The machine is then
         deleted, disk included. Each training copies the recordings again, so recordings erased before that copy
-        are never in it. The two voice tests run on the same machine.</li>
+        are never in it. The two automatic checks run on the same machine.</li>
       <li><b>Gcore</b> also hosts step 2: the model that is being tested runs on a second private machine, in one of
         Gcore's data centres in the European Union, separate from the machine of the site. That machine receives
         only the sentence you typed and the checksum of the model, not who typed it, and sends the audio back to the
@@ -332,7 +316,7 @@ SPDX-License-Identifier: Apache-2.0
       <li><b>GitHub</b>: if you say hello in the project's public issue, you do so in public, with your own GitHub
         account and under GitHub's own terms, in the United States. You do not have to: writing to
         <a href="mailto:{{contact_email}}">{{contact_email}}</a> is enough.</li>
-      <li><b>The public</b>: the trained models that passed both voice tests and have a yes from everyone whose
+      <li><b>The public</b>: the trained models that passed both automatic checks and have a yes from everyone whose
         recordings trained them, with audio made with them, and the name you want to be credited by. The models we
         publish, and that audio, are offered for download from Gcore. Your recordings are never published.</li>
     </ul>

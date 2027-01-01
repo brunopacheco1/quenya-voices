@@ -686,7 +686,7 @@ test("the consent is three statements, each ticked by itself, all needed; the co
   const consent = STATEMENTS[1].text;
   for (const words of [/to train and test Quenya speech models/, /if everyone whose recordings trained it says yes to it/,
     /This is not a yes to publishing\./, /may make speech that sounds like me/, /the other volunteers .* can hear it in the test/,
-    /I explicitly consent to two voice tests/, /voiceprints/, /asked to imitate my voice/]) {
+    /I explicitly consent to two automatic checks/, /voiceprints/, /both the model and the public model it started from are asked to imitate my voice/]) {
     assert.match(consent, words, "the consent says what it is for");
   }
   const two = { own_voice: true, train_and_test: true };

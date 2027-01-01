@@ -55,8 +55,8 @@ export const TRAINING_NONE = "There is no notice for you at the moment. When we 
   + `recordings, we e-mail you about ${site.training_notice_days} days before.`;
 
 export const TEST_INTRO = [
-  "This is step 2 of 2. Your recordings helped to train the model you can hear here. It passed the two automatic voice "
-    + "tests. We publish it only if everyone whose recordings trained it says yes to this exact model.",
+  "This is step 2 of 2. Your recordings helped to train the model you can hear here. It passed the two automatic "
+    + "checks. We publish it only if everyone whose recordings trained it says yes to this exact model.",
   "Type a sentence and hear the model read it. Do not type names of real people, or anything private. We do not store "
     + "what you type or the audio. Do not record the audio or pass it on: it may sound somewhat like you or another "
     + "volunteer.",
@@ -68,8 +68,10 @@ export const TEST_INTRO = [
     + "trainings may use them: we e-mail you before each one, and you can leave them out. If you do not want that, you can delete your account.",
   "If you do not answer in time, we use your recordings in no training until you tell us that we can use them again. An answer "
     + "about another model does not do that, unless you also choose to keep your recordings for later models.",
-  "If you say yes, anyone can download the model and use it, under a licence that forbids imitating real people. We "
-    + "publish it together with audio made with it. The [Terms](terms.html) say what you allow us with a yes.",
+  "If you say yes, anyone can download the model and use it, under a licence that forbids imitating real people. "
+    + "Someone who has a sample of your voice may be able to imitate it with this model, as with other tools. The licence "
+    + "forbids it, and the checks cannot rule it out. We publish the model together with audio made with it. The "
+    + "[Terms](terms.html) say what you allow us with a yes.",
   "You can take back your yes at any time, without deleting your account. Before the publication, that stops the model. "
     + "After it, we stop offering the model within one month. Audio we published with it stays published, and nobody can "
     + "take back the copies that other people already have.",
