@@ -19,22 +19,26 @@
 //                                          can use their recordings again: that is what the wording and the page say,
 //                                          never "you said no"
 //     mails.json                           the site's daily step: {opened_at, reminders: [{day, at}], closes_at,
-//                                          days_added, silence_told_at, closed_at, told_at, published_told_at,
-//                                          take_down_told_at}. Two things do not wait for that step: closed_at when an
+//                                          days_added, silence_told_at, time_over_at, closed_at, told_at,
+//                                          published_told_at, take_down_told_at}. Two things do not wait for that step: closed_at when an
 //                                          admin ends this person's invitation (endTestsOf), and take_down_told_at
 // What is stored for a person is filled up to one size, so that the size does not show the answer (writePadded in
 // storage.js, padded in the tool).
 //
 // The outcome is worked out from these every time (verdict), here and in the tool, and never stored. One thing about
 // it is kept: closed_at in mails.json. The daily step writes it before it tells anyone that the model will not be
-// published. From then on the outcome is no, whatever anybody answers later: what people were told stays true. After a
-// no it waits until that no is 24 hours old, so that the person can still change it.
+// published. From then on the outcome is no, whatever anybody answers later: what people were told stays true.
 //
-// One no closes the test for everyone. Whoever had not answered yet, and whose own time (closes_at) was not over by
-// then, did not fail to answer (ranOut in answers.js): a training that repeats this one may use their recordings again
-// (Series in quenya_tts.model_tests). Whoever did fail to answer has their recordings paused (pauseOf in answers.js): no
-// training uses them until they say that we can, which they can do at any time, also long after the test. An answer about
-// another model does not say that; choosing to keep the recordings after a no or a yes taken back does.
+// A no, a yes taken back or someone's silence does not end the test. It goes on for everyone as if nothing had happened
+// until nobody has time left (endsAt), so whoever said no can change it to yes until their own time is over. It closes at the
+// latest LONGEST_MS after its opening: an e-mail that fails, a voice that stays off or a damaged record cannot keep it open
+// for ever once the outcome is no, and whoever still had time then did not fail to answer. Only a deleted
+// account, an ended invitation or the tool ends a test at once (isStopped). Whoever had not answered yet, and whose own
+// time (closes_at) was not over by then, did not fail to answer (ranOut in answers.js): a training that repeats this one
+// may use their recordings again (Series in quenya_tts.model_tests). Whoever did fail to answer has their recordings
+// paused (pauseOf in answers.js): no training uses them until they say that we can, which they can do at any time, also
+// long after the test. An answer about another model does not say that; choosing to keep the recordings after a no or a
+// yes taken back does.
 //
 // What is stored about one person may be damaged. Then the others can still answer, take back a yes and get their
 // e-mails; that person counts as unclear, which never gives a yes, and the admins hear of it every day. If it is not
@@ -47,6 +51,7 @@
 //   not ready, or a reading had failed through our fault since the step before (kept in memory only, so a restart
 //   forgets such a failure; the voice being down is found again). Also right before a test is closed.
 // - Nobody's time ends sooner than a week after their last reminder.
+// - Time that is over stays over, also while the test goes on for others: the daily step notes it (time_over_at).
 //
 // API, for whoever is signed in (worker.js passes these on to handleModelTests):
 //   GET  /api/model-tests                  the tests this person was invited to, newest first, with what they can do;
@@ -71,11 +76,13 @@ import {
   testOpenMail, testPublishedMail, testReceipt, testReminderMail, useAgainReceipt,
 } from "./model-test-mails.js";
 import { listAll, readJson, writePadded } from "./storage.js";
-import { leftOut } from "./trainings.js";
+import { isReplaced, leftOut } from "./trainings.js";
 import { MAX_TEXT, NOT_AVAILABLE, cleanText, isFault, messageFor, voiceOf } from "./voice.js";
 import site from "../site.json" with { type: "json" };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WHOLE_MS = site.model_test_days * DAY_MS;
+const LONGEST_MS = 2 * WHOLE_MS;
 // Days after the e-mail that asks: the reminders, and the note to the admins on how many are silent.
 const REMINDER_DAYS = [14, 23];
 const LAST_REMINDER = REMINDER_DAYS.at(-1);
@@ -105,6 +112,13 @@ function isGone(person) {
 }
 
 const timeOver = (person, now) => !person.unreadable?.size && Date.parse(person.mails?.closes_at) <= now;
+
+// When this person's own time ends (milliseconds). Whoever was never asked, or whose record cannot be read, has the days of
+// the test itself, from its opening: so one address that fails cannot keep a test open for ever.
+function endsAt(person, test) {
+  const closes = Date.parse(person.mails?.closes_at);
+  return Number.isNaN(closes) ? Date.parse(test.opened_at) + WHOLE_MS : closes;
+}
 
 // Whether the test is over whatever people answer: the tool closed it, the daily step had begun to tell people, or
 // someone in it is gone. An erasure deletes a person's invitation to the test, so fewer are found then.
@@ -215,7 +229,7 @@ async function standingOf(env, volunteer) {
 
 const hasHeard = (person, test) => person.heard?.model_sha256 === test.model_sha256;
 
-async function view(entry, person, now, standing) {
+async function view(env, entry, person, now, standing) {
   const { id, test, closed, people } = entry;
   const state = stateOf(entry);
   const newest = newestAnswer(person.answers);
@@ -238,6 +252,7 @@ async function view(entry, person, now, standing) {
     unanswered: failedToAnswer || newest?.unanswered === true,
     unclear, // something stored about their part of this test cannot be read
     left_out: await standing.leftOut(test.series), // of the series of trainings of this model
+    replaced: await isReplaced(env, test.series, now), // that series is over, because a newer one was announced
     paused: standing.paused !== null, // their recordings, because of this test or another one
     can: {
       listen: live,
@@ -266,7 +281,7 @@ async function modelTestsOf(env, volunteer, now) {
     const people = await readPeople(env, id);
     const person = people.find((one) => one.volunteer === volunteer);
     if (!person || isUnknown(person) || !isAfter(person.erasure, person.invited.opened_at)) return null;
-    const mine = await view({ ...found, people }, person, now, standing);
+    const mine = await view(env, { ...found, people }, person, now, standing);
     const voice = voiceOf(env);
     return { opened_at: found.test.opened_at, ...mine, voice: !mine.can.listen ? null : voice ? await voice.state(mine.model_sha256) : "none" };
   }));
@@ -404,10 +419,11 @@ export async function recordAnswer(env, { volunteer, email }, id, form, now = Da
   if (![undefined, null, true, false].includes(form.keep)) return { refusal: [400, "Say whether we keep your recordings."] };
   const keep = answer !== "yes" && form.keep === true ? true : null;
   const same = { entry: found, person, isNew: false };
+  const clear = isUsable(test, id) && person.invited.model_sha256 === test.model_sha256 && !person.unreadable.size;
 
   if (answer === "yes") {
     if (OVER[state]) return { refusal: OVER[state] };
-    if (!isUsable(test, id) || person.invited.model_sha256 !== test.model_sha256 || person.unreadable.size) return { refusal: UNCLEAR };
+    if (!clear) return { refusal: UNCLEAR };
     if (saidOf(person, test) === "yes") return same;
     if (timeOver(person, now)) return { refusal: [409, "Your time to say yes is over. This model will not be published."] };
     if (!hasHeard(person, test)) return { refusal: [409, "Listen to the model first: you can say yes once you have heard it."] };
@@ -431,7 +447,7 @@ export async function recordAnswer(env, { volunteer, email }, id, form, now = Da
   }, now);
   person.answers.push(record);
   const receipt = testReceipt(email, record, {
-    published: Boolean(found.published), closesAt: state === "open" ? person.mails?.closes_at : null,
+    published: Boolean(found.published), canChange: state === "open" && clear && !timeOver(person, now), closesAt: person.mails?.closes_at,
     paused: (await standingOf(env, volunteer)).paused !== null, // also after this answer
   });
   if (send) sendAnswerReceipt(env, volunteer, receipt);
@@ -476,7 +492,7 @@ export async function handleModelTests(request, env, who, rest, now = Date.now()
   }
   const done = await recordAnswer(env, who, id, form, now);
   if (done.refusal) return error(...done.refusal);
-  return json(await view(done.entry, done.person, now, await standingOf(env, who.volunteer)), done.isNew ? 201 : 200);
+  return json(await view(env, done.entry, done.person, now, await standingOf(env, who.volunteer)), done.isNew ? 201 : 200);
 }
 
 // ---- The daily step ----
@@ -554,25 +570,24 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
   if (!people.length && !closed) {
     failures.push(Object.assign(new Error("invited"), {
       code: `nobody who was invited to the model test "${id}" is found any more (deleted accounts, or a restored storage), so `
-        + "its model is not published: close the test with the tool, and open a new one if people should be asked again",
+        + "its model is not published: close the test with the tool. The same model cannot be tested again: that takes a new training",
     }));
   }
 
   // Someone's time may be over only because this step did not run, or the voice was not there: that is put right
-  // before anything is decided, also when the outcome is a no already, because whoever's time is not over did not fail
-  // to answer. Then nobody is asked or reminded any more, though (quiet): the test is about to be closed.
+  // before anything is decided, also when the test was stopped, because whoever's time is not over did not fail to
+  // answer. Then nobody is asked or reminded any more, though: the test is about to be closed. A no changes nothing here.
   if (!people.some((person) => person.mails?.closed_at)) {
-    const quiet = stopped || people.some((person) => saidOf(person, test) === "no");
     // while it is unclear whether someone is still in the test nobody can listen: those days do not count either
     const state = people.some(isUnknown) ? "unclear" : voice ? await voice.state(test.model_sha256) : "none";
     let waiting = 0;
     await each(people, async (person, note) => {
       const answered = saidOf(person, test);
-      if (person.ended || answered === "no") return;
+      if (person.ended || answered === "no" || person.mails?.time_over_at) return;
       if (state !== "ready" && !(answered && person.mails?.opened_at)) waiting += 1;
-      await keepTime(env, person, { note, answered, state, trouble, quiet, now, done });
+      await keepTime(env, person, { note, answered, state, trouble, quiet: stopped, now, done });
     });
-    if (waiting && !quiet && state !== "unclear") {
+    if (waiting && !stopped && state !== "unclear") {
       failures.push(Object.assign(new Error("voice"), {
         code: `the test voice cannot be used (${state}), so nobody new is asked in a model test and the days of those who `
           + `have not answered stand still (people waiting: ${waiting}). Look at the second machine, and at MODEL_URL, `
@@ -580,13 +595,12 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
       }));
     }
     ({ people, stopped, said } = await outcome());
-    failures.push(...await forEach([people], "the admins could not be told how many are silent", () => tellOfSilence(env, id, test, people, now)));
+    failures.push(...await forEach([people], "the admins could not be told how many are silent", () => tellOfSilence(env, { id, test, closed, people }, now)));
   }
 
-  // A no can still be changed for 24 hours. The test does not wait when it is over for another reason.
-  const mayChange = !stopped && people.every((person) => (
-    saidOf(person, test) === "no" ? now - refusedAt(person.answers) < DAY_MS : !timeOver(person, now) || saidOf(person, test) === "yes"));
-  if (said === "no" && !mayChange) {
+  // The test waits until nobody has time left, unless it was stopped, but not for ever.
+  const isLongOver = Date.parse(test.opened_at) + LONGEST_MS <= now;
+  if (said === "no" && (stopped || isLongOver || people.every((person) => endsAt(person, test) <= now))) {
     // Everybody's record first, then the e-mails: once anyone may have been told, no later answer changes it. One record
     // is enough for that, so whoever's cannot be written does not keep the news from the others. If the test had ended
     // before (an ended invitation, the tool), that is the time that counts. A deleted account ended it at a moment that
@@ -611,6 +625,7 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
         keep: newest?.keep === true,
         leftOut: await standing.leftOut(test.series),
         paused: standing.paused !== null,
+        replaced: await isReplaced(env, test.series, now),
       }));
       await note({ told_at: iso(now) });
       done.closed += 1;
@@ -623,7 +638,6 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
 // quiet: only the time is put right, and no e-mail leaves.
 async function keepTime(env, person, { note, answered, state, trouble, quiet, now, done }) {
   const { mails } = person;
-  const whole = site.model_test_days * DAY_MS;
   const to = async () => {
     const address = await addressOf(env, person.volunteer, person.consent);
     if (await isInvited(env, address)) return address;
@@ -631,7 +645,7 @@ async function keepTime(env, person, { note, answered, state, trouble, quiet, no
   };
   if (!mails?.opened_at) {
     if (state !== "ready" || quiet) return;
-    const closes = iso(now + whole);
+    const closes = iso(now + WHOLE_MS);
     await env.sendMail(testOpenMail(await to(), { closesAt: closes }));
     await note({ opened_at: iso(now), reminders: [], closes_at: closes });
     done.asked += 1;
@@ -649,15 +663,17 @@ async function keepTime(env, person, { note, answered, state, trouble, quiet, no
   const reminders = mails.reminders || [];
   const last = reminders.at(-1);
   const left = closes - now;
-  const day = REMINDER_DAYS.findLast((one) => left <= whole - one * DAY_MS);
+  const day = REMINDER_DAYS.findLast((one) => left <= WHOLE_MS - one * DAY_MS);
   if (day && (!last || last.day < day)) {
-    if (day === LAST_REMINDER) closes = Math.max(closes, now + whole - LAST_REMINDER * DAY_MS);
+    if (day === LAST_REMINDER) closes = Math.max(closes, now + WHOLE_MS - LAST_REMINDER * DAY_MS);
     // the time first: if the e-mail does not leave today, their days do not end meanwhile
     if (closes !== Date.parse(person.mails.closes_at)) await note({ closes_at: iso(closes) });
     if (quiet) return;
     await env.sendMail(testReminderMail(await to(), { closesAt: iso(closes) }));
     await note({ reminders: [...reminders, { day, at: iso(now) }] });
     done.reminded += 1;
+  } else if (closes <= now) {
+    await note({ time_over_at: iso(now) });
   }
 }
 
@@ -669,15 +685,15 @@ async function toAdmins(env, { subject, text }) {
   if (failures.length === admins) throw failures[0];
 }
 
-// On day 20 the admins hear how many have not answered: the number and nothing else. Counted is only who has had that
-// long, not who was asked later. Nobody is the reason of more than one such note.
-async function tellOfSilence(env, id, test, people, now) {
-  if (verdict({ test, people }, now) !== "open") return;
-  const silent = people.filter((person) => person.mails?.opened_at && !saidOf(person, test));
-  const due = silent.filter((person) => !person.mails.silence_told_at
-    && Date.parse(person.mails.closes_at) - now <= (site.model_test_days - SILENCE_DAY) * DAY_MS);
+// On day 20 the admins hear how many have not answered: the number and nothing else, also when somebody said no. Counted
+// is only who has had that long, not who was asked later. Nobody is the reason of more than one such note.
+async function tellOfSilence(env, { id, test, closed, people }, now) {
+  if (isStopped({ test, closed, people })) return; // no reminder comes any more
+  const silent = people.filter((person) => person.mails?.opened_at && !saidOf(person, test) && (person.mails.silence_told_at
+    || Date.parse(person.mails.closes_at) - now <= (site.model_test_days - SILENCE_DAY) * DAY_MS));
+  // whoever's time is over is counted, but is no reason for a note: it says that one more reminder comes
+  const due = silent.filter((person) => !person.mails.silence_told_at && !timeOver(person, now));
   if (!due.length) return;
-  const count = due.length + silent.filter((person) => person.mails.silence_told_at).length;
-  await toAdmins(env, silentNotice(id, count, SILENCE_DAY));
+  await toAdmins(env, silentNotice(id, silent.length, SILENCE_DAY));
   for (const { volunteer } of due) await inTurn(env, volunteer, id, (_, note) => note({ silence_told_at: iso(now) }));
 }

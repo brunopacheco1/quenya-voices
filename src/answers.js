@@ -150,7 +150,7 @@ export async function testsOf(env, volunteer, kept, { damaged = false } = {}) {
     const closed = await readJson(env, `model-tests/${test}-closed.json`).catch((err) => (damaged ? null : Promise.reject(err)));
     // what is from before a deletion of the account is over with it, also while the storage still holds it
     const own = answers.filter((record) => record.unreadable || isAfter(erasure, record.at));
-    // a restore leaves out the invitation (mirror.js): from then on they could not answer any more, so only an end that
+    // a restore takes the invitation away (mirror.js): from then on they could not answer any more, so only an end that
     // the site had noted before it counts
     const silent = !own.length && isAfter(erasure, mails?.opened_at) ? ranOut(mails, invited ? closed : null) : null;
     return { test, invited, mails, closed, answers: own, newest: newestAnswer(own), silent };

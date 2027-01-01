@@ -380,13 +380,15 @@ test("once people are told that it is over, no later yes brings it back", async 
   await answer("ana", "yes", day(1));
   await answer("bea", "no", day(1));
   await outbox();
+  for (const n of [14, 23]) await sendModelTestMails(env, day(n));
+  await outbox();
   // the mail server fails for everybody but ana
   const { sendMail } = env;
   env.sendMail = async (mail) => (mail.to === "ana@example.org" ? sendMail(mail) : Promise.reject(Object.assign(new Error("x"), { code: "EDOWN" })));
-  await assert.rejects(sendModelTestMails(env, day(2)), { code: "EDOWN" });
+  await assert.rejects(sendModelTestMails(env, day(30)), { code: "EDOWN" });
   assert.deepEqual(to(await outbox()), ["ana@example.org"]);
   for (const name of ["bea", "cis"]) {
-    const late = await answer(name, "yes", day(2));
+    const late = await answer(name, "yes", day(30));
     assert.equal(late.status, 409);
     assert.match((await late.json()).error, /This model will not be published/);
     assert.equal((await listen(name)).status, 409);
@@ -394,50 +396,175 @@ test("once people are told that it is over, no later yes brings it back", async 
   }
   assert.equal((await mine("cis")).state, "not_published");
   assert.equal((await mine("cis")).voice, null);
-  assert.equal((await answer("bea", "no", day(2), { keep: true })).status, 201, "the choice about the recordings stays open");
+  assert.equal((await answer("bea", "no", day(30), { keep: true })).status, 201, "the choice about the recordings stays open");
   env.sendMail = sendMail;
   await outbox();
-  await sendModelTestMails(env, day(3));
+  await sendModelTestMails(env, day(31));
   assert.deepEqual(to(await outbox()), ["bea@example.org", "cis@example.org"], "whoever had not been told");
 });
 
-test("a no closes the test only when it is 24 hours old, so that it can still be changed", async (t) => {
-  const { env, get, place, invite, listen, answer, outbox } = await setup(t);
+test("a no does not end the test: everyone is reminded and can answer until nobody has time left, and it can be changed until then", async (t) => {
+  const { env, get, place, invite, mine, listen, answer, outbox } = await setup(t);
   await invite();
   await sendModelTestMails(env, START);
-  await listen("ana");
+  for (const name of ["ana", "bea"]) await listen(name);
   await outbox();
-  await answer("ana", "no", day(2) - 60 * 1000);
+  await answer("bea", "no", day(2));
   const [receipt] = await outbox();
-  assert.match(receipt.text, /After a no we wait at least 24 hours before we close it, unless it ends for another reason/);
-  await sendModelTestMails(env, day(2));
+  assert.match(receipt.text, /you can still say yes until 3 February 2027 at 06:00 UTC, unless the test ends before for another reason\./);
+  const sent = {};
+  for (let n = 3; n <= 29; n++) {
+    await sendModelTestMails(env, day(n));
+    const mails = await outbox();
+    if (mails.length) sent[n] = mails;
+  }
+  assert.deepEqual(Object.keys(sent), ["14", "20", "23"]);
+  for (const n of [14, 23]) {
+    assert.deepEqual(to(sent[n]), ["ana@example.org", "cis@example.org"]);
+    for (const { text } of sent[n]) assert.doesNotMatch(text, /said no|someone|bea/i, "nobody is told of the no");
+  }
+  assert.deepEqual(to(sent[20]), ["admin@example.org"]);
+  assert.match(sent[20][0].text, /2 volunteers have not answered after 20 days/);
+  assert.equal((await mine("ana", day(29))).state, "open");
+  assert.equal((await listen("ana")).status, 200);
+  assert.equal((await answer("ana", "yes", day(29))).status, 201);
+  // bea changes her mind, and back, and once more
+  for (const [said, n] of [["yes", 29.1], ["taken_back", 29.2], ["yes", 29.9], ["no", 29.95]]) assert.equal((await answer("bea", said, day(n))).status, 201, said);
+  const late = await answer("bea", "yes", day(30));
+  assert.equal(late.status, 409);
+  assert.match((await late.json()).error, /Your time to say yes is over/);
+  await outbox();
   assert.equal((await get(`${place("ana")}/mails.json`)).closed_at, undefined);
-  assert.equal((await answer("ana", "yes", day(2) + 1000)).status, 201, "she changed her mind");
-  await outbox();
-  await sendModelTestMails(env, day(3));
-  assert.deepEqual(await outbox(), [], "and the test goes on");
-  // a later choice about her recordings is no new no
-  await answer("ana", "no", day(4));
-  await answer("ana", "no", day(4.9), { keep: true });
-  await outbox();
-  assert.equal((await sendModelTestMails(env, day(5))).closed, 3);
-  // nothing to wait for when the test is over anyway: somebody's own time ran out
-  const other = await setup(t);
-  await other.invite();
-  for (const n of [0, 14, 23]) await sendModelTestMails(other.env, day(n));
-  await other.answer("ana", "no", day(29.9));
-  assert.equal((await sendModelTestMails(other.env, day(30))).closed, 3);
+  assert.equal((await sendModelTestMails(env, day(30))).closed, 3);
+  assert.deepEqual(to(await outbox()), everybody);
 });
 
-test("one early no: whoever still had time did not fail to answer, and is told so", async (t) => {
-  const { env, get, place, invite, mine, listen, answer, outbox } = await setup(t);
+test("someone who was asked later keeps the test open, and time that is over does not start again meanwhile", async (t) => {
+  const { env, service, get, place, invite, mine, answer, outbox } = await setup(t);
+  await invite();
+  const { sendMail } = env;
+  env.sendMail = async (mail) => (mail.to === "bea@example.org" ? Promise.reject(Object.assign(new Error("x"), { code: "EDOWN" })) : sendMail(mail));
+  await assert.rejects(sendModelTestMails(env, START), { code: "EDOWN" });
+  env.sendMail = sendMail;
+  await answer("cis", "no", day(1));
+  for (const n of [10, 14, 23, 30]) await sendModelTestMails(env, day(n));
+  await outbox();
+  assert.equal((await mine("ana", day(31))).state, "open");
+  // the voice is missing for a day: bea gets it back, and ana's time stays over
+  service.faults = { starting: true };
+  await assert.rejects(sendModelTestMails(env, day(35)), (err) => /people waiting: 1\)/.test(err.code));
+  service.faults = {};
+  const closes = async (name) => (await get(`${place(name)}/mails.json`)).closes_at;
+  assert.deepEqual([await closes("ana"), await closes("bea"), await closes("cis")], [iso(day(30)), iso(day(41)), iso(day(30))]);
+  assert.equal((await answer("bea", "no", day(36))).status, 201);
+  await outbox();
+  assert.equal((await sendModelTestMails(env, day(40))).closed, 0, "bea can still change it");
+  assert.equal((await sendModelTestMails(env, day(41))).closed, 3);
+  assert.equal((await mine("ana", day(42))).unanswered, true);
+});
+
+test("an address that fails does not keep a test open for ever: whoever was never asked has the days of the test itself", async (t) => {
+  const { env, get, place, invite, answer, outbox } = await setup(t);
+  await invite(); // opened on day -1
+  const { sendMail } = env;
+  env.sendMail = async (mail) => (mail.to === "bea@example.org" ? Promise.reject(Object.assign(new Error("x"), { code: "EDOWN" })) : sendMail(mail));
+  await assert.rejects(sendModelTestMails(env, START), { code: "EDOWN" });
+  for (const name of ["ana", "cis"]) await answer(name, "no", day(1));
+  await outbox();
+  await assert.rejects(sendModelTestMails(env, day(29.9)), { code: "EDOWN" });
+  assert.deepEqual(await outbox(), [], "the days of ana and cis are not over");
+  await assert.rejects(sendModelTestMails(env, day(30)), { code: "EDOWN" });
+  assert.deepEqual(to(await outbox()), ["ana@example.org", "cis@example.org"]);
+  const { opened_at: asked, closed_at: closed } = await get(`${place("bea")}/mails.json`);
+  assert.deepEqual([asked, closed], [undefined, iso(day(30))]);
+  // without a test voice nobody is asked at all: then the days of the test are the only ones
+  const other = await setup(t, { voice: false });
+  await other.invite();
+  await other.answer("ana", "no", day(0));
+  await other.outbox();
+  await assert.rejects(sendModelTestMails(other.env, day(28.9)), /voice/);
+  assert.deepEqual(await other.outbox(), []);
+  await assert.rejects(sendModelTestMails(other.env, day(29)), /voice/);
+  assert.deepEqual(to(await other.outbox()), ["ana@example.org"]);
+});
+
+test("after a no a test ends 60 days after its opening at the latest: a reminder that fails, a damaged record or no voice", async (t) => {
+  const run = async ({ env, answer, outbox, get, place, invite }, before) => {
+    await invite(); // opened on day -1
+    await sendModelTestMails(env, START);
+    await answer("bea", "no", day(3));
+    await before();
+    for (let n = 4; n < 59; n += 1) await sendModelTestMails(env, day(n)).catch(() => {});
+    assert.ok(Date.parse((await get(`${place("cis")}/mails.json`)).closes_at) > day(59), "her days go on and on");
+    assert.equal((await get(`${place("cis")}/mails.json`)).closed_at, undefined);
+    await outbox();
+    await sendModelTestMails(env, day(59)).catch(() => {});
+    assert.equal((await get(`${place("cis")}/mails.json`)).closed_at, iso(day(59)));
+    return to(await outbox());
+  };
+  // the mail server took the first e-mail to cis, and then refuses every other one
+  const fails = await setup(t);
+  const { sendMail } = fails.env;
+  assert.deepEqual(await run(fails, () => {
+    fails.env.sendMail = async (mail) => (mail.to === address("cis") ? Promise.reject(Object.assign(new Error("x"), { code: "EDOWN" })) : sendMail(mail));
+  }), ["ana@example.org", "bea@example.org"]);
+  assert.equal((await fails.mine("cis", day(60))).unanswered, false, "she still had time: no silence");
+  // it is unclear whether ana still has an account, so nobody can listen
+  const damaged = await setup(t);
+  const told = await run(damaged, () => damaged.env.TAKES.put(`volunteers/${PEOPLE.ana}/consent.json`, "{"));
+  assert.ok(told.includes("bea@example.org") && told.includes("cis@example.org"));
+  // the second machine went off for good
+  const off = await setup(t);
+  assert.deepEqual(await run(off, () => { off.service.faults = { starting: true }; }), everybody);
+});
+
+test("time that is over stays over, and no notice of a new series goes to whoever was silent in a test that is still open", async (t) => {
+  const { env, service, put, get, place, invite, mine, outbox } = await setup(t);
+  await invite();
+  const { sendMail } = env;
+  env.sendMail = async (mail) => (mail.to === address("bea") ? Promise.reject(Object.assign(new Error("x"), { code: "EDOWN" })) : sendMail(mail));
+  await assert.rejects(sendModelTestMails(env, START), { code: "EDOWN" });
+  env.sendMail = sendMail;
+  for (const n of [10, 14, 23, 30]) await sendModelTestMails(env, day(n)); // bea was asked ten days later
+  const closes = (await get(`${place("cis")}/mails.json`)).closes_at;
+  assert.equal((await mine("cis", day(30.5))).time_over, true);
+  service.faults = { starting: true }; // the site starts again some hours later, while the voice is not ready
+  await assert.rejects(sendModelTestMails(env, day(30.5)), /voice/);
+  service.faults = {};
+  assert.equal((await get(`${place("cis")}/mails.json`)).closes_at, closes);
+  await put("trainings/s2.json", { series: "s2", opened_at: iso(day(31)), starts_at: iso(day(45)) });
+  await outbox();
+  await sendTrainingMails(env, day(31));
+  assert.deepEqual(to(await outbox()), ["bea@example.org"], "ana and cis were silent, and bea still has time");
+  assert.equal((await get(`${place("cis")}/mails.json`)).closed_at, undefined);
+});
+
+test("a no from before the first e-mail: it can be changed during the days of the test, and only then she is asked", async (t) => {
+  const { env, invite, mine, listen, answer, outbox } = await setup(t);
+  await invite(); // opened on day -1
+  await answer("ana", "no", day(-0.5));
+  assert.match((await outbox())[0].text, /you can still say yes until we close this test\./, "no day yet: the e-mail that starts her days has not left");
+  await sendModelTestMails(env, START);
+  assert.deepEqual(to(await outbox()), ["bea@example.org", "cis@example.org"]);
+  await listen("ana");
+  assert.equal((await mine("ana", day(28))).can.yes, true);
+  assert.equal((await answer("ana", "yes", day(28))).status, 201);
+  await outbox();
+  await sendModelTestMails(env, day(28.5));
+  assert.ok(to(await outbox()).includes("ana@example.org"));
+  assert.equal((await mine("ana", day(29))).closes_at, iso(day(58.5)));
+});
+
+test("a test that the tool closes after an early no: whoever still had time did not fail to answer, and is told so", async (t) => {
+  const { env, put, get, place, invite, mine, listen, answer, outbox } = await setup(t);
   await invite();
   await sendModelTestMails(env, START);
   await listen("ana");
   await answer("ana", "yes", day(1));
   await answer("bea", "no", day(2));
   await outbox();
-  await sendModelTestMails(env, day(3));
+  await put("model-tests/t1-closed.json", { at: iso(day(3)) });
+  await sendModelTestMails(env, day(3.5));
   const mails = await outbox();
   const [ana, bea, cis] = ["ana", "bea", "cis"].map((name) => mails.find((mail) => mail.to === address(name)).text);
   assert.match(cis, /The test ended before your time to answer was over\. So it does not count as a no that you have not answered\.\n.*may use them again/);
@@ -452,6 +579,25 @@ test("one early no: whoever still had time did not fail to answer, and is told s
   assert.equal((await get(`${place("cis")}/mails.json`)).closed_at, iso(day(3)));
 });
 
+test("a newer series was announced before the site could tell about the end of a test: it says that this model is not trained again", async (t) => {
+  const { env, put, invite, mine, listen, answer, outbox } = await setup(t);
+  await put("trainings/s1.json", { series: "s1", opened_at: iso(day(-30)), starts_at: iso(day(-16)) });
+  await invite();
+  await sendModelTestMails(env, START);
+  await listen("ana");
+  await answer("ana", "yes", day(1));
+  assert.equal((await mine("ana", day(1))).replaced, false);
+  await put("model-tests/t1-closed.json", { at: iso(day(4)) });
+  await put("trainings/s2.json", { series: "s2", opened_at: iso(day(4)), starts_at: iso(day(18)) });
+  await outbox();
+  assert.equal((await sendModelTestMails(env, day(4))).closed, 3);
+  for (const { text } of await outbox()) {
+    assert.match(text, /We do not repeat the training of this model\. Another series of trainings may use your recordings/);
+    assert.doesNotMatch(text, /Nothing changes|may use them again|this series: http/);
+  }
+  assert.equal((await mine("ana", day(5))).replaced, true);
+});
+
 test("whoever left the series of a model is told so after its test, and not that their recordings may be used again", async (t) => {
   const { env, put, call, invite, mine, listen, answer, outbox } = await setup(t);
   await put("trainings/s1.json", { series: "s1", opened_at: iso(day(-30)), starts_at: iso(day(-16)) });
@@ -463,6 +609,7 @@ test("whoever left the series of a model is told so after its test, and not that
   assert.equal((await mine("ana", day(1))).left_out, false);
   for (const name of ["ana", "cis"]) assert.equal((await call(name, "/api/trainings/s1", { choice: "out" }, day(2))).status, 201);
   await answer("bea", "no", day(3));
+  await put("model-tests/t1-closed.json", { at: iso(day(4)) });
   await outbox();
   assert.equal((await sendModelTestMails(env, day(4))).closed, 3);
   const mails = await outbox();
@@ -494,12 +641,13 @@ test("an account deleted between two daily steps: whoever's time ended in those 
   assert.deepEqual([shown.state, shown.unanswered, shown.can.keep], ["not_published", false, false]);
 });
 
-test("a site that did not run for a while: nobody's time is over for that when an old no closes the test", async (t) => {
-  const { env, get, place, invite, mine, answer, outbox } = await setup(t);
+test("a site that did not run for a while: nobody's time is over for that when the tool has closed the test", async (t) => {
+  const { env, put, get, place, invite, mine, answer, outbox } = await setup(t);
   await invite();
   await sendModelTestMails(env, START);
   await answer("bea", "no", day(2));
   await outbox();
+  await put("model-tests/t1-closed.json", { at: iso(day(45)) });
   await sendModelTestMails(env, day(45)); // cis was never reminded
   const mails = await outbox();
   assert.deepEqual(to(mails), everybody, "the news only, no reminder");
@@ -507,6 +655,18 @@ test("a site that did not run for a while: nobody's time is over for that when a
   const { closes_at: closes, closed_at: closed } = await get(`${place("cis")}/mails.json`);
   assert.deepEqual([closes, closed], [iso(day(52)), iso(day(45))]);
   assert.equal((await mine("cis", day(60))).unanswered, false);
+});
+
+test("a site that did not run for a while, and a no: the others are reminded and get their week all the same", async (t) => {
+  const { env, get, place, invite, answer, outbox } = await setup(t);
+  await invite();
+  await sendModelTestMails(env, START);
+  await answer("bea", "no", day(2));
+  await outbox();
+  assert.deepEqual(await sendModelTestMails(env, day(45)), { asked: 0, reminded: 2, closed: 0, published: 0 });
+  assert.deepEqual(to(await outbox()), ["admin@example.org", "ana@example.org", "cis@example.org"]);
+  assert.equal((await get(`${place("cis")}/mails.json`)).closes_at, iso(day(52)));
+  assert.equal((await sendModelTestMails(env, day(52))).closed, 3);
 });
 
 test("silence pauses the recordings until the person says so: stored and shown as what happened, never as the words of a no", async (t) => {
@@ -621,7 +781,8 @@ test("the closing e-mail after a no does not promise a notice to someone whose r
     await put(`volunteers/${PEOPLE[name]}/model-tests/t0/mails.json`, { opened_at: iso(day(-28)), closes_at: iso(day(2)), closed_at: iso(day(2)) });
   }
   await outbox();
-  assert.equal((await sendModelTestMails(env, day(2))).closed, 3);
+  assert.equal((await sendModelTestMails(env, day(29))).closed, 0, "also when everybody has said no: they can still change it");
+  assert.equal((await sendModelTestMails(env, day(30))).closed, 3);
   const mails = await outbox();
   const [ana, bea, cis] = ["ana", "bea", "cis"].map((name) => mails.find((mail) => mail.to === address(name)).text);
   for (const text of [ana, cis]) {
@@ -702,12 +863,13 @@ test("an own answer that cannot be read: a yes can still be taken back, also aft
 });
 
 test("whoever answered before the first e-mail hears the outcome too", async (t) => {
-  const { env, invite, listen, answer, outbox } = await setup(t);
+  const { env, put, invite, listen, answer, outbox } = await setup(t);
   await invite();
   await listen("ana", "Aiya", day(0.2));
   assert.equal((await answer("ana", "yes", day(0.2))).status, 201);
   await answer("bea", "no", day(0.2));
   await outbox();
+  await put("model-tests/t1-closed.json", { at: iso(day(1)) });
   await sendModelTestMails(env, day(1.5));
   const mails = await outbox();
   assert.deepEqual(to(mails), ["ana@example.org", "bea@example.org"], "cis was never asked and hears nothing");
@@ -748,7 +910,27 @@ test("the note about the silent ones counts only who has had 20 days", async (t)
   await sendModelTestMails(env, day(23));
   await outbox();
   await sendModelTestMails(env, day(35));
-  assert.deepEqual((await outbox()).filter((mail) => mail.to === "admin@example.org"), [], "the test has closed by then");
+  const mails = await outbox();
+  assert.deepEqual(to(mails), ["admin@example.org", "bea@example.org"], "bea was asked later: the test goes on for her");
+  assert.match(mails.find((mail) => mail.to === "admin@example.org").text, /3 volunteers have not answered after 20 days/);
+});
+
+test("the note about the silent ones that did not leave in time is not sent any more: no reminder follows it", async (t) => {
+  const { env, invite, outbox } = await setup(t);
+  await invite();
+  const { sendMail } = env;
+  const failFor = (who) => { env.sendMail = async (mail) => (mail.to === who ? Promise.reject(Object.assign(new Error("x"), { code: "EDOWN" })) : sendMail(mail)); };
+  failFor("bea@example.org");
+  await assert.rejects(sendModelTestMails(env, START));
+  failFor("admin@example.org");
+  await sendModelTestMails(env, day(14)); // bea is asked
+  for (const n of [20, 23]) await assert.rejects(sendModelTestMails(env, day(n)), { code: "EDOWN" });
+  env.sendMail = sendMail;
+  await outbox();
+  await sendModelTestMails(env, day(30));
+  assert.deepEqual((await outbox()).filter((mail) => mail.to === "admin@example.org"), [], "the time of ana and cis is over");
+  await sendModelTestMails(env, day(34));
+  assert.match((await outbox()).find((mail) => mail.to === "admin@example.org").text, /3 volunteers have not answered/, "all are counted when bea is due");
 });
 
 test("a gone account or an ended invitation ends the test for all, also in the middle of a reading", async (t) => {
@@ -929,7 +1111,44 @@ test("the notice: leaving is possible at any time, also after the start, but the
   await put("trainings/s2.json", { series: "s2", opened_at: iso(day(50)), starts_at: iso(day(64)) });
   await assert.rejects(sendTrainingMails(env, day(50)), SyntaxError, "what cis chose cannot be read: the admins hear of it");
   assert.deepEqual(to(await outbox()), ["ana@example.org", "bea@example.org"]);
-  assert.deepEqual((await shown("ana", day(51))).map((one) => [one.series, one.left_out]), [["s2", false], ["s1", true]]);
+  assert.deepEqual((await shown("ana", day(51))).map((one) => [one.series, one.left_out]), [["s2", false]], "the series before is over");
+  const stale = await call("bea", "/api/trainings/s1", { choice: "out" }, day(51)); // a page that was open since before
+  assert.equal(stale.status, 409);
+  assert.match((await stale.json()).error, /is over, because we planned a newer one\. This choice would not count for the newer one/);
+});
+
+test("only the series that was announced last counts: no notice and no page for one that was replaced before it began", async (t) => {
+  const { env, put, call, outbox } = await setup(t, { voice: false });
+  await put("trainings/s1.json", training);
+  await sendTrainingMails(env, START);
+  await call("ana", "/api/trainings/s1", { choice: "out" }, day(1));
+  await outbox();
+  // both could still start, and the names do not say which is newer
+  await put("trainings/a2.json", { series: "a2", opened_at: iso(day(3)), starts_at: iso(day(17)) });
+  await put("trainings/s9.json", { series: "s9", opened_at: iso(day(30)), starts_at: iso(day(44)) }); // not announced yet
+  await put(`accepted/${PEOPLE.cis}/r1234567`, "");
+  assert.deepEqual(await sendTrainingMails(env, day(3)), { notified: 3 });
+  const mails = await outbox();
+  assert.deepEqual(to(mails), everybody, "ana too: she left the one before only");
+  assert.match(mails[0].text, /starts on 21 January 2027[^]*There is only one series at a time: a new one ends the one before\./);
+  for (const name of Object.keys(PEOPLE)) {
+    assert.deepEqual((await shownTo(call)(name, day(4))).map((one) => [one.series, one.left_out, one.can.leave]), [["a2", false, true]]);
+  }
+  assert.deepEqual(await sendTrainingMails(env, day(4)), { notified: 0 });
+
+  // as the tool leaves it: the first one says that it ended, and does not come back when the record of the second one is
+  // lost, or cannot be read for a moment
+  await put("trainings/s1.json", { ...training, ended_at: iso(day(3)) });
+  const { get } = env.TAKES;
+  env.TAKES.get = (key) => (key === "trainings/a2.json" ? Promise.reject(new Error("storage: 503")) : get.call(env.TAKES, key));
+  await put(`accepted/${PEOPLE.ana}/r7654321`, "");
+  await assert.rejects(sendTrainingMails(env, day(4)), (err) => /\(a2\).*Delete nothing yet: this is tried again tomorrow/.test(err.code));
+  env.TAKES.get = get;
+  await env.TAKES.delete("trainings/a2.json");
+  assert.deepEqual(await sendTrainingMails(env, day(4)), { notified: 0 });
+  assert.deepEqual(await outbox(), []);
+  assert.deepEqual(await shownTo(call)("ana", day(5)), []);
+  assert.equal((await call("ana", "/api/trainings/s1", { choice: "out" }, day(5))).status, 409);
 });
 
 test("the notice: nobody gets it in the last 7 days, and then it is not shown either", async (t) => {
@@ -1018,7 +1237,7 @@ test("the notice: a record that is unclear or cannot be read holds back nobody f
   await put("trainings/s1.json", training);
   for (const damaged of ["{", JSON.stringify({ ...training, series: "s0", starts_at: undefined })]) {
     await env.TAKES.put("trainings/s0.json", damaged);
-    await assert.rejects(sendTrainingMails(env, START), (err) => /not complete or cannot be read/.test(err.code));
+    await assert.rejects(sendTrainingMails(env, START), (err) => /not complete or cannot be read \(s0\)/.test(err.code));
   }
   assert.deepEqual(to(await outbox()), everybody);
   assert.equal((await shownTo(call)("ana", day(1))).length, 1);

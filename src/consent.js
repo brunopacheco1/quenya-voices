@@ -15,7 +15,8 @@
 //
 // The statements of step 1 are kept apart on purpose (GDPR art. 7(2)): a confirmation (age, own voice), the
 // consent itself, and the Terms (a contract). The consent has one purpose: to train and test Quenya speech models,
-// so that one can be published later if everyone in it agrees. It covers the training, the two automatic checks before
+// so that one can be published later if everyone in it agrees. It holds for every later training too, until it is withdrawn,
+// and says so, because nothing is asked before a training. It covers the training, the two automatic checks before
 // any volunteer listens (which this project treats as needing explicit consent), and that the other volunteers of the
 // same model hear it in step 2. It is withdrawn by deleting the account (art. 7(3)). After a withdrawal the
 // project stops offering a published model, but nobody can take back the copies others already have, so the texts
@@ -35,28 +36,22 @@ export const USE = "training-only";
 
 // [label](link) is shown as a link.
 export const INTRO = [
-  "Quenya Voices is a crowdsourced project: invited volunteers record Quenya, and their recordings together train "
-    + "a computer voice. The aim is a public model, which anyone can download and use. Its licence forbids "
-    + "imitating real people.",
-  "This is step 1 of 2. Here you agree only to training and testing. We publish no model trained on your recordings "
-    + "without your separate yes to that exact model. We ask for it in step 2, once you can hear the model. A model "
-    + "may also be trained and never published.",
-  "Your recordings are never published. We use the ones a reviewer accepts only to train models and to test them. "
+  "Quenya Voices is a crowdsourced project: invited volunteers record Quenya, and the recordings together train a "
+    + "computer voice. The aim is a public model that anyone can download and use. Its licence forbids imitating real people.",
+  "There are two steps. In step 1, here, you agree only to training and testing. In step 2 you hear a finished model "
+    + "and say yes or no to publishing it. Without a yes from everyone whose recordings trained it, we do not publish it.",
+  "Your recordings are never published. We use the ones a reviewer accepts only to train models and to test them, also "
+    + "after a model is published: a new technique may give a better voice. "
     + `About ${site.training_notice_days} days before a new series of trainings we e-mail you. You do not have to do anything, `
     + "and you can leave your recordings out of that series. A series can include repeated trainings, without a new e-mail.",
   "Before any volunteer listens to a model, it must pass two automatic checks: it must not sound like you, and it "
     + "must not imitate you much better than the model we started from. Even so, someone who has a sample of your voice "
-    + "may be able to imitate it with a published model, as with other tools. The licence forbids it, and the checks "
-    + "cannot rule it out.",
-  "For step 2 we will e-mail you and the other volunteers whose recordings trained the model. Each of you types "
-    + "sentences and hears the model read them. It may sound somewhat like you, and we cannot stop someone from "
-    + "recording it. Then each of you says yes or no. If anyone says no, or does not answer within "
-    + `${site.model_test_days} days, that model is not published. A no costs you nothing.`,
-  "You can withdraw at any time: delete your account under My data. We then delete your recordings and leave them "
-    + "out of every training prepared after that. If a model learned from them and is not published yet, we do not "
-    + "publish it. If it is already published, we stop offering it within one month. We cannot take back copies "
-    + "that other people already have.",
-  "Under My data you can also download your recordings. You may publish them yourself if you like.",
+    + "may be able to imitate it with a published model, as with other tools.",
+  "In step 2 the other volunteers in that model hear it too, and we cannot stop someone from recording it. You have "
+    + `${site.model_test_days} days to answer. No answer counts as no. Saying no costs you nothing.`,
+  "You can withdraw at any time: delete your account under My data. We then delete your recordings and do not publish a "
+    + "model that learned from them. If it is already published, we stop offering it within one month, but we cannot take "
+    + "back copies that other people already have.",
   `${site.controller} runs this project and is responsible for your data. How we handle it: [Privacy Notice](privacy.html).`,
 ];
 
@@ -67,13 +62,13 @@ export const STATEMENTS = [
   { id: "own_voice", text: "I am 18 or older, and the voice I record is my own." },
   {
     id: "train_and_test",
-    text: "I consent to my submitted recordings being used to train and test Quenya speech models, so that one can "
-      + "be published later if everyone whose recordings trained it says yes to it. This is not a yes to publishing. "
-      + "I understand that a model may make speech that sounds like me, and that the other volunteers whose "
-      + "recordings trained the same model can hear it in the test. I explicitly consent to two automatic checks, made "
-      + "only to check that a model does not sound like me or imitate me too well: numbers that describe the sound "
-      + "of my voice (voiceprints) are computed from my recordings and compared with audio the model makes, and both "
-      + "the model and the public model it started from are asked to imitate my voice from samples of my recordings.",
+    text: "I consent to my submitted recordings being used to train and test Quenya speech models, so that one can be "
+      + "published later. This covers later trainings too, also after a model is published, until I withdraw. It is not a "
+      + "yes to publishing a model: I am asked for that each time. I understand that a model may sound like me, and that "
+      + "the other volunteers whose recordings trained it can hear it in the test. I explicitly consent to two automatic "
+      + "checks that a model does not sound like me or imitate me too well. For them, numbers that describe the sound of my "
+      + "voice (voiceprints) are computed from my recordings and compared with audio the model makes, and both the model "
+      + "and the public model it started from are asked to imitate my voice from samples of my recordings.",
   },
   { id: "terms", text: "I accept the [Terms](terms.html)." },
 ];

@@ -212,6 +212,107 @@ test("a restore overwrites nothing, and leaves out what was deleted on purpose b
   assert.deepEqual(await restore(storage, copy), { restored: 1, left_out: 0 }, "without a time, everything comes back");
 });
 
+test("a restore ends every model test and every series without a published model, also those that are still in the storage", async () => {
+  const at = (volunteer, rest) => `volunteers/${volunteer}/${rest}`;
+  // s1: a test without a publication; s2: a published test, and one that came to nothing before it and is closed, so that
+  // nobody has to close it again; s3: no test yet
+  const [open, over, published] = ["s1-0a1b2c3d", "s2-00000000", "s2-ffffffff"];
+  const invitations = (test) => [A, B].map((volunteer) => at(volunteer, `model-tests/${test}/invited.json`));
+  const proofs = [A, B].flatMap((volunteer) => [
+    ...[open, over, published].flatMap((test) => [`model-tests/${test}/answers/2027-01-05.json`, `model-tests/${test}/mails.json`, `model-tests/${test}/heard.json`]),
+    ...["s1", "s2", "s3"].flatMap((series) => [`trainings/${series}/mails.json`, `trainings/${series}/2027-01-01.json`]),
+  ].map((rest) => at(volunteer, rest)));
+  const stays = [...proofs, ...invitations(published), ...[open, over, published].map((test) => `model-tests/${test}.json`),
+    `model-tests/${over}-closed.json`, `model-tests/${published}-published.json`, "trainings/s2.json",
+    at(A, "consent.json"), at(B, "consent.json"), `recordings/${A}/r1/s01_001.wav`].sort();
+  const goes = [...invitations(open), ...invitations(over), "trainings/s1.json", "trainings/s3.json"];
+  const filled = async (keys) => {
+    const bucket = new Bucket();
+    for (const key of keys) await bucket.put(key, key);
+    return bucket;
+  };
+  const all = [...stays, ...goes];
+  const copy = await filled(all);
+  const before = new Map(copy.objects);
+
+  // all of it is lost, or nothing of this, or a part: the storage ends up the same, and so does a second run
+  const draft = `recordings/${A}/r1/s01_001.wav`;
+  const parts = {
+    everything: [],
+    "a draft": all.filter((key) => key !== draft),
+    "what belongs to A": all.filter((key) => !key.includes(A)),
+    "the records of the tool": all.filter((key) => key.startsWith("volunteers/")),
+    "what says that it was published": all.filter((key) => key !== `model-tests/${published}-published.json`),
+  };
+  for (const [lost, left] of Object.entries(parts)) {
+    const storage = await filled(left);
+    const deleted = goes.filter((key) => left.includes(key)).length;
+    const result = { restored: stays.filter((key) => !left.includes(key)).length, left_out: 0, tests_ended: [open], series_void: 2, ...(deleted ? { deleted } : {}) };
+    assert.deepEqual(await restore(storage, copy, { check: true }), result, lost);
+    assert.deepEqual(storage.keys(), [...left].sort(), `${lost}: --check changes nothing`);
+    storage.puts.length = 0;
+    assert.deepEqual(await restore(storage, copy), result, lost);
+    assert.deepEqual(storage.keys(), stays, lost);
+    assert.ok(!storage.puts.some((key) => left.includes(key)), `${lost}: nothing is overwritten`);
+    assert.deepEqual(await restore(storage, copy), { restored: 0, left_out: 0, tests_ended: [open], series_void: 2 }, `${lost}: a second run`);
+    assert.deepEqual(storage.keys(), stays, lost);
+  }
+  assert.deepEqual(copy.objects, before, "the copy is never changed");
+
+  // what the tool wrote after the last copy ends too; a publication that only the storage knows of counts
+  const later = await filled([...all, "trainings/s4.json", at(A, "model-tests/s4-12345678/invited.json"), `model-tests/${open}-published.json`]);
+  assert.deepEqual(await restore(later, copy), { restored: 0, left_out: 0, tests_ended: ["s4-12345678"], series_void: 2, deleted: 5 });
+  assert.deepEqual(later.keys(), [...stays, ...invitations(open), "trainings/s1.json", `model-tests/${open}-published.json`].sort());
+});
+
+test("a restore with --keep-tests deletes nothing, and still leaves out what was lost of a test or a series", async () => {
+  const invited = (volunteer, test) => `volunteers/${volunteer}/model-tests/${test}/invited.json`;
+  const note = (volunteer, series) => `volunteers/${volunteer}/trainings/${series}/mails.json`;
+  const draft = `recordings/${A}/r1/s01_001.wav`;
+  const all = [draft, "trainings/s1.json", "trainings/s2.json", "trainings/s3.json", "model-tests/s3-ffffffff-published.json",
+    ...[A, B].flatMap((volunteer) => [invited(volunteer, "s1-0a1b2c3d"), note(volunteer, "s1"), note(volunteer, "s2"), note(volunteer, "s3")])];
+  const copy = new Bucket();
+  for (const key of all) await copy.put(key, key);
+  const without = async (...lost) => {
+    const storage = new Bucket();
+    for (const key of all) if (!lost.includes(key)) await storage.put(key, key);
+    return storage;
+  };
+  const small = await without(draft);
+  assert.deepEqual(await restore(small, copy, { keepTests: true }), { restored: 1, left_out: 0 });
+  assert.deepEqual(small.keys(), [...all].sort(), "the draft is back, and the test and the series go on");
+
+  // an invitation, the record of s2, and the notes of three series are gone: only what cannot count comes back
+  const lost = [invited(A, "s1-0a1b2c3d"), "trainings/s2.json", note(A, "s1"), note(A, "s2"), note(A, "s3")];
+  const more = await without(...lost);
+  const result = { restored: 2, left_out: 0, tests_ended: ["s1-0a1b2c3d"], series_void: 1, notes_left_out: 1 };
+  assert.deepEqual(await restore(more, copy, { keepTests: true, check: true }), result);
+  assert.deepEqual(await restore(more, copy, { keepTests: true }), result);
+  assert.deepEqual(more.keys(), all.filter((key) => !lost.slice(0, 3).includes(key)).sort(),
+    "the note about s1 stays out: its record is there, so A would count as told although a choice may be gone");
+  assert.deepEqual(await restore(more, copy, { keepTests: true }), { ...result, restored: 0 }, "a second run");
+});
+
+test("a restore from an empty copy stops: the tests and series do not end for nothing", async () => {
+  const storage = new Bucket();
+  await storage.put("trainings/s1.json", "x");
+  const copy = new Bucket();
+  await copy.put("mirror/missing.json", "{}");
+  await assert.rejects(restore(storage, copy), /the copy is empty: there is nothing to bring back/);
+  assert.deepEqual(storage.keys(), ["trainings/s1.json"]);
+});
+
+test("the deletions of a restore come first: when it stops half-way, no old yes counts", async () => {
+  const invited = `volunteers/${A}/model-tests/s1-0a1b2c3d/invited.json`;
+  const storage = new Bucket();
+  await storage.put(invited, "x");
+  const copy = new Bucket();
+  await copy.put(`volunteers/${A}/model-tests/s1-0a1b2c3d/answers/2027-01-05.json`, "yes");
+  storage.put = async () => { throw new Error("storage: PUT failed with HTTP 503"); };
+  await assert.rejects(restore(storage, copy), /503/);
+  assert.deepEqual(storage.keys(), []);
+});
+
 test("the site, its copy and a restore together: an erased volunteer is gone from both, the rest opens again", async () => {
   const raw = new Bucket();
   const copy = new Bucket();
@@ -277,17 +378,26 @@ test("mirror.js: run, check and restore say what they did, in numbers only", asy
   const fresh = new Bucket();
   assert.equal((await run(fresh, copy, ["restore", "--check"])).line, "a restore would bring back: 1 objects");
   assert.equal((await run(fresh, copy, ["restore", "--lost-at", "2026-12-07T10:00:00Z"])).line, "brought back into the storage: 1 objects");
-  // a model test without a publication ends with a restore, and the line says so
-  const other = new Bucket();
-  await other.put(`volunteers/${A}/model-tests/t1/invited.json`, "x");
-  assert.equal((await run(new Bucket(), other, ["restore", "--check"])).line, "a restore would bring back: 0 objects. Model tests that would end "
-    + "without a publication: 1, because an answer given after the last copy may be lost. Close them with the tool");
-  assert.match((await run(new Bucket(), other, ["restore"])).line, /Model tests that ended without a publication: 1,/);
-  // and so does the notice of a series of trainings
-  const told = new Bucket();
-  for (const key of [`${A}/trainings/s1/mails.json`, `${B}/trainings/s1/mails.json`, `${B}/trainings/s2/mails.json`]) await told.put(`volunteers/${key}`, "x");
-  assert.match((await run(new Bucket(), told, ["restore", "--check"])).line, /^a restore would bring back: 0 objects\. Series of trainings whose notice would no longer count: 2, /);
-  assert.match((await run(new Bucket(), told, ["restore"])).line, /whose notice no longer counts: 2, .*For any later training, announce a new series$/);
+  // tests and series without a published model end with a restore: the line says how many, which tests to close, and what to do next
+  const invited = `volunteers/${A}/model-tests/s1-0a1b2c3d/invited.json`;
+  const both = new Bucket();
+  for (const key of [invited, "trainings/s1.json", "trainings/s2.json"]) await both.put(key, "x");
+  const why = "An answer or a choice given after the last copy may be lost. Close these tests with the tool: s1-0a1b2c3d. "
+    + "Announce a new series before the next training";
+  assert.equal((await run(new Bucket(), both, ["restore", "--check"])).line, "a restore would bring back: 0 objects. Without a published model, "
+    + `so they would end: model tests 1, series of trainings 2. ${why}`, "nothing is left to delete, so nothing about --keep-tests");
+  const partly = new Bucket();
+  for (const key of [invited, "trainings/s1.json"]) await partly.put(key, "x");
+  assert.equal((await run(partly, both, ["restore", "--check"])).line, "a restore would bring back: 0 objects. Without a published model, "
+    + `so they would end: model tests 1, series of trainings 2. ${why}. Objects to delete from the storage for that: 2. If you know `
+    + "that no answer and no choice is lost, add --keep-tests: then nothing is deleted");
+  assert.match((await run(partly, both, ["restore", "--check", "--keep-tests"])).line, /so they would end: model tests 0, series of trainings 1\. (?!.*(?:delete|--keep-tests))/);
+  assert.deepEqual(partly.keys(), ["trainings/s1.json", invited], "--check changed nothing");
+  await run(partly, both, ["restore", "--keep-tests"]);
+  assert.deepEqual(partly.keys(), ["trainings/s1.json", invited]);
+  assert.equal((await run(partly, both, ["restore"])).line, "brought back into the storage: 0 objects. Without a published model, so they ended: "
+    + `model tests 1, series of trainings 2. ${why}. Objects deleted from the storage for that: 2`);
+  assert.deepEqual(partly.keys(), []);
   await assert.rejects(run(storage, copy, ["restore", "--lost-at", "yesterday"]), /usage/);
   await assert.rejects(run(fresh, copy, ["restore", "--chek"]), /Unknown option/);
   await assert.rejects(run(storage, copy, ["delete"]), /usage/);

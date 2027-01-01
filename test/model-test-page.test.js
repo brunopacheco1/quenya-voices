@@ -11,10 +11,12 @@ import { afterNoTexts, askText, notRefusedTexts, stateText, trainingText, waitin
 const open = { state: "open", closes_at: "2027-02-03", time_over: false, answer: null, can: { listen: true } };
 const text = (over) => stateText({ ...open, ...over }, (time) => `<${time}>`);
 
-test("after a no the page never says that there is time until the day the person's own time ends", () => {
+test("after a no the page says until when it can be changed to a yes: the person's own time", () => {
   for (const answer of ["no", "taken_back"]) {
-    assert.equal(text({ answer }), "You can still change your answer to yes until we close this test. After a no we wait at least 24 hours "
-      + "before we close it, unless it ends for another reason. After <2027-02-03>, your local time, you can no longer say yes.");
+    assert.equal(text({ answer }), "You can still change your answer to yes until <2027-02-03>, your local time, unless the test ends before "
+      + "for another reason.");
+    // they said it before we asked: no e-mail starts their days any more
+    assert.equal(text({ answer, closes_at: null }), "You can still change your answer to yes until we close this test.");
   }
   assert.match(text({}), /^You can answer until <2027-02-03>, your local time\. No answer counts as no\.$/);
   assert.match(text({ answer: "yes" }), /ends on <2027-02-03>.*You can take back your yes at any time/);
@@ -27,7 +29,7 @@ test("where a test stands: one sentence for each case, whatever was answered", (
     assert.match(text({ answer, state: "published" }), /was published/);
     assert.match(text({ answer, state: "withdrawn" }), /no longer offer/);
     assert.match(text({ answer, can: { listen: false } }), /something is wrong with its test/);
-    assert.match(text({ answer, closes_at: null }), /have not started yet/);
+    if (answer !== "no") assert.match(text({ answer, closes_at: null }), /have not started yet/);
     assert.match(text({ answer, time_over: true }), /ended on <2027-02-03>/);
   }
 });
@@ -48,7 +50,8 @@ test("what happens to the recordings after a test: true also for someone who lef
   assert.match(other({}), /^Nothing changes for your recordings\. If we repeat the training of this model, we may use them again/);
   assert.match(other({ left_out: true }), /^You left your recordings out.* no training that repeats it uses them/);
   assert.match(other({ paused: true }), /^At the moment no training uses your recordings/);
-  assert.doesNotMatch(other({ left_out: true }) + other({ paused: true }), /we may use them again without/);
+  assert.match(other({ replaced: true }), /^We do not repeat the training of this model\. Another series of trainings may use your recordings/);
+  assert.doesNotMatch(other({ replaced: true }) + other({ left_out: true }) + other({ paused: true }), /we may use them again without/);
 });
 
 test("which model tests wait for an answer: the one that closes soonest first, and the words for it", () => {

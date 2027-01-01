@@ -88,7 +88,9 @@ test("the pages say the same as the e-mails, and nothing from the time when one 
   for (const told of [TEST_INTRO, PAUSED]) {
     assert.match(told.join(" "), /until you tell us that we can use them again\. An answer about another model does not do that, unless you also choose to keep your recordings for later models\./);
   }
-  assert.match(privacy, /After a no we wait at least 24 hours before we close it/);
+  assert.match(privacy, /A no does not end the test: everyone keeps their time to listen and to answer\./);
+  for (const [name, text] of Object.entries(texts)) assert.doesNotMatch(text, /24 hours/, name);
+  assert.match(privacy, /Once a year we check whether the project still needs the recordings\. If it does not, we tell you and delete them\./);
   assert.match(privacy, new RegExp(`Nobody who got the notice later than ${site.training_notice_minimum_days} days before the start is in the series`));
   for (const text of [terms, privacy, ended]) assert.match(text, /for as long as it is published/);
   // a pause announces nothing new, and does not stop a test that was open before it
@@ -110,8 +112,11 @@ test("the two automatic checks: each text says what they ask, and that they cann
     assert.match(texts[name], /must not imitate (you|any of them) much better than the model we started from/, name);
   }
   for (const name of ["privacy", "terms", "step1", "step2"]) {
-    assert.match(texts[name], /omeone who has a sample of your voice may be able to imitate it with (a published|this) model, as with other tools\. The licence forbids it, and the .*?checks? cannot rule it out\./, name);
+    assert.match(texts[name], /omeone who has a sample of your voice may be able to imitate it with (a published|this) model, as with other tools\./, name);
   }
+  // step 1 is kept short: there "even so" says it, and its first lines that the licence forbids it
+  assert.match(texts.step1, /Its licence forbids imitating real people\..*Even so, someone who has a sample of your voice/);
+  for (const name of ["privacy", "terms", "step2"]) assert.match(texts[name], /The licence forbids it, and the .*?checks? cannot rule it out\./, name);
   assert.match(pages.privacy, /We never compare one volunteer's voice with another's\./);
 });
 
@@ -123,6 +128,9 @@ test("two consents and no third: the notice before a training is never called a 
   // step 1 says what happens before a training, and that a repeated one sends no e-mail
   assert.ok(INTRO.some((text) => text.endsWith(`About ${site.training_notice_days} days before a new series of trainings we e-mail you. You do not have to do `
     + "anything, and you can leave your recordings out of that series. A series can include repeated trainings, without a new e-mail.")));
+  // nothing is asked before a later training, so the consent itself and the Privacy Notice say that it is covered
+  assert.match(STATEMENTS[1].text, /This covers later trainings too, also after a model is published, until I withdraw\./);
+  assert.match(plain(await read("legal/privacy.html")), /agreed to in step 1, which covers every later series too, also after a model is published, until you withdraw\./);
   const notice = [...TRAINING_NOTICE, TRAINING_NONE, trainingNotice("ana@example.org", { startsAt: "2027-01-18T06:00:00.000Z" }).text].join("\n");
   assert.match(notice, /You do not have to do anything\./);
   assert.match(notice, /The training rests on what you agreed to in step 1\./);

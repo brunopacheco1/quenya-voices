@@ -50,6 +50,8 @@ const NOT_COPIED = ["auth/", "mirror/"];
 const OF_VOLUNTEER = /^(?:volunteers|recordings|queue|accepted)\/([0-9a-f]{16})\//;
 const TEST_INVITATION = /^volunteers\/[0-9a-f]{16}\/model-tests\/([^/]+)\/invited\.json$/;
 const TRAINING_NOTICE = /^volunteers\/[0-9a-f]{16}\/trainings\/([^/]+)\/mails\.json$/;
+const TRAINING = /^trainings\/([^/]+)\.json$/;
+const PUBLISHED = /^model-tests\/([^/]+)-[0-9a-f]{8}-published\.json$/; // the series of a published model
 const ERASURE = /^erasures\/([0-9a-f]{16})\.json$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -227,50 +229,73 @@ export async function mirror(storage, copy, {
 }
 
 // Brings back into the storage every object the copy has and the storage lacks. Nothing in the storage is
-// overwritten or deleted, and the copy is not changed. lostAt (a time): objects that were already missing from
+// overwritten, and the copy is not changed. lostAt (a time): objects that were already missing from
 // the storage before then were deleted on purpose (a draft someone deleted) and are not brought back. What tied
 // an e-mail address to an account (addresses/, see addresses.js) and had left the storage before the loss is never
 // brought back, also without lostAt: its address was changed, or its account deleted, and it must not lead there
 // again. (Should one have been lost by the fault itself, the site ties the address again from the account's
 // consent.)
-// Nor are the invitations to a model test (volunteers/<volunteer>/model-tests/<test>/invited.json) whose model was not
-// published: a no, or a yes taken back, that came after the last nightly run is lost, and the copy cannot know. With an
-// invitation missing the outcome of that test is no, for good (verdict in model-tests.js): the model is not published,
-// and the people in it can be asked again in a new test. Their answers do come back.
-// Nor is the note that someone got the notice of a series of trainings (volunteers/<volunteer>/trainings/<series>/mails.json):
-// that they left the series after the last nightly run is lost too. Without the note nobody counts as told, so the series
-// uses nobody's recordings. The site tells them again if there is time before the start (sendTrainingMails in trainings.js).
-// Returns {restored, left_out}, and how many, when there are any: tests_ended (model tests that ended that way) and
-// notices_void (series whose notice no longer counts).
-export async function restore(storage, copy, { lostAt = null, check = false, now = Date.now() } = {}) {
+//
+// A no, a yes taken back or a choice to leave that came after the last nightly run may be lost too, and nothing shows it.
+// So a restore ends whatever could count without it, also what is still in the storage (the only thing a restore deletes):
+// - Every model test whose model was not published: its invitations (volunteers/<volunteer>/model-tests/<test>/invited.json)
+//   go. Without them the outcome is no, for good (verdict in model-tests.js), and the same model is never tested again.
+// - Every series of trainings of which no model was published: its record (trainings/<series>.json) goes. Without it the
+//   site sends no notice (trainings.js), and the tool starts no training. The tool names a test <series>-<8 hex>, which is
+//   how a published one is found here, where no record can be opened.
+// The answers, the choices and the notes of who got a notice do come back: they are proofs, and alone they
+// make no test and no series count.
+//
+// keepTests: for a small loss (a draft deleted by mistake), when the maintainer knows that no answer and no choice is lost.
+// Then nothing is deleted, but lost invitations and records of series still stay out. So does the lost note of who got the
+// notice of a series whose record stays: a choice may have been lost beside it, and without the note the series does not
+// use that person's recordings.
+//
+// Returns {restored, left_out}, and when there are any: tests_ended (the names of the tests that nobody had closed yet; they
+// name no person), and how many: series_void, notes_left_out, and deleted (objects deleted from the storage for that).
+export async function restore(storage, copy, { lostAt = null, check = false, keepTests = false, now = Date.now() } = {}) {
   const inStorage = await everything(storage);
   const inCopy = await everything(copy);
+  // the wrong bucket, say: nothing could come back, and the tests must not end for that
+  if (![...inCopy.keys()].some(copied)) throw new Error("the copy is empty: there is nothing to bring back, and nothing was changed");
   const { missing: missingSince } = await readState(copy, now);
+  const isKnown = (key) => inStorage.has(key) || inCopy.has(key);
+  const publishedSeries = new Set([...inStorage.keys(), ...inCopy.keys()].map((key) => PUBLISHED.exec(key)?.[1]));
+  const tests = new Set(); // those that were still open: whoever runs this has to close them
+  const series = new Set();
+  // Whether a test or a series without a published model counts because of this object. Notes which one.
+  const mustGo = (key) => {
+    const test = TEST_INVITATION.exec(key)?.[1];
+    const name = TRAINING.exec(key)?.[1];
+    if (test && !isKnown(`model-tests/${test}-published.json`)) {
+      if (!isKnown(`model-tests/${test}-closed.json`)) tests.add(test);
+    } else if (name && !publishedSeries.has(name)) series.add(name);
+    else return false;
+    return true;
+  };
+  const isNoteOfKept = (key) => {
+    const name = keepTests && TRAINING_NOTICE.exec(key)?.[1];
+    return Boolean(name) && inStorage.has(`trainings/${name}.json`) && !publishedSeries.has(name);
+  };
+  const toDelete = keepTests ? [] : [...inStorage.keys()].filter(mustGo);
   const wanted = [];
   let leftOut = 0;
-  const published = (name) => [inStorage, inCopy].some((bucket) => bucket.has(`model-tests/${name}-published.json`));
-  const ended = new Set();
-  const untold = new Set();
+  let notes = 0;
   for (const key of inCopy.keys()) {
-    if (!copied(key) || inStorage.has(key)) continue;
-    const name = TEST_INVITATION.exec(key)?.[1];
-    if (name && !published(name)) {
-      ended.add(name);
-      continue;
-    }
-    const series = TRAINING_NOTICE.exec(key)?.[1];
-    if (series) {
-      untold.add(series);
-      continue;
-    }
+    if (!copied(key) || inStorage.has(key) || mustGo(key)) continue;
     const before = missingSince[key] && (lostAt === null ? key.startsWith("addresses/") : Date.parse(missingSince[key]) < lostAt);
-    if (before) leftOut += 1;
+    if (isNoteOfKept(key)) notes += 1;
+    else if (before) leftOut += 1;
     else wanted.push(key);
   }
+  // first, so that an old yes that comes back never meets its invitation, also when this stops half-way
+  if (!check) await storage.delete(toDelete);
   return {
     restored: check ? wanted.length : await copyObjects(copy, storage, wanted),
     left_out: leftOut,
-    ...(ended.size ? { tests_ended: ended.size } : {}),
-    ...(untold.size ? { notices_void: untold.size } : {}),
+    ...(tests.size ? { tests_ended: [...tests].sort() } : {}),
+    ...(series.size ? { series_void: series.size } : {}),
+    ...(notes ? { notes_left_out: notes } : {}),
+    ...(toDelete.length ? { deleted: toDelete.length } : {}),
   };
 }

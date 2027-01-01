@@ -177,7 +177,7 @@ test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, a
     'http://localhost:8787/#my-data (sign in, then "Delete my account")', "we stop offering it within one month",
     "Audio we published with it stays published",
     "WHAT WE TOLD YOU", "I consent to my submitted recordings being used to train and test Quenya speech models",
-    "voiceprints", "which anyone can download and use", "We cannot take back copies",
+    "voiceprints", "that anyone can download and use", "We cannot take back copies",
     "See and download everything", "Correct the name", "restrict", "object",
     site.supervisory_authority_url, site.contact_email, site.controller,
   ]) assert.ok(text.includes(part), `the receipt says: ${part}`);
@@ -684,9 +684,9 @@ test("the consent is three statements, each ticked by itself, all needed; the co
   const { ana, bea } = setup();
   assert.deepEqual(STATEMENTS.map(({ id }) => id), ["own_voice", "train_and_test", "terms"]);
   const consent = STATEMENTS[1].text;
-  for (const words of [/to train and test Quenya speech models/, /if everyone whose recordings trained it says yes to it/,
-    /This is not a yes to publishing\./, /may make speech that sounds like me/, /the other volunteers .* can hear it in the test/,
-    /I explicitly consent to two automatic checks/, /voiceprints/, /both the model and the public model it started from are asked to imitate my voice/]) {
+  for (const words of [/to train and test Quenya speech models/, /also after a model is published, until I withdraw\./,
+    /so that one can be published later\./, /It is not a yes to publishing a model: I am asked for that each time\./, /may sound like me/, /the other volunteers .* can hear it in the test/,
+    /I explicitly consent to two automatic checks/, /voiceprints\) are computed from my recordings and compared with audio the model makes/, /both the model and the public model it started from are asked to imitate my voice/]) {
     assert.match(consent, words, "the consent says what it is for");
   }
   const two = { own_voice: true, train_and_test: true };
@@ -758,12 +758,12 @@ test("the receipt of the consent says that this is step 1, and no yes to publish
   const { text } = env.mails[0];
   assert.match(text, /\nThis is step 1 of 2: you agreed to training and testing\. It is not a yes to publishing any model\.\n/);
   assert.ok(text.indexOf("This is step 1 of 2: you agreed") < text.indexOf("WHAT WE TOLD YOU"), "before anything else");
-  assert.match(text, /We publish no model trained on your recordings without your separate yes to that exact model\./);
-  assert.match(text, /This is not a yes to publishing\./, "the statement itself says so too");
-  assert.ok(text.includes(`does not answer within ${site.model_test_days} days, that model is not published`));
+  assert.match(text, /Without a yes from everyone whose recordings trained it, we do not publish it\./);
+  assert.match(text, /It is not a yes to publishing a model: I am asked for that each time\./, "the statement itself says so too");
+  assert.ok(text.includes(`You have ${site.model_test_days} days to answer. No answer counts as no. Saying no costs you nothing.`));
   assert.match(text, /learned from them and is not published yet, we do not publish it/);
-  // step 2 is not built yet: the texts say that an e-mail will come, and lead to no page for it
-  assert.match(text, /For step 2 we will e-mail you/);
+  // the texts describe step 2, and lead to no page for it: there may be no model yet
+  assert.match(text, /In step 2 you hear a finished model and say yes or no to publishing it\./);
   const links = [...INTRO, ...STATEMENTS.map((statement) => statement.text)].flatMap((line) => [...line.matchAll(/\]\(([^)]+)\)/g)].map((found) => found[1]));
   assert.deepEqual(links, ["privacy.html", "terms.html"]);
 });
