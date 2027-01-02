@@ -11,16 +11,22 @@
 //
 // The words of the notice, of each question and of each answer come from the site (src/model-test-mails.js), because an
 // answer is stored with the wording that belonged to it: this page shows them as they are and adds only what helps to
-// use it. Yes and no always look the same, and none is chosen in advance.
+// use it. They come in the language the page asks for, and an answer says in which language it was given. Yes and no
+// always look the same, and none is chosen in advance.
 //
 // The typed sentence and the audio are in this tab's memory only. leave() drops them when another page is shown.
 
+import { msg, t } from "./lib/i18n.js";
+
 const $ = (id) => document.getElementById(id);
 const post = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// The words the site sends with it are in the language of the page.
+const inLanguage = (path) => `${path}?language=${t.language}`;
 // After this long the person is told that others may be before them.
 const STILL_WAITING_MS = 8 * 1000;
 // The states of a test in which a yes still changes something, so that it can be taken back.
 const YES_MATTERS = ["open", "stopped", "published"];
+// Codes, which are never translated (errorText in app.js gives them as they are).
 const NO_ANSWER_FROM_SITE = /^(HTTP \d|Server error)/;
 
 // The sentence as the site counts it (cleanText in src/voice.js).
@@ -32,25 +38,33 @@ export const lengthOf = (text) => [...text.normalize("NFC").replace(/\s+/gu, " "
 // Where the test stands for this person.
 export function stateText(test, when) {
   const { state, closes_at: closes, time_over: over, answer } = test;
-  if (state === "stopped") return "This model can no longer be heard, and no yes is needed any more. We will write to you about it.";
-  if (state === "not_published") return "This test is over. This model will not be published.";
-  if (state === "published") return "This test is over. This model was published.";
-  if (state === "withdrawn") return "This test is over. We no longer offer this model.";
+  if (state === "stopped") return t("This model can no longer be heard, and no yes is needed any more. We will write to you about it.");
+  if (state === "not_published") return t("This test is over. This model will not be published.");
+  if (state === "published") return t("This test is over. This model was published.");
+  if (state === "withdrawn") return t("This test is over. We no longer offer this model.");
   if (!test.can.listen) {
-    return "This model cannot be heard at the moment, because something is wrong with its test. Your computer is fine. Please write to us.";
+    return t("This model cannot be heard at the moment, because something is wrong with its test. Your computer is fine. Please write to us.");
   }
   // whoever said no before we asked: the e-mail that starts the days does not come any more
-  if (!closes && answer && answer !== "yes") return "You can still change your answer to yes until we close this test.";
-  if (!closes) return "Your days to answer have not started yet. They start when our e-mail about this model has left.";
-  if (over) return `Your time to answer ended on ${when(closes)}, your local time.`;
+  if (!closes && answer && answer !== "yes") return t("You can still change your answer to yes until we close this test.");
+  if (!closes) return t("Your days to answer have not started yet. They start when our e-mail about this model has left.");
+  if (over) return t("Your time to answer ended on {time}, your local time.", { time: when(closes) });
   if (answer === "yes") {
-    return `Your time to answer ends on ${when(closes)}, your local time. You can take back your yes at any time, also after that.`;
+    return t("Your time to answer ends on {time}, your local time. You can take back your yes at any time, also after that.", { time: when(closes) });
   }
   if (answer) {
-    return `You can still change your answer to yes until ${when(closes)}, your local time, unless the test ends before for another reason.`;
+    return t("You can still change your answer to yes until {time}, your local time, unless the test ends before for another reason.",
+      { time: when(closes) });
   }
-  return `You can answer until ${when(closes)}, your local time. No answer counts as no.`;
+  return t("You can answer until {time}, your local time. No answer counts as no.", { time: when(closes) });
 }
+
+// What this person answered, and when.
+const answeredText = (answer, time) => ({
+  yes: t("You said yes to this model on {time}.", { time }),
+  no: t("You said no to this model on {time}.", { time }),
+  taken_back: t("You took back your yes to this model on {time}.", { time }),
+}[answer]);
 
 // The tests that wait for this person's answer, the one that closes soonest first; those whose days have not started
 // come last.
@@ -63,60 +77,62 @@ export function waitingTests(tests) {
 // What is asked of someone for whom these tests wait (waitingTests): one of them at least.
 export function askText(waiting, when) {
   const [{ closes_at: closes }] = waiting;
-  if (!closes) return "We need your answer. Your days to answer have not started yet: they start when our e-mail about this model has left.";
-  return waiting.length === 1 ? `We need your answer by ${when(closes)}, your local time.`
-    : `We need your answer about ${waiting.length} models. We need the first one by ${when(closes)}, your local time.`;
+  if (!closes) return t("We need your answer. Your days to answer have not started yet: they start when our e-mail about this model has left.");
+  return waiting.length === 1 ? t("We need your answer by {time}, your local time.", { time: when(closes) })
+    : t("We need your answer about {count} models. We need the first one by {time}, your local time.", { count: waiting.length, time: when(closes) });
 }
 
-const PAUSED = "At the moment no training uses your recordings, because you did not answer in time in a model test. You can tell us that we "
-  + "can use them again.";
+const PAUSED = msg("At the moment no training uses your recordings, because you did not answer in time in a model test. You can tell us that we "
+  + "can use them again.");
 
 // What happens to the recordings of someone who said no to the model, or did not answer in time: paragraphs. Choosing to
 // keep them also ends a pause (pauseOf in src/answers.js).
 export function afterNoTexts(test) {
   return [
-    test.can.keep ? (test.paused ? "You can choose now or later. If you keep them for later models, that also tells us that we can use them again."
-      : "You can choose now or later. If you do not choose, we keep them.")
-      : test.unanswered && test.keep ? "You told us that we can use your recordings again."
-        : test.keep ? "You chose to keep your recordings for later models." : "We keep your recordings.",
-    ...(test.paused ? ["If we repeat the training of this model, we do not use them.", PAUSED]
-      : ["If we repeat the training of this model, we do not use them. Another series of trainings may use them: we e-mail you before each "
-        + "one, and you can leave them out."]),
+    test.can.keep ? (test.paused ? t("You can choose now or later. If you keep them for later models, that also tells us that we can use them again.")
+      : t("You can choose now or later. If you do not choose, we keep them."))
+      : test.unanswered && test.keep ? t("You told us that we can use your recordings again.")
+        : test.keep ? t("You chose to keep your recordings for later models.") : t("We keep your recordings."),
+    ...(test.paused ? [t("If we repeat the training of this model, we do not use them."), t.of(PAUSED)]
+      : [t("If we repeat the training of this model, we do not use them. Another series of trainings may use them: we e-mail you before each "
+        + "one, and you can leave them out.")]),
   ];
 }
 
 // The same for someone who did not say no: their recordings stay part of the series, unless they left them out of it or a
 // newer series ended it.
 export function notRefusedTexts(test) {
-  if (test.paused) return [PAUSED];
+  if (test.paused) return [t.of(PAUSED)];
   if (test.left_out) {
-    return ["You left your recordings out of the series of trainings of this model, so no training that repeats it uses them. Another series "
-      + "may use them: we e-mail you before each one, and you can leave them out."];
+    return [t("You left your recordings out of the series of trainings of this model, so no training that repeats it uses them. Another series "
+      + "may use them: we e-mail you before each one, and you can leave them out.")];
   }
   if (test.replaced) {
-    return ["We do not repeat the training of this model. Another series of trainings may use your recordings: we e-mail you before each one, "
-      + "and you can leave them out."];
+    return [t("We do not repeat the training of this model. Another series of trainings may use your recordings: we e-mail you before each one, "
+      + "and you can leave them out.")];
   }
-  return ["Nothing changes for your recordings. If we repeat the training of this model, we may use them again without a new notice. We "
-    + "then ask you about the new model. If you do not want that, leave them out under “Next training”."];
+  return [t("Nothing changes for your recordings. If we repeat the training of this model, we may use them again without a new notice. We "
+    + "then ask you about the new model. If you do not want that, leave them out under “Next training”.")];
 }
 
 // The name of the model test in the menu. waiting: whether one waits for an answer (waitingTests).
-export const menuLabel = (waiting) => (waiting ? "Model test (answer needed)" : "Model test");
+export const menuLabel = (waiting) => (waiting ? t("Model test (answer needed)") : t("Model test"));
 
 // Where a series of trainings stands for this person. training: as the site sends it (view in src/trainings.js).
 export function trainingText(training, when) {
-  const starts = when(training.starts_at);
+  const time = when(training.starts_at);
   if (training.left_out) {
-    return !training.chosen_at ? "We cannot read the choice that we stored, so your recordings are left out of this series of trainings. Please write to us."
-      : training.can.undo ? `You left your recordings out of the next training. You can undo this until ${starts}, your local time.`
-        : "You left your recordings out of this series of trainings.";
+    return !training.chosen_at ? t("We cannot read the choice that we stored, so your recordings are left out of this series of trainings. "
+      + "Please write to us.")
+      : training.can.undo ? t("You left your recordings out of the next training. You can undo this until {time}, your local time.", { time })
+        : t("You left your recordings out of this series of trainings.");
   }
-  if (training.paused) return `A new series of trainings starts on ${starts}, your local time, at the earliest. ${PAUSED}`;
+  if (training.paused) return `${t("A new series of trainings starts on {time}, your local time, at the earliest.", { time })} ${t.of(PAUSED)}`;
   return training.started
-    ? `The trainings of this series could start from ${starts}, your local time. You can still leave your recordings out: no training of it `
-      + "that we prepare after that uses them."
-    : `The next training starts on ${starts}, your local time, at the earliest. It may use your recordings. You do not have to do anything.`;
+    ? t("The trainings of this series could start from {time}, your local time. You can still leave your recordings out: no training of it "
+      + "that we prepare after that uses them.", { time })
+    : t("The next training starts on {time}, your local time, at the earliest. It may use your recordings. You do not have to do anything.",
+      { time });
 }
 
 export class Pages {
@@ -165,18 +181,18 @@ export class Pages {
       response = await this.api(path, post(body));
     } catch (err) {
       if (err instanceof this.SignedOut) {
-        this.setMessage("Your sign-in has expired, and this was NOT stored. Sign in and try again.", true);
-      } else problem("There is no connection to the site, so we do not know whether this was stored. Try again: it counts only once.");
+        this.setMessage(t("Your sign-in has expired, and this was NOT stored. Sign in and try again."), true);
+      } else problem(t("There is no connection to the site, so we do not know whether this was stored. Try again: it counts only once."));
       return null;
     }
     if (!response.ok) {
       const said = await this.errorText(response);
-      problem(NO_ANSWER_FROM_SITE.test(said) ? `This was NOT stored, because something went wrong on our side (${said}). Try again.`
-        : `This was NOT stored. ${said}`, response.status);
+      problem(NO_ANSWER_FROM_SITE.test(said) ? t("This was NOT stored, because something went wrong on our side ({code}). Try again.", { code: said })
+        : `${t("This was NOT stored.")} ${said}`, response.status);
       return null;
     }
     this.look();
-    this.setMessage(response.status === 201 ? "This is stored. We e-mail you a receipt." : "This was stored already. Nothing has changed.");
+    this.setMessage(response.status === 201 ? t("This is stored. We e-mail you a receipt.") : t("This was stored already. Nothing has changed."));
     return response.json();
   }
 
@@ -188,7 +204,7 @@ export class Pages {
   look() {
     this.looks += 1;
     const mine = this.looks;
-    this.looking = Promise.all([this.apiJson("/api/trainings").catch(() => null), this.apiJson("/api/model-tests").catch(() => null)])
+    this.looking = Promise.all(["/api/trainings", "/api/model-tests"].map((path) => this.apiJson(inLanguage(path)).catch(() => null)))
       .then(([trainings, tests]) => {
         if (mine === this.looks) this.showWhatIs(trainings, tests);
         return { trainings, tests };
@@ -206,14 +222,14 @@ export class Pages {
     const box = (...parts) => element("div", { className: "line" }, ...parts);
     $("waiting").replaceChildren(
       ...(waiting.length ? [box(
-        element("p", { textContent: "A model that learned from your recordings waits for your yes or no." }),
+        element("p", { textContent: t("A model that learned from your recordings waits for your yes or no.") }),
         element("p", { textContent: askText(waiting, this.dateAndTime) }),
-        element("div", { className: "controls" }, this.button("Go to the model test", () => this.modelTest())),
+        element("div", { className: "controls" }, this.button(t("Go to the model test"), () => this.modelTest())),
       )] : []),
       ...(tests?.paused ? [box(...this.pausedParts(tests, () => this.afterBox()))] : []),
       // while the recordings are paused, the box above says more than this one could
       ...mattering.filter((one) => !one.started && !tests?.paused).map((one) => box(...this.trainingParts(one, () => this.afterBox(),
-        [this.button("More about the next training", () => this.nextTraining())]))),
+        [this.button(t("More about the next training"), () => this.nextTraining())]))),
     );
   }
 
@@ -235,7 +251,7 @@ export class Pages {
   async nextTraining() {
     this.app.leavePage();
     const shown = await this.app.openWhenLoaded("next-training", async () => {
-      const [data, tests] = await Promise.all([this.apiJson("/api/trainings"), this.apiJson("/api/model-tests")]);
+      const [data, tests] = await Promise.all([this.apiJson(inLanguage("/api/trainings")), this.apiJson(inLanguage("/api/model-tests"))]);
       this.showTrainings(data, tests);
     });
     if (shown) $("next-training-title").focus();
@@ -248,22 +264,22 @@ export class Pages {
       ...(trainings.length ? [
         ...this.termsChanged(),
         ...trainings.map((one) => this.element("section", { className: "entry" }, ...this.trainingParts(one, again))),
-        this.element("h3", { textContent: "What you should know" }), ...this.paragraphs(wording.told),
+        this.element("h3", { textContent: t("What you should know") }), ...this.paragraphs(wording.told),
       ] : [this.element("p", { textContent: wording.none }), this.whichAddress()]),
     );
   }
 
   whichAddress() {
-    return this.element("p", { className: "muted", textContent: `If an e-mail from us brought you here, check that you are signed in with the `
-      + `address it was sent to. You are signed in as ${this.app.me.email}.` });
+    return this.element("p", { className: "muted", textContent: t("If an e-mail from us brought you here, check that you are signed in with the "
+      + "address it was sent to. You are signed in as {email}.", { email: this.app.me.email }) });
   }
 
   // Whoever still has to accept new terms can leave a series all the same, but no training may use their recordings.
   termsChanged() {
     if (!this.app.needsConsent || !this.app.me.consent) return [];
-    return [this.element("p", { className: "warning", textContent: "The terms have changed since you accepted them. We can use your recordings "
-      + "only if you accept the new ones." }),
-    this.element("div", { className: "controls" }, this.button("Read the new terms", () => this.app.askConsent()))];
+    return [this.element("p", { className: "warning", textContent: t("The terms have changed since you accepted them. We can use your recordings "
+      + "only if you accept the new ones.") }),
+    this.element("div", { className: "controls" }, this.button(t("Read the new terms"), () => this.app.askConsent()))];
   }
 
   // One series: where it stands, and the way out of it or back. done(): called once a choice is stored. more: other
@@ -272,16 +288,19 @@ export class Pages {
     const problem = this.problemLine();
     const choose = async (choice) => {
       if (choice === "out" && training.started
-        && !window.confirm("Leave your recordings out of this series of trainings? You cannot undo this, because the trainings could start already.")) return;
+        && !window.confirm(t("Leave your recordings out of this series of trainings? You cannot undo this, because the trainings could "
+          + "start already."))) return;
       problem.textContent = "";
       const { series } = training;
-      if (await this.send(`/api/trainings/${encodeURIComponent(series)}`, { choice }, (text) => { problem.textContent = text; })) await this.stored(done);
+      const stored = await this.send(`/api/trainings/${encodeURIComponent(series)}`, { choice, language: t.language },
+        (text) => { problem.textContent = text; });
+      if (stored) await this.stored(done);
     };
     return [
       this.element("p", { textContent: trainingText(training, this.dateAndTime) }),
       this.element("div", { className: "controls" },
-        ...(training.can.leave ? [this.button("Leave me out this time", () => choose("out"))] : []),
-        ...(training.can.undo ? [this.button("Use my recordings", () => choose("in"))] : []),
+        ...(training.can.leave ? [this.button(t("Leave me out this time"), () => choose("out"))] : []),
+        ...(training.can.undo ? [this.button(t("Use my recordings"), () => choose("in"))] : []),
         ...more),
       problem,
     ];
@@ -302,12 +321,13 @@ export class Pages {
     return [
       ...this.paragraphs(wording.paused),
       this.element("div", { className: "controls" },
-        this.button("Use my recordings again", async () => {
+        this.button(t("Use my recordings again"), async () => {
           problem.textContent = "";
           const path = `/api/model-tests/${encodeURIComponent(paused.test)}/answer`;
-          if (await this.send(path, { answer: null, keep: true }, (text) => { problem.textContent = text; })) await this.stored(done);
+          const stored = await this.send(path, { answer: null, keep: true, language: t.language, wording_id: wording.id }, (text) => { problem.textContent = text; });
+          if (stored) await this.stored(done);
         }),
-        this.button("Delete my account", () => this.app.account("account-delete"))),
+        this.button(t("Delete my account"), () => this.app.account("account-delete"))),
       problem,
     ];
   }
@@ -323,13 +343,13 @@ export class Pages {
   async modelTest() {
     this.app.leavePage();
     const shown = await this.app.openWhenLoaded("model-test", async () => {
-      const data = await this.apiJson("/api/model-tests");
+      const data = await this.apiJson(inLanguage("/api/model-tests"));
       const first = waitingTests(data.tests);
       const tests = [...first, ...data.tests.filter((test) => !first.includes(test))];
       this.cards = tests.map((test, index) => new Card(this, data, test, index));
       $("model-tests").replaceChildren(...(this.cards.length ? this.cards.map((card) => card.node) : [
-        this.element("p", { textContent: "There is no model for you to hear at the moment. When a model that learned from your "
-          + "recordings is ready, we write to you by e-mail." }), this.whichAddress(),
+        this.element("p", { textContent: t("There is no model for you to hear at the moment. When a model that learned from your "
+          + "recordings is ready, we write to you by e-mail.") }), this.whichAddress(),
       ]));
       this.showWayOn();
     });
@@ -343,15 +363,15 @@ export class Pages {
     const on = (text) => this.element("div", { className: "controls" }, this.button(text, () => this.app.goHome()));
     $("model-test-needed").replaceChildren(...(waiting.length ? [
       this.element("p", {}, this.element("strong", { textContent: askText(waiting, this.dateAndTime) })),
-      on(terms ? "Later: go to the new terms" : "Later: go to my recordings"),
+      on(terms ? t("Later: go to the new terms") : t("Later: go to my recordings")),
     ] : []));
-    $("model-test-done").replaceChildren(...(this.cards.length && !waiting.length ? [on(terms ? "Go to the new terms" : "Go to my recordings")] : []));
+    $("model-test-done").replaceChildren(...(this.cards.length && !waiting.length ? [on(terms ? t("Go to the new terms") : t("Go to my recordings"))] : []));
   }
 
   // The tests as the site sees them now; what the person typed or chose on the page stays.
   async refresh() {
     try {
-      const { tests } = await this.apiJson("/api/model-tests");
+      const { tests } = await this.apiJson(inLanguage("/api/model-tests"));
       for (const card of this.cards) {
         const now = tests.find((one) => one.test === card.test.test);
         if (now) card.changeTo(now);
@@ -364,17 +384,17 @@ export class Pages {
   // The way back from a yes: what happens then, and the button. done(test): called with the test as it is afterwards.
   takeBack(test, done) {
     const what = test.state === "published"
-      ? "If you take back your yes, we stop offering this model within one month. Audio we published with it stays published, and nobody "
-        + "can take back the copies that other people already have."
-      : "If you take back your yes, we do not publish this model.";
+      ? t("If you take back your yes, we stop offering this model within one month. Audio we published with it stays published, and nobody "
+        + "can take back the copies that other people already have.")
+      : t("If you take back your yes, we do not publish this model.");
     const problem = this.problemLine();
     return this.element("div", {},
-      this.element("p", { textContent: `${what} You do not have to give a reason or delete your account.` }),
-      this.element("div", { className: "controls" }, this.button("Take back my yes", async () => {
-        if (!window.confirm(`Take back your yes to this model? ${what}`)) return;
+      this.element("p", { textContent: `${what} ${t("You do not have to give a reason or delete your account.")}` }),
+      this.element("div", { className: "controls" }, this.button(t("Take back my yes"), async () => {
+        if (!window.confirm(`${t("Take back your yes to this model?")} ${what}`)) return;
         problem.textContent = "";
-        const stored = await this.send(`/api/model-tests/${encodeURIComponent(test.test)}/answer`, { answer: "taken_back", keep: null },
-          (text) => { problem.textContent = text; });
+        const stored = await this.send(`/api/model-tests/${encodeURIComponent(test.test)}/answer`,
+          { answer: "taken_back", keep: null, language: t.language }, (text) => { problem.textContent = text; });
         if (stored) done({ ...test, ...stored });
       })), problem);
   }
@@ -386,15 +406,15 @@ export class Pages {
     $("account-paused").replaceChildren();
     let data;
     try {
-      data = await this.apiJson("/api/model-tests");
+      data = await this.apiJson(inLanguage("/api/model-tests"));
     } catch (err) {
       if (err instanceof this.SignedOut) return;
-      place.replaceChildren(this.element("p", { className: "warning" }, "We could not look up whether you said yes to a model. Try again "
-        + "later. To take back a yes now, write to us: the ", this.element("a", { href: "privacy.html", textContent: "Privacy Notice" }), " says where."));
+      place.replaceChildren(this.element("p", { className: "warning" }, ...this.withLinks(t("We could not look up whether you said yes to a model. "
+        + "Try again later. To take back a yes now, write to us: the [Privacy Notice](privacy.html) says where."))));
       return;
     }
     if (data.paused) {
-      $("account-paused").replaceChildren(this.element("h3", { textContent: "Your recordings are not used at the moment" }),
+      $("account-paused").replaceChildren(this.element("h3", { textContent: t("Your recordings are not used at the moment") }),
         ...this.pausedParts(data, async () => {
           await this.showMyModels();
           $("account-title").focus();
@@ -402,16 +422,17 @@ export class Pages {
     }
     const mine = data.tests.filter((test) => test.can.take_back && YES_MATTERS.includes(test.state));
     if (!mine.length) return;
-    const title = this.element("h3", { textContent: "Your yes to a model", tabIndex: -1 });
+    const title = this.element("h3", { textContent: t("Your yes to a model"), tabIndex: -1 });
     place.replaceChildren(title, ...mine.map((test) => {
       const item = this.element("div", {},
-        this.element("p", { textContent: !test.answer ? "We cannot read the answer that we stored about a model. If it was a yes, you can take it back here."
+        this.element("p", { textContent: !test.answer
+          ? t("We cannot read the answer that we stored about a model. If it was a yes, you can take it back here.")
           : test.state === "published"
-          ? `On ${this.dateAndTime(test.answered_at)} you said yes to a model, and it was published.`
-          : `On ${this.dateAndTime(test.answered_at)} you said yes to a model that is not published yet.` }),
+          ? t("On {time} you said yes to a model, and it was published.", { time: this.dateAndTime(test.answered_at) })
+          : t("On {time} you said yes to a model that is not published yet.", { time: this.dateAndTime(test.answered_at) }) }),
         this.takeBack(test, () => {
-          item.replaceChildren(this.element("p", {}, "You took back your yes to this model. "),
-            this.element("div", { className: "controls" }, this.button("Choose what happens to your recordings", () => this.modelTest())));
+          item.replaceChildren(this.element("p", {}, t("You took back your yes to this model.")),
+            this.element("div", { className: "controls" }, this.button(t("Choose what happens to your recordings"), () => this.modelTest())));
           title.focus();
         }));
       return item;
@@ -434,12 +455,13 @@ class Card {
     this.answering = element("div", {});
     const answered = Boolean(test.answer) || !(test.can.listen || test.can.no);
     this.node = element("section", { className: "entry" },
-      element("h3", { textContent: test.asked_at ? `The model we asked you about on ${pages.date(test.asked_at)}`
-        : "A model that learned from your recordings" }),
+      element("h3", { textContent: test.asked_at ? t("The model we asked you about on {date}", { date: pages.date(test.asked_at) })
+        : t("A model that learned from your recordings") }),
       this.state,
       element("details", { className: "told", open: !answered },
-        element("summary", { textContent: "What you should know before you answer" }), ...pages.paragraphs(data.wording.told),
-        element("p", { className: "muted checksum", textContent: `This model file has the checksum (SHA-256) ${test.model_sha256}.` })),
+        element("summary", { textContent: t("What you should know before you answer") }), ...pages.paragraphs(data.wording.told),
+        element("p", { className: "muted checksum", textContent: t("This model file has the checksum (SHA-256) {checksum}.",
+          { checksum: test.model_sha256 }) })),
       this.listening, this.answering);
     if (test.can.listen) this.buildListening();
     this.showState();
@@ -479,7 +501,8 @@ class Card {
     const count = element("span", { id: `${id}-count` });
     const recount = () => {
       const length = lengthOf(this.input.value);
-      count.textContent = length > max ? `${length} characters: at most ${max} can be read` : `${length} of ${max} characters`;
+      count.textContent = length > max ? t("{length} characters: at most {max} can be read", { length, max })
+        : t("{length} of {max} characters", { length, max });
       count.className = length > max ? "warning" : "muted";
     };
     this.input.oninput = recount;
@@ -487,12 +510,13 @@ class Card {
     this.said = element("p", { id: `${id}-said` });
     this.said.setAttribute("role", "status");
     const lines = pages.app.lines.filter((line) => lengthOf(line.text) <= max);
-    this.again = pages.button("Play the last sentence", () => this.play(), { hidden: true });
-    this.hearButton = element("button", { type: "submit", className: "primary", textContent: "Hear it" });
+    this.again = pages.button(t("Play the last sentence"), () => this.play(), { hidden: true });
+    this.hearButton = element("button", { type: "submit", className: "primary", textContent: t("Hear it") });
     const form = element("form", {},
-      element("p", {}, element("label", { htmlFor: `${id}-text`, textContent: `A sentence in Quenya, with at most ${max} characters` }), this.input, count),
+      element("p", {}, element("label", { htmlFor: `${id}-text`, textContent: t("A sentence in Quenya, with at most {max} characters", { max }) }),
+        this.input, count),
       element("div", { className: "controls" }, this.hearButton, this.again,
-        pages.button("Fill in a line of the script", () => {
+        pages.button(t("Fill in a line of the script"), () => {
           this.input.value = lines[Math.floor(Math.random() * lines.length)].text;
           recount();
           this.input.focus();
@@ -502,9 +526,9 @@ class Card {
       event.preventDefault();
       pages.once(this.hearButton, () => this.hear());
     };
-    this.listening.append(element("h4", { textContent: "Hear the model" }), form);
+    this.listening.append(element("h4", { textContent: t("Hear the model") }), form);
     if (["off", "fault", "none"].includes(this.test.voice)) this.say(this.data.voice_not_available, true);
-    if (this.test.voice === "starting") this.say("The test voice is starting. Try again in a minute or two.", true);
+    if (this.test.voice === "starting") this.say(t("The test voice is starting. Try again in a minute or two."), true);
   }
 
   say(text, warning = false) {
@@ -519,15 +543,16 @@ class Card {
     this.waiting = waiting;
     pages.app.stopAudio();
     pages.setMessage("");
-    this.say("The model is reading your sentence. Please wait…");
-    const timer = setTimeout(() => this.say("Still waiting. The model reads one sentence at a time, and others may be before you. This can take "
-      + "up to two minutes."), STILL_WAITING_MS);
+    this.say(t("The model is reading your sentence. Please wait…"));
+    const timer = setTimeout(() => this.say(t("Still waiting. The model reads one sentence at a time, and others may be before you. This can take "
+      + "up to two minutes.")), STILL_WAITING_MS);
     try {
       const response = await pages.api(`/api/model-tests/${encodeURIComponent(this.test.test)}/read`, { ...post({ text }), signal: waiting.signal });
       if (!response.ok) {
         const said = await pages.errorText(response);
         if (this.waiting !== waiting) return;
-        this.say(NO_ANSWER_FROM_SITE.test(said) ? `Something went wrong on our side (${said}), so nothing was played. Try again in a minute.` : said, true);
+        this.say(NO_ANSWER_FROM_SITE.test(said)
+          ? t("Something went wrong on our side ({code}), so nothing was played. Try again in a minute.", { code: said }) : said, true);
         if ([404, 409].includes(response.status)) {
           pages.setMessage(said, true); // the form may go now, and its message with it
           await pages.refresh();
@@ -542,8 +567,10 @@ class Card {
       clearTimeout(timer);
       await this.play();
     } catch (err) {
-      if (err instanceof pages.SignedOut) pages.setMessage("Your sign-in has expired. Sign in, then type your sentence again.", true);
-      else if (this.waiting === waiting) this.say("There is no connection to the site, so nothing was played. Your sentence is still here: try again.", true);
+      if (err instanceof pages.SignedOut) pages.setMessage(t("Your sign-in has expired. Sign in, then type your sentence again."), true);
+      else if (this.waiting === waiting) {
+        this.say(t("There is no connection to the site, so nothing was played. Your sentence is still here: try again."), true);
+      }
     } finally {
       clearTimeout(timer);
       if (this.waiting === waiting) this.waiting = null;
@@ -562,11 +589,11 @@ class Card {
     audio.onended = () => this.heard();
     try {
       await audio.play();
-      if (app.audio === audio) this.say(`The model reads: “${sound.text}”`);
+      if (app.audio === audio) this.say(t("The model reads: “{sentence}”", { sentence: sound.text }));
     } catch (err) {
       if (app.audio !== audio) return;
-      this.say(err.name === "NotAllowedError" ? "Your sentence is ready. Press “Play the last sentence” to hear it."
-        : `The sentence is here, but your browser could not play it (${err.message}).`, true);
+      this.say(err.name === "NotAllowedError" ? t("Your sentence is ready. Press “Play the last sentence” to hear it.")
+        : t("The sentence is here, but your browser could not play it ({reason}).", { reason: err.message }), true);
     }
   }
 
@@ -584,8 +611,8 @@ class Card {
   allowYes() {
     if (!this.yes) return;
     this.yes.disabled = !this.test.can.yes;
-    this.reason.textContent = this.test.can.yes ? "You have heard the model, so you can say yes."
-      : "You cannot say yes yet: first listen to one sentence to its end. You can say no without listening.";
+    this.reason.textContent = this.test.can.yes ? t("You have heard the model, so you can say yes.")
+      : t("You cannot say yes yet: first listen to one sentence to its end. You can say no without listening.");
   }
 
   showAnswer() {
@@ -597,18 +624,17 @@ class Card {
     this.reason = element("p", { id: `${this.id}-reason` });
     this.reason.setAttribute("role", "status");
     this.problem = pages.problemLine();
-    this.title = element("h4", { textContent: "Your answer", tabIndex: -1 });
+    this.title = element("h4", { textContent: t("Your answer"), tabIndex: -1 });
     const mayBecomeYes = can.listen && !test.time_over && answer !== "yes";
     const parts = [this.title];
     if (test.unclear) {
-      parts.push(element("p", { className: "warning", textContent: "We cannot read everything that we stored about your part of this test. "
-        + "You can say no, or take back a yes, all the same. Please write to us, so that we can look into it." }));
+      parts.push(element("p", { className: "warning", textContent: t("We cannot read everything that we stored about your part of this test. "
+        + "You can say no, or take back a yes, all the same. Please write to us, so that we can look into it.") }));
       if (can.take_back && !answer) parts.push(pages.takeBack(test, (now) => this.answered(now)));
     }
     if (answer) {
-      const said = { yes: "You said yes to this model on", no: "You said no to this model on", taken_back: "You took back your yes to this model on" }[answer];
-      parts.push(element("p", { textContent: test.unanswered ? "You did not answer in time, which counts as no."
-        : `${said} ${pages.dateAndTime(test.answered_at)}.` }));
+      parts.push(element("p", { textContent: test.unanswered ? t("You did not answer in time, which counts as no.")
+        : answeredText(answer, pages.dateAndTime(test.answered_at)) }));
       if (can.take_back && YES_MATTERS.includes(test.state)) parts.push(pages.takeBack(test, (now) => this.answered(now)));
       if (answer !== "yes") parts.push(...this.recordings());
       else if (test.state === "not_published") parts.push(...this.notRefused());
@@ -616,10 +642,11 @@ class Card {
     } else if (can.no) {
       parts.push(this.form(wording, mayBecomeYes));
     } else if (test.unanswered) {
-      parts.push(element("p", { textContent: "You did not answer in time, which counts as no." }), ...(can.use_again ? this.paused() : this.recordings()));
+      parts.push(element("p", { textContent: t("You did not answer in time, which counts as no.") }),
+        ...(can.use_again ? this.paused() : this.recordings()));
     } else if (!test.unclear) {
-      parts.push(element("p", { textContent: "The test ended before your time to answer was over. So it does not count as a no that you have "
-        + "not answered." }), ...this.notRefused());
+      parts.push(element("p", { textContent: t("The test ended before your time to answer was over. So it does not count as a no that you have "
+        + "not answered.") }), ...this.notRefused());
     }
     parts.push(this.problem);
     this.allowYes();
@@ -630,13 +657,13 @@ class Card {
   notRefused() {
     const { pages, test } = this;
     return [...pages.paragraphs(notRefusedTexts(test)), ...(test.left_out || test.paused || test.replaced ? [] : [
-      pages.element("div", { className: "controls" }, pages.button("Go to “Next training”", () => pages.nextTraining()))])];
+      pages.element("div", { className: "controls" }, pages.button(t("Go to “Next training”"), () => pages.nextTraining()))])];
   }
 
   // For someone who did not answer in time: no training uses their recordings until they say so.
   paused() {
     const { pages, test, data } = this;
-    return [pages.element("h4", { textContent: "Your recordings" }), ...pages.pausedParts({ paused: test, wording: data.wording }, async () => {
+    return [pages.element("h4", { textContent: t("Your recordings") }), ...pages.pausedParts({ paused: test, wording: data.wording }, async () => {
       await pages.refresh();
       this.title.focus();
     })];
@@ -657,9 +684,9 @@ class Card {
       this.yes.setAttribute("aria-describedby", this.reason.id);
       options.unshift(yes);
     }
-    const button = element("button", { type: "submit", textContent: "Send my answer" });
+    const button = element("button", { type: "submit", textContent: t("Send my answer") });
     const form = element("form", {},
-      element("fieldset", {}, element("legend", { textContent: "May we publish this model?" }), withYes ? this.reason : "",
+      element("fieldset", {}, element("legend", { textContent: t("May we publish this model?") }), withYes ? this.reason : "",
         ...options.map(({ label }) => label)),
       element("div", { className: "controls" }, button));
     form.onsubmit = (event) => {
@@ -673,11 +700,11 @@ class Card {
   // After a no: a yes is possible until their time is over (stateText says until when), unless the test ends before.
   changeToYes(wording) {
     const { pages } = this;
-    const button = pages.button("Change my answer to yes", () => this.answer("yes"));
+    const button = pages.button(t("Change my answer to yes"), () => this.answer("yes"));
     button.setAttribute("aria-describedby", this.reason.id);
     this.yes = button;
-    return pages.element("details", {}, pages.element("summary", { textContent: "I have changed my mind" }),
-      pages.element("p", { textContent: "You can still say yes. This is what you then say:" }),
+    return pages.element("details", {}, pages.element("summary", { textContent: t("I have changed my mind") }),
+      pages.element("p", { textContent: t("You can still say yes. This is what you then say:") }),
       pages.element("p", { textContent: wording.answers.yes }), this.reason, pages.element("div", { className: "controls" }, button));
   }
 
@@ -685,24 +712,25 @@ class Card {
   recordings() {
     const { pages, test } = this;
     const { element } = pages;
-    const remove = pages.button("Delete my account, with my recordings and everything else you keep about me. I confirm it on the next page.",
+    const remove = pages.button(t("Delete my account, with my recordings and everything else you keep about me. I confirm it on the next page."),
       () => pages.app.account("account-delete"));
     const texts = pages.paragraphs(afterNoTexts(test));
     if (test.can.keep) {
       const choices = element("div", { className: "choices" }, pages.button(this.data.wording.keep, () => this.answer(test.answer, true)), remove);
       choices.setAttribute("role", "group");
-      choices.setAttribute("aria-label", "What should happen to your recordings?");
-      return [element("h4", { textContent: "What should happen to your recordings?" }),
+      choices.setAttribute("aria-label", t("What should happen to your recordings?"));
+      return [element("h4", { textContent: t("What should happen to your recordings?") }),
         ...texts, choices];
     }
-    return [element("h4", { textContent: "Your recordings" }),
+    return [element("h4", { textContent: t("Your recordings") }),
       ...texts,
       element("div", { className: "choices" }, remove)];
   }
 
   async answer(answer, keep = null) {
     this.problem.textContent = "";
-    const stored = await this.pages.send(`/api/model-tests/${encodeURIComponent(this.test.test)}/answer`, { answer, keep }, (text, status) => {
+    const body = { answer, keep, language: t.language, wording_id: this.data.wording.id };
+    const stored = await this.pages.send(`/api/model-tests/${encodeURIComponent(this.test.test)}/answer`, body, (text, status) => {
       this.problem.textContent = text;
       if ([404, 409].includes(status)) {
         this.pages.setMessage(text, true); // the part that holds the problem is renewed

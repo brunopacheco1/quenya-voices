@@ -57,6 +57,13 @@ Never post your e-mail address there: it is public.
   again before recording; *My data* and *Sign out* stay within reach without accepting anything. Each time, the
   site e-mails the volunteer a receipt: what they agreed to and when, a link to *My data* to withdraw, and their
   other rights. Deleting the account e-mails a second receipt: what was deleted and what is still kept.
+- **Languages.** English is the main language. Others can be offered (`languages` in `site.json`; [how](lang/README.md)):
+  the page, the consent, the legal pages and the e-mails are then in the volunteer's language. What they read aloud is
+  always Quenya. A language is switched on as a whole, after somebody who speaks it has read all of it. Before the
+  sign-in the page follows the browser, or the choice in the header; after it, the language is kept with the account
+  (`seen.json`) for the page and the e-mails. Every consent, answer and choice is stored with the wording that was shown
+  and its language. Review notes, the meanings of the lines, and the screens for reviewers and admins are not translated;
+  the invitation text on the *Invitations* page is.
 - **Microphone check** at each visit. Three seconds of silence and one sentence measure the room noise and the
   voice level. The check also notices a Bluetooth-like microphone that cuts high sounds, and a browser that still
   applies noise suppression. The check stays in the browser: its results are not sent or stored.
@@ -523,7 +530,7 @@ checkout, inside its `.venv`.
   keep the folder on an encrypted disk (FileVault on macOS, BitLocker or LUKS elsewhere) and delete it after
   training: the Privacy Notice promises temporary, encrypted copies only.
 - **Changing the legal texts**: edit `legal/` (or the statements in `src/consent.js`, or a value in `site.json`
-  that the pages show), set `last_updated` in `site.json` to the day of the release, and deploy. Everyone is
+  that the pages show) and the translations ([lang/README.md](lang/README.md)), set `last_updated` in `site.json` to the day of the release, and deploy. Everyone is
   asked to accept again before recording. The tests fail until the date has changed, and then until you record
   the texts as that version: `RECORD_LEGAL=1 node --test test/legal.test.js`. If the change is one that the
   training must not go on without (what the recordings are used for, say), also set `consent_minimum_version`
@@ -553,6 +560,7 @@ checkout, inside its `.venv`.
 cp .env.example .env   # add a STORAGE_KEY; DEV_EMAIL signs you in on localhost without a code
 npm install
 npm run dev            # http://localhost:8787; recordings go to .data/, encrypted
+npm run texts -- pt    # what is missing in a translation (lang/README.md)
 npm test               # the checks, the reviews, the sign-in, the storage, the API, the model test, the server, the second copy
 ```
 
@@ -602,7 +610,9 @@ size does not show what it says), the consent text (`consent.js`), the notice
 before a training (`trainings.js`), the model test (`model-tests.js`, with the texts of both in `model-test-mails.js`), what the two share
 (`answers.js`) and the site's side of
 the test voice (`voice.js`). `deploy/` has the machine's setup. `legal/` holds the legal pages and the progress
-page. `build.py` writes `public/script.tsv` (with IPA) and the filled-in legal pages.
+page. `lang/` holds the translations, `public/lib/i18n.js` looks them up for the page and the server
+(`src/languages.js`), and `public/lib/language.js` puts the page into a language. `build.py` writes `public/script.tsv`
+(with IPA), the filled-in legal pages and the languages that are offered.
 
 #### The recording script
 

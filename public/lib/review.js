@@ -10,14 +10,17 @@
 // Recording status: draft -> submitted -> accepted
 //                                      -> redo -> submitted -> ...
 
+import { msg } from "./i18n.js";
+
+// Shown to the volunteer too, so the page translates them. The errors below are for reviewers, in English only.
 export const REASONS = {
-  pronunciation: "Pronunciation: a sound, the stress or a vowel length is wrong",
-  wrong_words: "Wrong, missing or extra words",
-  noise: "Background noise, other voices or clicks",
-  distorted: "Distorted, clipped or too quiet",
-  cut_off: "Cut off at the start or the end",
-  delivery: "Delivery: too fast, hesitant, chanted or a different voice",
-  other: "Other",
+  pronunciation: msg("Pronunciation: a sound, the stress or a vowel length is wrong"),
+  wrong_words: msg("Wrong, missing or extra words"),
+  noise: msg("Background noise, other voices or clicks"),
+  distorted: msg("Distorted, clipped or too quiet"),
+  cut_off: msg("Cut off at the start or the end"),
+  delivery: msg("Delivery: too fast, hesitant, chanted or a different voice"),
+  other: msg("Other"),
 };
 
 export const MIN_NOTE_LENGTH = 10;

@@ -15,7 +15,11 @@ import { tieAddress } from "../src/addresses.js";
 import { answersKept, pauseOf, testsOf } from "../src/answers.js";
 import { idle, oneAtATime } from "../src/background.js";
 import { changeInvite } from "../src/invites.js";
-import { PAGES, testClosedMail } from "../src/model-test-mails.js";
+import { OFFERED, textsIn, wordingId } from "../src/languages.js";
+import {
+  PAGES, testClosedMail, testOpenMail, testPublishedMail, testReceipt, testReminderMail, testWording, trainingNotice, trainingReceipt,
+  trainingWording, useAgainReceipt,
+} from "../src/model-test-mails.js";
 import { handleModelTests, isReading, recordAnswer, sendModelTestMails, verdict } from "../src/model-tests.js";
 import { readJson } from "../src/storage.js";
 import { handleTrainings, sendTrainingMails } from "../src/trainings.js";
@@ -87,9 +91,10 @@ async function setup(t, { voice = true, faults = {} } = {}) {
   const call = (name, path, json, now = day(1)) => {
     const who = { volunteer: PEOPLE[name], email: address(name) };
     const request = new Request(`http://localhost${path}`, json === undefined ? {} : { method: "POST", body: JSON.stringify(json) });
+    const { pathname } = new URL(request.url);
     const run = path.startsWith("/api/trainings")
-      ? () => handleTrainings(request, env, who, path.slice("/api/trainings".length), now)
-      : () => handleModelTests(request, env, who, path.slice("/api/model-tests".length), now);
+      ? () => handleTrainings(request, env, who, pathname.slice("/api/trainings".length), now)
+      : () => handleModelTests(request, env, who, pathname.slice("/api/model-tests".length), now);
     return json === undefined || isReading(path) ? run() : oneAtATime(`volunteer:${who.volunteer}`, run);
   };
   const place = (name) => `volunteers/${PEOPLE[name]}/model-tests/t1`;
@@ -1277,3 +1282,129 @@ test("the closing e-mail says that recordings are unused only while they are", (
   assert.match(again, /You told us that we can use your recordings again\./);
   assert.doesNotMatch(again, /We do not use your recordings at the moment|we warn you by e-mail/);
 });
+
+// ---- The languages (src/languages.js) ----
+
+// Runs a test once for each language that is offered.
+const inEach = async (t, fn) => {
+  for (const language of OFFERED) await t.test(language, (sub) => fn(sub, language));
+};
+
+test("the pages get their words in the language they ask for, and in English for one that is not offered", async (t) => {
+  const { call } = await setup(t, { voice: false });
+  const wordingOf = async (path) => (await (await call("ana", path)).json());
+  for (const [query, language] of [["", "en"], ["?language=xx", "en"], ...OFFERED.map((one) => [`?language=${one}`, one])]) {
+    const { told, none } = trainingWording(language);
+    assert.deepEqual((await wordingOf(`/api/trainings${query}`)).wording, { told, none }, query);
+    const { wording, voice_not_available: missing } = await wordingOf(`/api/model-tests${query}`);
+    assert.deepEqual(wording, { ...testWording(language), id: wordingId(testWording(language)) }, query);
+    assert.equal(missing, textsIn(language).of((await wordingOf("/api/model-tests")).voice_not_available), query);
+  }
+});
+
+test("an answer is stored in the language of the page that sent it, and so is its receipt", (t) => inEach(t, async (sub, language) => {
+  const { env, call, put, invite, answer, listen, outbox } = await setup(sub);
+  await invite();
+  await put(`volunteers/${PEOPLE.ana}/seen.json`, { month: "2027-01", language: "xx" }); // the page counts, not the account
+  await listen("ana");
+  const wording = testWording(language);
+  assert.equal((await answer("ana", "yes", day(1), { language })).status, 201);
+  assert.equal((await answer("ana", "taken_back", day(2), { language, keep: true })).status, 201);
+  const [{ answers: [yes, back] }] = (await answersKept(env, PEOPLE.ana)).model_tests;
+  assert.deepEqual([yes.language, yes.wording], [language, { told: wording.told, answer: wording.answers.yes }]);
+  assert.deepEqual([back.language, back.wording], [language, { told: wording.told, answer: wording.answers.taken_back, keep: wording.keep }]);
+  assert.deepEqual(await outbox(), [testReceipt(address("ana"), yes), testReceipt(address("ana"), back, { canChange: true })]);
+
+  // silent in a test, and then "use my recordings again"
+  await put(`volunteers/${PEOPLE.bea}/model-tests/t0/mails.json`, { opened_at: iso(day(-40)), closes_at: iso(day(-10)), closed_at: iso(day(-9)) });
+  await put(`volunteers/${PEOPLE.bea}/model-tests/t0/invited.json`, { test: "t0", series: "s0", model_sha256: MODEL, opened_at: iso(day(-41)) });
+  assert.equal((await call("bea", "/api/model-tests/t0/answer", { answer: null, keep: true, language })).status, 201);
+  const [again] = (await answersKept(env, PEOPLE.bea)).model_tests.find((one) => one.test === "t0").answers;
+  assert.deepEqual([again.language, again.wording], [language, { told: wording.paused, answer: wording.unanswered, keep: wording.useAgain }]);
+  assert.deepEqual(await outbox(), [useAgainReceipt(address("bea"), again)]);
+}));
+
+test("a page that was open while a release corrected the words cannot store a yes under the new ones; a no and a yes taken back never wait", async (t) => {
+  const { env, call, put, invite, answer, listen } = await setup(t);
+  await invite();
+  await listen("ana");
+  const old = { language: "en", wording_id: wordingId({ told: ["the words of an earlier release"] }) };
+  const refused = await answer("ana", "yes", day(1), old);
+  assert.deepEqual([refused.status, (await refused.json()).error], [409, "This page is out of date. Reload it, then try again."]);
+  assert.equal((await answersKept(env, PEOPLE.ana)).model_tests[0].answers.length, 0);
+  assert.equal((await answer("ana", "yes", day(1), { language: "en", wording_id: wordingId(testWording("en")) })).status, 201);
+  assert.equal((await answer("ana", "taken_back", day(2), old)).status, 201);
+  assert.equal((await answer("bea", "no", day(2), old)).status, 201);
+  await put(`volunteers/${PEOPLE.cis}/model-tests/t0/mails.json`, { opened_at: iso(day(-40)), closes_at: iso(day(-10)), closed_at: iso(day(-9)) });
+  await put(`volunteers/${PEOPLE.cis}/model-tests/t0/invited.json`, { test: "t0", series: "s0", model_sha256: MODEL, opened_at: iso(day(-41)) });
+  assert.equal((await call("cis", "/api/model-tests/t0/answer", { answer: null, keep: true, ...old })).status, 409);
+});
+
+test("a choice about a series is stored in the language of the page that sent it, and so is its receipt", (t) => inEach(t, async (sub, language) => {
+  const { env, call, put, outbox } = await setup(sub, { voice: false });
+  await put("trainings/s1.json", training);
+  await sendTrainingMails(env, START);
+  await outbox();
+  const { told, choices } = trainingWording(language);
+  for (const choice of ["out", "in"]) assert.equal((await call("ana", "/api/trainings/s1", { choice, language })).status, 201);
+  const [{ choices: kept }] = (await answersKept(env, PEOPLE.ana)).trainings;
+  assert.deepEqual(kept.map((one) => [one.choice, one.language, one.wording]),
+    ["out", "in"].map((choice) => [choice, language, { told, choice: choices[choice] }]));
+  assert.deepEqual(await outbox(), [trainingReceipt(address("ana"), kept[0], { undoUntil: training.starts_at }), trainingReceipt(address("ana"), kept[1])]);
+}));
+
+test("a page that sends no language is in English; one that is not offered is refused, and nothing is stored", async (t) => {
+  const { env, call, put, invite, answer, outbox } = await setup(t, { voice: false });
+  await invite();
+  await put("trainings/s1.json", training);
+  for (const language of ["xx", "", null, 5, ["en"], "toString"]) {
+    for (const [path, form] of [["/api/trainings/s1", { choice: "out" }], ["/api/model-tests/t1/answer", { answer: "no" }],
+      ["/api/model-tests/t1/answer", { answer: null, keep: true }]]) {
+      const refused = await call("ana", path, { ...form, language });
+      assert.equal(refused.status, 409, `${path} ${JSON.stringify(language)}`);
+      assert.deepEqual(await refused.json(), { error: "This page is out of date. Reload it, then try again." });
+    }
+  }
+  const { trainings, model_tests: [{ answers }] } = await answersKept(env, PEOPLE.ana);
+  assert.deepEqual([trainings, answers, await outbox()], [[], [], []]);
+  assert.equal((await answer("ana", "no", day(1))).status, 201);
+  assert.equal((await call("ana", "/api/trainings/s1", { choice: "out" })).status, 201);
+  const kept = await answersKept(env, PEOPLE.ana);
+  assert.deepEqual([kept.trainings[0].choices[0].language, kept.model_tests[0].answers[0].language], ["en", "en"]);
+});
+
+test("the daily e-mails are in the language kept with the account, else in that of the consent, else in English", (t) => inEach(t, async (sub, language) => {
+  const { env, get, put, place, invite, outbox } = await setup(sub);
+  const consentOf = (name) => `volunteers/${PEOPLE[name]}/consent.json`;
+  await put(`volunteers/${PEOPLE.ana}/seen.json`, { month: "2027-01", language });
+  await put(consentOf("bea"), { ...await get(consentOf("bea")), language });
+  await put(`volunteers/${PEOPLE.cis}/seen.json`, { month: "2027-01", language: "xx" });
+  const languages = { ana: language, bea: language, cis: "en" };
+  const expected = (mailFor) => Object.keys(PEOPLE).map((name) => mailFor(address(name), languages[name]));
+  const sent = async () => (await outbox()).filter((mail) => mail.to !== env.ADMINS).sort((a, b) => (a.to < b.to ? -1 : 1));
+
+  await put("trainings/s1.json", training);
+  await sendTrainingMails(env, START);
+  assert.deepEqual(await sent(), expected((who, its) => trainingNotice(who, { startsAt: training.starts_at, language: its })));
+  await invite();
+  await sendModelTestMails(env, START);
+  assert.deepEqual(await sent(), expected((who, its) => testOpenMail(who, { closesAt: iso(day(30)), language: its })));
+  for (const n of [14, 23]) {
+    await sendModelTestMails(env, day(n));
+    assert.deepEqual(await sent(), expected((who, its) => testReminderMail(who, { closesAt: iso(day(30)), language: its })));
+  }
+  await sendModelTestMails(env, day(30));
+  assert.deepEqual(await sent(), expected((who, its) => testClosedMail(who, { askedAt: iso(START), said: "silent", keep: false, paused: true, language: its })));
+
+  // another test, whose model was published
+  for (const name of Object.keys(PEOPLE)) {
+    const own = place(name).replace(/t1$/, "t2");
+    await put(`${own}/invited.json`, { test: "t2", series: "s1", model_sha256: MODEL, opened_at: iso(day(31)) });
+    await put(`${own}/mails.json`, { opened_at: iso(day(31)), reminders: [], closes_at: iso(day(61)) });
+    await put(`${own}/answers/x.json`, { answer: "yes", at: iso(day(32)), model_sha256: MODEL });
+  }
+  await put("model-tests/t2.json", { test: "t2", series: "s1", model_sha256: MODEL, opened_at: iso(day(31)), volunteers: 3, seconds: 9, results: RESULTS });
+  await put("model-tests/t2-published.json", { at: iso(day(62)) });
+  await sendModelTestMails(env, day(62));
+  assert.deepEqual(await sent(), expected((who, its) => testPublishedMail(who, { askedAt: iso(day(31)), publishedAt: iso(day(62)), language: its })));
+}));

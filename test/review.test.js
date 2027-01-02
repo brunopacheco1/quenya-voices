@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { checkReview } from "../public/lib/review.js";
+import { REASONS, checkReview } from "../public/lib/review.js";
 
 const recorded = ["s01_001", "s01_002", "s01_003"];
 const note = "Stress the first syllable.";
@@ -33,4 +33,9 @@ test("refuses reviews without the minimum details", () => {
   assert.match(checkReview({ decision: "redo", redo: { s01_001: { reason: "noise", note: "noise" } } }, recorded).error, /what to change/);
   assert.match(checkReview({ decision: "redo", redo: { s01_009: { reason: "noise", note } } }, recorded).error, /no recording/);
   assert.match(checkReview({ decision: "redo", redo: { s01_001: { reason: "noise", note } } }, recorded, ["s01_002"]).error, /earlier/);
+});
+
+test("the reasons and the errors are plain sentences: the page translates the first, and shows the second to reviewers", () => {
+  for (const reason of Object.values(REASONS)) assert.equal(typeof reason, "string");
+  assert.equal(typeof checkReview({ decision: "redo", redo: { s01_009: { reason: "noise", note } } }, recorded).error, "string");
 });

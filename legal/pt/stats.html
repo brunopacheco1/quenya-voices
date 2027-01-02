@@ -1,0 +1,58 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Bruno Pacheco (https://bruno.pacheco.lu)
+SPDX-License-Identifier: Apache-2.0
+Translated from legal/stats.html with the SHA-256 b5af6be426c29300bc7a2c7c777d4106b8c69b2441c22fb891a83973709aef5f
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Progresso · Quenya Voices</title>
+  <link rel="stylesheet" href="../style.css">
+  <script type="module" src="../stats.js"></script>
+</head>
+<body>
+  <header class="top">
+    <p><a href="{{home}}">Quenya Voices</a></p>
+    {{languages}}
+    <h1>Progresso</h1>
+  </header>
+  <main class="legal">
+    <p>O Quenya Voices é um projeto colaborativo: voluntários convidados gravam Quenya e, juntas, as gravações treinam
+      uma voz de computador. As gravações em si nunca são publicadas. Aqui só contam as gravações que um revisor
+      aceitou.</p>
+    <div class="line">
+      <p class="big"><span id="minutes">…</span> minutos de fala aceita</p>
+      <progress id="progress" max="{{minimum_training_minutes}}" value="0" aria-labelledby="next"></progress>
+      <p id="next"></p>
+      <p id="volunteers"></p>
+      <p id="training"></p>
+    </div>
+    <h2>Metas</h2>
+    <p>Quanto mais fala, melhor a voz. Estas metas são uma orientação aproximada: a qualidade de uma voz também depende
+      do treinamento e de quanto cada voluntário grava.</p>
+    <ol id="targets" class="targets"></ol>
+    <h2>Como as gravações são usadas</h2>
+    <p>O treinamento só começa quando as gravações aceitas chegam a {{minimum_training_minutes}} minutos, e o primeiro
+      treinamento espera {{training_wait_days}} dias depois disso. Uma gravação só é usada quando já está aceita há
+      {{recording_wait_days}} dias, para que cada voluntário tenha tempo de conferir os próprios dados ou pedir o
+      apagamento deles. Só são usadas gravações de voluntários que deram consentimento para o treinamento e os testes.
+      Cerca de {{training_notice_days}} dias antes de cada nova série de treinamentos, avisamos cada um deles por
+      e-mail. Eles não precisam fazer nada, e podem deixar suas gravações de fora. Quem pede o apagamento fica de fora
+      de todos os treinamentos preparados depois disso.</p>
+    <p>Pelo menos {{minimum_volunteers}} voluntários precisam ter treinado um modelo, e nenhum deles pode ter
+      contribuído com mais de {{maximum_share_percent}}% da fala. Antes que qualquer voluntário o ouça, o modelo
+      precisa passar em duas verificações automáticas: ele não pode soar como nenhum voluntário com quem aprendeu nem
+      imitar nenhum deles muito melhor do que o modelo do qual partimos. Depois, todas as pessoas cujas gravações o
+      treinaram ouvem o modelo e têm {{model_test_days}} dias para dizer sim ou não. Publicamos o modelo junto com
+      áudio feito com ele, e só se todas elas disserem sim. Um modelo pode ser treinado e nunca ser publicado.</p>
+    <p>Não treinamos com gravações de nenhum voluntário nem publicamos nenhum modelo antes que o aviso, as duas
+      verificações automáticas e a etapa 2 funcionem como descrito aqui.</p>
+    <p>Quer participar? Os voluntários participam por convite; veja <a href="{{volunteers_issue_url}}">Volunteer
+      voices</a> ou escreva para <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
+  </main>
+  <footer class="legal-links"><a href="privacy.html">Aviso de Privacidade</a> · <a href="cookies.html">Política de
+    Cookies</a> · <a href="terms.html">Termos e Condições</a> · <a href="stats.html">Progresso</a></footer>
+</body>
+</html>

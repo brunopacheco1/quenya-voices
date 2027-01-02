@@ -9,9 +9,11 @@ import worker, { exportVolunteer } from "../src/worker.js";
 import { addressKey, volunteerOf } from "../src/addresses.js";
 import { idle } from "../src/background.js";
 import {
-  INTRO, STATEMENTS, erasureMail, erasureNotice, inactivityMail, invitationEndedMail, oneMonthAfter,
+  INTRO, STATEMENTS, erasureMail, erasureNotice, inactivityMail, invitationEndedMail, oneMonthAfter, receiptMail,
+  termsIn, unusedMail,
 } from "../src/consent.js";
 import { changeInvite } from "../src/invites.js";
+import { OFFERED } from "../src/languages.js";
 import site from "../site.json" with { type: "json" };
 import { encodeWav } from "../public/lib/audio.js";
 import { EARLIER_TICKED, TICKED, consentForm } from "./consents.js";
@@ -146,7 +148,7 @@ test("consent is needed before recording, given once, and always for training on
   assert.equal(me.reviewer, false);
   assert.equal(me.terms.licences, undefined, "no sharing choice");
   assert.equal((await ana("/api/recordings", { method: "POST", json: { session: 1 } })).status, 403);
-  assert.equal((await ana("/api/consent", { method: "POST", json: { credit_name: "Ana" } })).status, 400, "must agree");
+  assert.equal((await ana("/api/consent", { method: "POST", json: { ...consentForm("Ana"), accepted: undefined } })).status, 400, "must agree");
   const consent = await ana("/api/consent", { method: "POST", json: { licence: "CC-BY-4.0", ...consentForm(" Ana  Silva ") } });
   const record = await body(consent);
   assert.equal(record.credit_name, "Ana Silva");
@@ -158,7 +160,7 @@ test("consent is needed before recording, given once, and always for training on
 
 test("accepting the terms e-mails a receipt: what was agreed, how to withdraw, and the other rights", async (t) => {
   const { ana, env } = setup();
-  await ana("/api/consent", { method: "POST", json: { credit_name: "Ana" } });
+  await ana("/api/consent", { method: "POST", json: { ...consentForm("Ana"), accepted: undefined } });
   await idle();
   assert.equal(env.mails.length, 0, "no consent, no receipt");
 
@@ -230,7 +232,8 @@ test("a volunteer records a draft, plays it back, and submits it incomplete only
 
   const incomplete = await ana(`/api/recordings/${recording.id}/submit`, { method: "POST", json: {} });
   assert.equal(incomplete.status, 409);
-  assert.deepEqual((await body(incomplete)).missing, ["s01_003"]);
+  assert.deepEqual(await body(incomplete), { error: "1 lines have no recording yet.", template: "{count} lines have no recording yet.",
+    values: { count: 1 }, missing: ["s01_003"] });
   const submitted = await body(await ana(`/api/recordings/${recording.id}/submit`, { method: "POST", json: { incomplete_ok: true } }));
   assert.equal(submitted.status, "submitted");
   assert.equal(submitted.round, 1);
@@ -271,6 +274,12 @@ test("takes are checked: bad files and failing takes are refused, warnings are k
   const silent = await put("s01_001", encodeWav(new Float32Array(RATE), RATE));
   assert.equal(silent.status, 422);
   assert.match((await body(silent)).error, /Almost nothing/);
+  const stereo = new Uint8Array(goodTake());
+  new DataView(stereo.buffer).setUint16(22, 2, true);
+  assert.deepEqual(await body(await put("s01_001", stereo)), { error: "The take was refused: not mono." });
+  const rough = await body(await put("s01_001", encodeWav(new Float32Array(16000), 16000)));
+  assert.deepEqual(rough, { error: "The take was refused: sample rate below 44100 Hz.",
+    template: "The take was refused: sample rate below {rate} Hz.", values: { rate: 44100 } }, "the page can translate it");
   const clipped = encodeWav(take([[0.4, "silence"], [1, "speech", 2], [0.6, "silence"]]).map((x) => Math.max(-1, Math.min(1, x))), RATE);
   assert.equal((await put("s01_001", clipped)).status, 422);
   const flagged = await put("s01_001", goodTake(), { "X-Take-Checks": "cut_end <script> noisy cut_end" });
@@ -691,11 +700,11 @@ test("the consent is three statements, each ticked by itself, all needed; the co
   }
   const two = { own_voice: true, train_and_test: true };
   for (const accepted of [undefined, {}, two, { ...two, terms: "yes" }, { ...TICKED, train_and_test: "yes" }, { train_and_test: true }]) {
-    const refused = await ana("/api/consent", { method: "POST", json: { accepted } });
+    const refused = await ana("/api/consent", { method: "POST", json: { ...consentForm(), accepted } });
     assert.equal(refused.status, 400);
     assert.equal((await body(refused)).error, "To record, tick every box.");
   }
-  assert.equal((await ana("/api/consent", { method: "POST", json: { agree: true } })).status, 400, "one box for everything is not a consent");
+  assert.equal((await ana("/api/consent", { method: "POST", json: { ...consentForm(), accepted: undefined, agree: true } })).status, 400, "one box for everything is not a consent");
 
   const record = await body(await ana("/api/consent", { method: "POST", json: consentForm() }));
   assert.deepEqual(record.accepted, TICKED);
@@ -715,7 +724,7 @@ test("the boxes of earlier terms, which covered publishing too, are no consent t
   const { ana, env } = setup();
   const [oldest, older] = Object.values(EARLIER_TICKED);
   for (const accepted of [oldest, older, { ...oldest, ...older }]) {
-    const refused = await ana("/api/consent", { method: "POST", json: { accepted } });
+    const refused = await ana("/api/consent", { method: "POST", json: { ...consentForm(), accepted } });
     assert.equal(refused.status, 400);
     assert.equal((await body(refused)).error, "To record, tick every box.");
   }
@@ -725,7 +734,7 @@ test("the boxes of earlier terms, which covered publishing too, are no consent t
   assert.equal((await ana("/api/recordings", { method: "POST", json: { session: 1 } })).status, 403);
 
   // sent along with the new ones, they are not kept
-  const record = await body(await ana("/api/consent", { method: "POST", json: { accepted: { ...oldest, ...older, ...TICKED } } }));
+  const record = await body(await ana("/api/consent", { method: "POST", json: { ...consentForm(), accepted: { ...oldest, ...older, ...TICKED } } }));
   assert.deepEqual(record.accepted, TICKED);
   assert.deepEqual(record.statements.map(({ id }) => id), Object.keys(TICKED));
 });
@@ -2180,4 +2189,220 @@ test("a submit or a review that the storage interrupts can be done again", async
   assert.equal((await review({ decision: "accept" })).status, 500);
   assert.equal((await review({ decision: "accept" })).status, 200);
   assert.ok(env.TAKES.objects.has(accepted));
+});
+
+// ---- the languages of the site ----
+
+// A language that the site need not offer: what is kept with an account stays as it is.
+const KEPT = "pt";
+const seenOf = (env, volunteer) => stored(env, `volunteers/${volunteer}/seen.json`);
+const keepLanguage = (env, volunteer, language, more = {}) => env.TAKES.put(`volunteers/${volunteer}/seen.json`,
+  JSON.stringify({ month: "2026-12", ...more, language }));
+// Whether an e-mail is a receipt of a deletion in this language: by its subject and its last line, the contact.
+function isErasureReceipt(mail, language) {
+  const { subject, text } = erasureMail(mail.to, { erased_at: "2026-12-01T00:00:00.000Z", language });
+  const last = (lines) => lines.split("\n").at(-1);
+  assert.deepEqual([mail.subject, last(mail.text)], [subject, last(text)], language);
+}
+
+test("the terms come in the language of the account, or else in the one the page asks for", async () => {
+  const { ana, env } = setup();
+  let me = await body(await ana("/api/me"));
+  assert.equal(me.language, null, "nothing is kept yet");
+  assert.deepEqual([me.terms.version, me.terms.intro, me.terms.statements], [site.last_updated, INTRO, STATEMENTS]);
+  assert.deepEqual(me.terms, termsIn("en"));
+  for (const asked of ["xx", "constructor", ""]) {
+    assert.equal((await body(await ana(`/api/me?language=${asked}`))).terms.language, "en", "one that is not offered gives English");
+  }
+  for (const language of OFFERED) {
+    me = await body(await ana(`/api/me?language=${language}`));
+    assert.equal(me.language, null, "asking keeps nothing");
+    assert.deepEqual(me.terms, termsIn(language));
+  }
+  for (const language of OFFERED) {
+    await keepLanguage(env, me.volunteer, language);
+    const kept = await body(await ana(`/api/me?language=${OFFERED.at(-1)}`));
+    assert.deepEqual([kept.language, kept.terms.language], [language, language], "the one of the account comes first");
+  }
+  await keepLanguage(env, me.volunteer, "xx"); // offered once, and not any more
+  const gone = await body(await ana(`/api/me?language=${OFFERED.at(-1)}`));
+  assert.deepEqual([gone.language, gone.terms.language], ["xx", OFFERED.at(-1)]);
+});
+
+test("the language of an account is changed on the page, also before the terms are accepted; the rest of the note stays", async () => {
+  const { ana, env } = setup();
+  const { volunteer } = await body(await ana("/api/me"));
+  const change = (json) => ana("/api/me/language", { method: "POST", json });
+  const note = { month: "2026-11", warned_at: "2026-12-01T03:00:00.000Z" };
+  for (const language of OFFERED) {
+    await keepLanguage(env, volunteer, KEPT, note);
+    const changed = await change({ language });
+    assert.equal(changed.status, 200);
+    assert.deepEqual(await body(changed), { language });
+    assert.deepEqual(seenOf(env, volunteer), { ...note, language }, "a warning is not taken back by it: that is for a sign-in");
+    assert.equal((await body(await ana("/api/me"))).language, language);
+  }
+  const before = seenOf(env, volunteer);
+  for (const language of ["xx", "__proto__", "", 7, null, ["en"], undefined]) {
+    const refused = await change({ language });
+    assert.equal(refused.status, 400, String(language));
+    assert.equal((await body(refused)).error, "The site is not offered in this language.");
+  }
+  assert.deepEqual(seenOf(env, volunteer), before);
+  // someone without any note yet
+  await env.TAKES.delete(`volunteers/${volunteer}/seen.json`);
+  await change({ language: "en" });
+  assert.deepEqual(seenOf(env, volunteer), { language: "en" });
+});
+
+test("the consent is stored, and its receipt sent, in the language in which the terms were shown", async () => {
+  for (const language of OFFERED) {
+    const { ana, env } = setup();
+    const record = await body(await ana("/api/consent", { method: "POST", json: { ...consentForm("Ana"), language } }));
+    assert.equal(record.language, language);
+    assert.deepEqual(record.intro, termsIn(language).intro);
+    assert.deepEqual(record.statements.map(({ text }) => text), termsIn(language).statements.map(({ text }) => text));
+    await idle();
+    assert.deepEqual(env.mails, [receiptMail(record, "http://localhost:8787")]);
+  }
+});
+
+test("a consent to other terms than the current ones, or in a language that is not offered, is refused", async () => {
+  const { ana, env } = setup();
+  const { language: _, ...withoutLanguage } = consentForm();
+  const { version: __, ...withoutVersion } = consentForm();
+  for (const json of [withoutVersion, { ...consentForm(), version: "2026-12-21" }]) {
+    const refused = await ana("/api/consent", { method: "POST", json });
+    assert.equal(refused.status, 409);
+    assert.equal((await body(refused)).error, "The terms have changed since you opened this page. Reload the page, then read them again.");
+  }
+  for (const language of ["xx", "toString", 7]) {
+    const refused = await ana("/api/consent", { method: "POST", json: { ...consentForm(), language } });
+    assert.equal(refused.status, 409);
+    assert.equal((await body(refused)).error, "This page is out of date. Reload it, then try again.");
+  }
+  await idle();
+  assert.deepEqual(env.mails, []);
+  assert.ok(![...env.TAKES.objects.keys()].some((key) => key.endsWith("/consent.json")), "nothing is stored");
+  const record = await body(await ana("/api/consent", { method: "POST", json: withoutLanguage }));
+  assert.equal(record.language, "en", "a page from before the languages showed English");
+});
+
+test("the language is in the copy of the data, and gone after an erasure, whose receipt is in it", async () => {
+  for (const language of OFFERED) {
+    const { ana, env } = setup();
+    await startRecording(ana, 1, "Ana");
+    const { volunteer } = await body(await ana("/api/me"));
+    assert.equal((await body(await ana("/api/me/export"))).language, null);
+    await keepLanguage(env, volunteer, KEPT);
+    assert.equal((await body(await ana("/api/me/export"))).language, KEPT);
+    await ana("/api/me/language", { method: "POST", json: { language } });
+    await idle();
+    env.mails.length = 0;
+    await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+    await idle();
+    assert.equal(env.mails.length, 1);
+    isErasureReceipt(env.mails[0], language);
+    assert.deepEqual([...env.TAKES.objects.keys()].filter((key) => key.includes(volunteer)), [`erasures/${volunteer}.json`]);
+    assert.deepEqual(Object.keys(stored(env, `erasures/${volunteer}.json`)), ["volunteer", "erased_at", "reason"], "the record does not name it");
+    assert.equal((await exportVolunteer(env, "ana@example.org")).language, null);
+  }
+});
+
+test("what is damaged beside an account stops neither its deletion nor the page", async () => {
+  const { ana, env } = setup();
+  await startRecording(ana);
+  const { volunteer } = await body(await ana("/api/me"));
+  await env.TAKES.put(`volunteers/${volunteer}/seen.json`, "{");
+  assert.equal((await body(await ana("/api/me"))).language, null);
+  assert.equal((await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } })).status, 200);
+  await idle();
+  assert.equal(env.mails.at(-1).subject, "Quenya Voices: your receipt");
+});
+
+test("the warnings and the receipts that follow them are in the language of the account, which stays", async () => {
+  const { removeInactive } = await import("../src/worker.js");
+  const { noteSignIn } = await import("../src/auth.js");
+  for (const language of OFFERED) {
+    const { ana, env } = setup();
+    await startRecording(ana, 1, "Ana");
+    const { volunteer } = await body(await ana("/api/me"));
+    await keepLanguage(env, volunteer, language);
+    await idle();
+    env.mails.length = 0;
+    const now = Date.now() + 1200 * DAY;
+    assert.deepEqual(await removeInactive(env, now), { warned: 1, erased: 0 });
+    const warning = { since: "2026-12", eraseOn: new Date(now + site.inactive_warning_days * DAY).toISOString(), canSignIn: false, language };
+    assert.deepEqual(env.mails, [inactivityMail("ana@example.org", warning)]);
+    assert.deepEqual(seenOf(env, volunteer), { month: "2026-12", language, warned_at: new Date(now).toISOString() });
+    // an answer by e-mail (admin.js keep) takes the warning back, and nothing else
+    await noteSignIn(env, "ana@example.org", now);
+    assert.deepEqual(seenOf(env, volunteer), { month: new Date(now).toISOString().slice(0, 7), language });
+    // silent until the end
+    await keepLanguage(env, volunteer, language, { warned_at: new Date(now).toISOString() });
+    assert.deepEqual(await removeInactive(env, now + 31 * DAY), { warned: 0, erased: 1 });
+    await idle();
+    assert.equal(env.mails.length, 2);
+    isErasureReceipt(env.mails[1], language);
+  }
+});
+
+test("without a language of the account, the e-mails are in the one of the consent", async () => {
+  const { removeInactive } = await import("../src/worker.js");
+  for (const language of OFFERED) {
+    const { ana, env } = setup();
+    await ana("/api/consent", { method: "POST", json: { ...consentForm(), language } });
+    await idle();
+    env.mails.length = 0;
+    const now = Date.now() + 1200 * DAY;
+    await removeInactive(env, now);
+    const since = new Date().toISOString().slice(0, 7);
+    const eraseOn = new Date(now + site.inactive_warning_days * DAY).toISOString();
+    assert.deepEqual(env.mails, [inactivityMail("ana@example.org", { since, eraseOn, canSignIn: false, language })]);
+  }
+});
+
+test("who is told of an ended invitation, of unused recordings and of a deletion that was finished later reads it in their language", async (t) => {
+  const { finishErasures, removeUnused } = await import("../src/worker.js");
+  t.mock.method(console, "error", () => {});
+  for (const language of OFFERED) {
+    const { ana, env } = setup();
+    env.ADMINS = "boss@example.org";
+    const boss = asUser(env, "boss@example.org");
+    await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
+    await startRecording(ana, 1, "Ana");
+    const { volunteer } = await body(await ana("/api/me"));
+    await keepLanguage(env, volunteer, language);
+    await idle();
+    env.mails.length = 0;
+    await boss("/api/admin/invites", { method: "DELETE", json: { email: "ana@example.org", data: "keep" } });
+    await idle();
+    assert.deepEqual(env.mails, [invitationEndedMail("ana@example.org", language)]);
+    const ended = stored(env, `volunteers/${volunteer}/ended.json`).ended_at;
+    const now = Date.parse(ended) + 370 * DAY;
+    assert.deepEqual(await removeUnused(env, now), { warned: 1, erased: 0 });
+    assert.deepEqual(env.mails[1], unusedMail("ana@example.org", {
+      since: ended, eraseOn: new Date(now + site.inactive_warning_days * DAY).toISOString(), canSignIn: false, language,
+    }));
+
+    // the storage refuses what follows the record of her deletion: the clean-up finishes it, and writes to her
+    await boss("/api/admin/invites", { method: "POST", json: { email: "ana@example.org" } });
+    await pause();
+    const remove = env.TAKES.delete.bind(env.TAKES);
+    const put = env.TAKES.put.bind(env.TAKES);
+    env.TAKES.delete = async () => { throw new Error("storage: DELETE failed with HTTP 503"); };
+    env.TAKES.put = async (key, ...rest) => (key === "config/invites.json"
+      ? Promise.reject(new Error("storage: PUT failed with HTTP 503")) : put(key, ...rest));
+    await ana("/api/me", { method: "DELETE", json: { confirm: "delete" } });
+    env.TAKES.delete = remove;
+    env.TAKES.put = put;
+    await idle();
+    env.mails.length = 0;
+    assert.deepEqual(await finishErasures(env, Date.now() + 1000), { finished: 1, markers: 0 });
+    await idle();
+    assert.equal(env.mails.length, 1);
+    assert.equal(env.mails[0].to, "ana@example.org");
+    isErasureReceipt(env.mails[0], language);
+    assert.ok(!env.TAKES.objects.has(`volunteers/${volunteer}/seen.json`), "the language went with the rest");
+  }
 });

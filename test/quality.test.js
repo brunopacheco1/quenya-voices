@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { use } from "../public/lib/i18n.js";
 import { checkMicrophone, checkTake, codes, hasErrors } from "../public/lib/quality.js";
 import { RATE, lowPass, take } from "./signals.js";
 
@@ -70,6 +71,19 @@ test("microphone check: muted microphones, noisy rooms and processing", () => {
   assert.match(codes(noisy.problems), /noisy_room/);
   const processed = checkMicrophone(take([[3, "silence"]]), speech, RATE, { text: TEXT, settings: { noiseSuppression: true } });
   assert.equal(codes(processed.problems), "processed");
+  assert.equal(processed.problems[0].message, "Your browser still applies noiseSuppression to the microphone. Another browser (Chrome or Firefox) "
+    + "may record a cleaner sound.");
+});
+
+test("the problems are said in the language in use when the check runs", () => {
+  const long = () => checkTake(new Float32Array(61 * RATE), RATE).problems[0].message;
+  assert.equal(long(), "The take is longer than 60 seconds. Press Stop after the line.");
+  use("pt", { "The take is longer than {seconds} seconds. Press Stop after the line.": "Mais de {seconds} segundos." });
+  try {
+    assert.equal(long(), "Mais de 60 segundos.");
+  } finally {
+    use("en", {});
+  }
 });
 
 test("microphone check: a band-limited (Bluetooth-like) microphone is flagged", () => {

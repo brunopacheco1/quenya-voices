@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { readWavHeader } from "../public/lib/audio.js";
+import { errorOf } from "../public/lib/i18n.js";
 import { MAX_TEXT, Voice, cleanText, isFault, messageFor, settingsFrom, voiceOf } from "../src/voice.js";
 import { standIn } from "./voice-stand-in.js";
 
@@ -46,7 +47,10 @@ test("a sentence is cleaned, or refused in words, before anything is sent", () =
     ["a".repeat(MAX_TEXT + 1), /at most 100 characters/], ["a ".repeat(5000), /at most 100 characters/],
     ["Elen 7", /numbers as words/], ["Привет", /cannot read these characters: “П”, “р”/], ["Elen 😀", /“😀”/],
     ["Elen\u200bsíla", /hidden character/], ["...", /no word to read/], ["grr", /no word to read/],
-  ]) assert.match(cleanText(typed).error, said);
+  ]) assert.match(errorOf(cleanText(typed).error).error, said);
+  // the page translates the sentence: what was typed is a value in it
+  assert.deepEqual(cleanText("Привет").error.values, { characters: "“П”, “р”, “и”, “в”, “е”" });
+  assert.deepEqual(cleanText("a".repeat(MAX_TEXT + 1)).error.values, { max: MAX_TEXT });
 });
 
 test("a sentence comes back as a labelled WAV file of the model that was asked for", async (t) => {
@@ -163,9 +167,10 @@ test("every try that reached the service counts, a failed one too, for that pers
     assert.equal(err.code, "limit");
     const [status, message] = messageFor(err);
     assert.equal(status, 429);
-    assert.match(message, /20 sentences an hour and 60 a day.*Try again in 60 minutes\./);
+    assert.match(errorOf(message).error, /20 sentences an hour and 60 a day.*Try again in 60 minutes\./);
     return true;
   });
+  assert.match(errorOf(messageFor({ code: "limit", seconds: 60 })[1]).error, /20 sentences an hour and 60 a day.*Try again in one minute\./);
   assert.equal(service.requests, 2);
   service.faults = {};
   assert.ok(await voice.read("bea", MODEL, "Aiya"));

@@ -87,7 +87,9 @@ test("admin.js: the admin exports and erases the data of someone who cannot sign
   await call(`/api/recordings/${recording.id}/takes/s01_001`, { method: "PUT", body: wav });
 
   await assert.rejects(run(env, ["erase"]), /usage/);
-  assert.match(await run(env, ["show", " Ana@Example.org "]), /^ana@example\.org: accepted the terms on .*1 recordings with 1 takes \(draft\).*0 choices about trainings, 0 answers about models$/);
+  assert.match(await run(env, ["show", " Ana@Example.org "]), /^ana@example\.org: accepted the terms on .*1 recordings with 1 takes \(draft\).*; no language kept; 0 choices about trainings, 0 answers about models$/);
+  await call("/api/me/language", { method: "POST", json: { language: "en" } });
+  assert.match(await run(env, ["show", "ana@example.org"]), /; uses the site in English; /, "the admin answers by hand, in their language");
   assert.match(await run(env, ["show", "nobody@example.org"]), /never accepted the terms.*0 recordings/);
 
   const out = join(folder, "export");
@@ -103,7 +105,7 @@ test("admin.js: the admin exports and erases the data of someone who cannot sign
   const mails = [];
   env.sendMail = async (mail) => { mails.push(mail); };
   assert.match(await run(env, ["erase", "ana@example.org", "--yes"]),
-    /erased \(3 stored objects deleted.*A receipt was e-mailed to them\.$/);
+    /erased \(4 stored objects deleted.*A receipt was e-mailed to them\.$/);
   assert.equal(mails.length, 1);
   assert.equal(mails[0].to, "ana@example.org");
   assert.match(mails[0].text, /was deleted, by us, as you asked\./);
@@ -137,7 +139,9 @@ test("a visitor can ask for 10 sign-in codes an hour, whatever the address; then
   const before = asked;
   const refused = await call("/api/auth/start", { method: "POST", json: { email: "ana@example.org" } });
   assert.equal(refused.status, 429);
-  assert.match((await refused.json()).error, /Too many requests/);
+  const { error, template, values } = await refused.json();
+  assert.equal(template, "Too many requests. Try again in {minutes} minutes.");
+  assert.equal(error, `Too many requests. Try again in ${values.minutes} minutes.`, "the page can translate it");
   assert.ok(Number(refused.headers.get("Retry-After")) > 3000);
   assert.equal(asked, before, "nothing is looked up for a request over the limit");
   assert.equal((await call("/api/auth/verify", { method: "POST", json: { email: "ana@example.org", code: "12345678" } })).status, 400,
@@ -181,6 +185,10 @@ test("a broken path is not found, rather than an error of the server", async () 
   const { serveStatic } = await import("../server.js");
   assert.equal((await serveStatic(new Request("https://voices.example.org/%E0%A4%A"))).status, 404);
   assert.equal((await serveStatic(new Request("https://voices.example.org/..%2f..%2fpackage.json"))).status, 404);
+  // receipts link to legal pages in their language: once it is offered no more, the English page opens
+  const gone = await serveStatic(new Request("https://voices.example.org/de/cookies.html"));
+  assert.deepEqual([gone.status, gone.headers.get("Location")], [302, "/cookies.html"]);
+  for (const path of ["xx/privacy.html", "de/a/b.html"]) assert.equal((await serveStatic(new Request(`https://voices.example.org/${path}`))).status, 404, path);
 });
 
 // ---- what the review of December 2026 added ----

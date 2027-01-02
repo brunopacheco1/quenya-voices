@@ -22,6 +22,7 @@ import { mailerFromEnvironment, tellAdmins } from "./src/mail.js";
 import { sendModelTestMails } from "./src/model-tests.js";
 import { sendTrainingMails } from "./src/trainings.js";
 import { voiceOf } from "./src/voice.js";
+import { LANGUAGES, errorOf, msg } from "./public/lib/i18n.js";
 
 const PUBLIC = fileURLToPath(new URL("./public/", import.meta.url));
 // How much of a request the server takes in. Strangers may only send the three small sign-in requests; anything
@@ -73,11 +74,15 @@ export async function serveStatic(request) {
       },
     });
   } catch {
+    // A legal page in a language that is offered no more: receipts still link to it. The English one takes its place.
+    const [, language, page] = /^\/([a-z]{2})\/([a-z]+\.html)$/.exec(path) || [];
+    if (Object.hasOwn(LANGUAGES, language || "")) return new Response(null, { status: 302, headers: { Location: `/${page}` } });
     return new Response("Not found", { status: 404 });
   }
 }
 
-const refused = (status, message) => Object.assign(new Error(message), { status });
+// message: marked with msg() if a volunteer can see it, like the messages of the API (error in src/worker.js).
+const refused = (status, message) => Object.assign(new Error(errorOf(message).error), { status, answer: errorOf(message) });
 
 // The body of a request, up to limit bytes. A longer one is read to its end without keeping any of it, so the
 // answer (413) still reaches the sender.
@@ -153,7 +158,7 @@ class Turns {
   // Resolves with the function that gives the turn back, once it is this request's turn.
   async take(person) {
     const held = this.people.get(person) || 0;
-    if (held >= this.perPerson) throw refused(429, "Too many recordings at once. Wait for the others to finish.");
+    if (held >= this.perPerson) throw refused(429, msg("Too many recordings at once. Wait for the others to finish."));
     this.people.set(person, held + 1);
     if (this.running < this.atOnce) this.running += 1;
     else await new Promise((resolve) => { this.waiting.push(resolve); });
@@ -200,7 +205,7 @@ export function handler(env) {
       if (over) {
         req.resume();
         res.writeHead(429, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "Retry-After": String(over.seconds) })
-          .end(JSON.stringify({ error: `Too many requests. Try again in ${Math.ceil(over.seconds / 60)} minutes.` }));
+          .end(JSON.stringify(errorOf(msg("Too many requests. Try again in {minutes} minutes.", { minutes: Math.ceil(over.seconds / 60) }))));
         return;
       }
       if (kind) limiter.count(kind, address);
@@ -218,7 +223,7 @@ export function handler(env) {
           const person = await volunteerEmail(new Request(url, { headers }), env);
           if (!person && signedInOnly) {
             req.resume();
-            throw refused(401, "Not signed in.");
+            throw refused(401, msg("Not signed in."));
           }
           if (person && carriesTake) giveBack = await turns.take(person);
           if (signedInOnly) limit = req.method === "PUT" && TAKE.test(path) ? MAX_TAKE : MAX_OTHER;
@@ -240,7 +245,7 @@ export function handler(env) {
       // in the API's own form ({error}), so the page shows the sign-in again after a 401
       if (err.status === 429 || err.status === 401) req.resume();
       res.writeHead(err.status || 500, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
-        .end(JSON.stringify({ error: err.status ? err.message : "Server error" }));
+        .end(JSON.stringify(err.answer || { error: "Server error" }));
     } finally {
       giveBack();
     }

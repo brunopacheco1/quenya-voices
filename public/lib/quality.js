@@ -10,8 +10,10 @@
 //
 // Each problem is {level, code, message}. "error" means the take is not kept and must be recorded again;
 // "warning" means it is kept but flagged for the reviewer (the codes are stored with the take).
+// The message is in the language in use when the check runs: it is shown at once, and not stored.
 
 import { MIN_SAMPLE_RATE } from "./audio.js";
+import { t } from "./i18n.js";
 
 const FRAME_SECONDS = 0.02;
 
@@ -72,19 +74,20 @@ export function checkTake(wave, sampleRate, { text = "", noiseFloor = null } = {
   const problems = [];
   const seconds = wave.length / sampleRate;
   if (seconds < LIMITS.minSeconds) {
-    return { problems: [issue("error", "empty", "Nothing was recorded. Press Record, read the line, then press Stop.")], metrics: { seconds } };
+    return { problems: [issue("error", "empty", t("Nothing was recorded. Press Record, read the line, then press Stop."))], metrics: { seconds } };
   }
   if (seconds > LIMITS.maxSeconds) {
-    problems.push(issue("error", "too_long", `The take is longer than ${LIMITS.maxSeconds} seconds. Press Stop after the line.`));
+    problems.push(issue("error", "too_long", t("The take is longer than {seconds} seconds. Press Stop after the line.",
+      { seconds: LIMITS.maxSeconds })));
   }
   const { peak, clipped } = peakAndClipped(wave);
   if (clipped > 0) {
-    problems.push(issue("error", "clipped", "Too loud: it clipped. Move back from the microphone or turn the input level down, then record again."));
+    problems.push(issue("error", "clipped", t("Too loud: it clipped. Move back from the microphone or turn the input level down, then record again.")));
   }
   if (peak < LIMITS.silentPeak) {
-    problems.push(issue("error", "silent", "Almost nothing was heard. Check that the right microphone is chosen and not muted, then record again."));
+    problems.push(issue("error", "silent", t("Almost nothing was heard. Check that the right microphone is chosen and not muted, then record again.")));
   } else if (peak < LIMITS.quietPeak) {
-    problems.push(issue("warning", "quiet", "Very quiet. Move closer to the microphone or turn the input level up."));
+    problems.push(issue("warning", "quiet", t("Very quiet. Move closer to the microphone or turn the input level up.")));
   }
 
   const levels = frameLevels(wave, sampleRate);
@@ -99,21 +102,21 @@ export function checkTake(wave, sampleRate, { text = "", noiseFloor = null } = {
   const metrics = { seconds, peak, clipped, snrDb, noiseDb: db(noise), speechSeconds: 0 };
 
   if (first < 0 && peak >= LIMITS.silentPeak) {
-    problems.push(issue("error", "noisy", "Your voice cannot be told apart from the background noise. Find a quieter place or move closer to the microphone."));
+    problems.push(issue("error", "noisy", t("Your voice cannot be told apart from the background noise. Find a quieter place or move closer to the microphone.")));
   }
   if (first >= 0 && peak >= LIMITS.silentPeak) {
     metrics.speechSeconds = (last - first + 1) * FRAME_SECONDS;
     if (snrDb < LIMITS.minSnrDb) {
-      problems.push(issue("error", "noisy", "Too much background noise compared with your voice. Find a quieter place or move closer to the microphone."));
+      problems.push(issue("error", "noisy", t("Too much background noise compared with your voice. Find a quieter place or move closer to the microphone.")));
     } else if (snrDb < LIMITS.goodSnrDb) {
-      problems.push(issue("warning", "noisy", "Some background noise. A quieter room or a closer microphone would help."));
+      problems.push(issue("warning", "noisy", t("Some background noise. A quieter room or a closer microphone would help.")));
     }
     const edgeFrames = Math.round(LIMITS.edgeSeconds / FRAME_SECONDS);
     if (first < edgeFrames && seconds > 2 * LIMITS.edgeSeconds) {
-      problems.push(issue("warning", "cut_start", "You started speaking right away, so the first sound may be cut off. Wait a moment after Record."));
+      problems.push(issue("warning", "cut_start", t("You started speaking right away, so the first sound may be cut off. Wait a moment after Record.")));
     }
     if (last >= levels.length - edgeFrames) {
-      problems.push(issue("warning", "cut_end", "It still sounds at the very end, so the last sound may be cut off. Wait a moment before Stop."));
+      problems.push(issue("warning", "cut_end", t("It still sounds at the very end, so the last sound may be cut off. Wait a moment before Stop.")));
     }
     let pause = 0;
     let longest = 0;
@@ -122,15 +125,15 @@ export function checkTake(wave, sampleRate, { text = "", noiseFloor = null } = {
       longest = Math.max(longest, pause);
     }
     if (longest * FRAME_SECONDS > LIMITS.longPauseSeconds) {
-      problems.push(issue("warning", "long_pause", "There is a long pause in the middle. Read the line in one go."));
+      problems.push(issue("warning", "long_pause", t("There is a long pause in the middle. Read the line in one go.")));
     }
     const expected = letters(text) / LIMITS.lettersPerSecond;
     if (expected > 0) {
       metrics.expectedSeconds = expected;
       if (metrics.speechSeconds < 0.3 * expected) {
-        problems.push(issue("warning", "too_short", "This is much shorter than the line. Did you read all of it?"));
+        problems.push(issue("warning", "too_short", t("This is much shorter than the line. Did you read all of it?")));
       } else if (metrics.speechSeconds > 3 * expected + 2) {
-        problems.push(issue("warning", "too_slow", "This is much longer than the line needs. Read at a calm, natural speed, without extra words."));
+        problems.push(issue("warning", "too_slow", t("This is much longer than the line needs. Read at a calm, natural speed, without extra words.")));
       }
     }
   }
@@ -206,23 +209,24 @@ export function checkMicrophone(silence, sentence, sampleRate, { text = "", sett
   const roomDb = db(room);
   const { peak: roomPeak } = peakAndClipped(silence);
   if (roomPeak === 0) {
-    problems.push(issue("error", "muted", "The microphone sends only silence. Check that it is not muted and that the right one is chosen."));
+    problems.push(issue("error", "muted", t("The microphone sends only silence. Check that it is not muted and that the right one is chosen.")));
   } else if (roomDb > LIMITS.noisyRoomDb) {
-    problems.push(issue("error", "noisy_room", "The room is too noisy for recording. Find a quieter place, or switch off fans and other machines."));
+    problems.push(issue("error", "noisy_room", t("The room is too noisy for recording. Find a quieter place, or switch off fans and other machines.")));
   } else if (roomDb > LIMITS.roomWarningDb) {
-    problems.push(issue("warning", "noisy_room", "There is some background noise. A quieter room would sound better."));
+    problems.push(issue("warning", "noisy_room", t("There is some background noise. A quieter room would sound better.")));
   }
   const take = checkTake(sentence, sampleRate, { text, noiseFloor: roomPeak === 0 ? null : room });
   problems.push(...take.problems.filter((problem) => !["cut_start", "cut_end", "long_pause"].includes(problem.code)));
   const highDb = highBandDb(sentence, sampleRate);
   if (sampleRate < MIN_SAMPLE_RATE) { // the server refuses such takes (wavProblem)
-    problems.push(issue("error", "low_rate", "The sound of this microphone is too low in quality to use, as with many Bluetooth headsets. Use a wired or USB microphone."));
+    problems.push(issue("error", "low_rate", t("The sound of this microphone is too low in quality to use, as with many Bluetooth headsets. Use a wired or USB microphone.")));
   } else if (take.metrics.speechSeconds > 0 && highDb < LIMITS.narrowBandDb) {
-    problems.push(issue("warning", "narrow_band", "This microphone seems to cut off high sounds (like s), as Bluetooth headsets and phone lines do. A wired or USB microphone is better."));
+    problems.push(issue("warning", "narrow_band", t("This microphone seems to cut off high sounds (like s), as Bluetooth headsets and phone lines do. A wired or USB microphone is better.")));
   }
   const processed = ["echoCancellation", "noiseSuppression", "autoGainControl"].filter((name) => settings[name] === true);
   if (processed.length) {
-    problems.push(issue("warning", "processed", `Your browser still applies ${processed.join(", ")} to the microphone. Another browser (Chrome or Firefox) may record a cleaner sound.`));
+    problems.push(issue("warning", "processed", t("Your browser still applies {names} to the microphone. Another browser "
+      + "(Chrome or Firefox) may record a cleaner sound.", { names: processed.join(", ") })));
   }
   return { problems, metrics: { roomDb, highDb, ...take.metrics } };
 }

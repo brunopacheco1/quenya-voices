@@ -30,6 +30,7 @@ import { request as httpsRequest } from "node:https";
 
 import { Limiter } from "./limit.js";
 import { readWavHeader } from "../public/lib/audio.js";
+import { msg } from "../public/lib/i18n.js";
 
 export const MAX_TEXT = 100;
 export const VOICE_LIMITS = { hour: [20, 3600 * 1000], day: [60, 24 * 3600 * 1000] };
@@ -40,22 +41,23 @@ const MAX_AUDIO = 2 * 1024 * 1024; // 24 kHz, 16 bit: 40 seconds
 const ALLOWED = /[a-zA-ZáéíóúâêîôûäëïöüāēīōūÁÉÍÓÚÂÊÎÔÛÄËÏÖÜĀĒĪŌŪþÞñÑ '’"“”.,;:!?…()·‐–—-]/u;
 const VOWEL = /[aeiouáéíóúâêîôûäëïöüāēīōū]/i;
 
-// The sentence as the service gets it: {text}, or {error} in words for the person.
+// The sentence as the service gets it: {text}, or {error} in words for the person (msg in i18n.js).
 export function cleanText(value) {
-  if (typeof value !== "string" || !value.trim()) return { error: "Type a sentence first." };
-  const tooLong = { error: `That is too long. Type a sentence of at most ${MAX_TEXT} characters.` };
+  if (typeof value !== "string" || !value.trim()) return { error: msg("Type a sentence first.") };
+  const tooLong = { error: msg("That is too long. Type a sentence of at most {max} characters.", { max: MAX_TEXT }) };
   if (value.length > 2000) return tooLong;
   const text = value.normalize("NFC").replace(/\s+/gu, " ").trim();
   if ([...text].length > MAX_TEXT) return tooLong;
   const odd = [...new Set([...text].filter((char) => !ALLOWED.test(char)))];
-  if (odd.some((char) => /\d/.test(char))) return { error: "Write numbers as words: the voice cannot read digits." };
+  if (odd.some((char) => /\d/.test(char))) return { error: msg("Write numbers as words: the voice cannot read digits.") };
   if (odd.length) {
     const shown = odd.filter((char) => /[\p{L}\p{P}\p{S}]/u.test(char)).slice(0, 5).map((char) => `“${char}”`).join(", ");
     return { error: shown
-      ? `The voice cannot read these characters: ${shown}. Quenya is written with the letters a to z, á, ë, þ and ñ.`
-      : "There is a hidden character in this that the voice cannot read. Type the sentence again instead of pasting it." };
+      ? msg("The voice cannot read these characters: {characters}. Quenya is written with the letters a to z, á, ë, þ and ñ.",
+        { characters: shown })
+      : msg("There is a hidden character in this that the voice cannot read. Type the sentence again instead of pasting it.") };
   }
-  if (!VOWEL.test(text)) return { error: "There is no word to read in this." };
+  if (!VOWEL.test(text)) return { error: msg("There is no word to read in this.") };
   return { text };
 }
 
@@ -292,25 +294,28 @@ export function voiceOf(env) {
 }
 
 // What the person is told, with the status of the answer.
-const NOT_NOW = "Your computer is fine. A day on which we find the test voice unavailable is added to your time, and you can "
-  + "say no without listening.";
-export const NOT_AVAILABLE = [503, `The test voice is not available at the moment. ${NOT_NOW}`];
+export const NOT_AVAILABLE = [503, msg("The test voice is not available at the moment. Your computer is fine. A day on which we find the "
+  + "test voice unavailable is added to your time, and you can say no without listening.")];
 const MESSAGES = {
   off: NOT_AVAILABLE,
-  starting: [503, "The test voice is starting. Try again in a minute or two."],
-  busy: [503, "Others are using the test voice right now. Try again in a minute."],
-  yours: [429, "Your last sentence is still being read. Wait for it to finish."],
-  slow: [504, "The test voice took too long. Try again, or try a shorter sentence."],
-  nothing_to_say: [422, "There is no word to read in this."],
+  starting: [503, msg("The test voice is starting. Try again in a minute or two.")],
+  busy: [503, msg("Others are using the test voice right now. Try again in a minute.")],
+  yours: [429, msg("Your last sentence is still being read. Wait for it to finish.")],
+  slow: [504, msg("The test voice took too long. Try again, or try a shorter sentence.")],
+  nothing_to_say: [422, msg("There is no word to read in this.")],
 };
-const FAULT = [502, `The test voice has a fault, so nothing was played. ${NOT_NOW}`];
+const FAULT = [502, msg("The test voice has a fault, so nothing was played. Your computer is fine. A day on which we find the "
+  + "test voice unavailable is added to your time, and you can say no without listening.")];
 
 // [status, message] for an error of read.
 export function messageFor(err) {
   if (err.code !== "limit") return MESSAGES[err.code] || FAULT;
   const minutes = Math.ceil(err.seconds / 60);
-  return [429, `You can hear ${VOICE_LIMITS.hour[0]} sentences an hour and ${VOICE_LIMITS.day[0]} a day, and you have reached that. `
-    + (minutes === 1 ? "Try again in one minute." : `Try again in ${minutes} minutes.`)];
+  const [hour, day] = [VOICE_LIMITS.hour[0], VOICE_LIMITS.day[0]];
+  return [429, minutes === 1
+    ? msg("You can hear {hour} sentences an hour and {day} a day, and you have reached that. Try again in one minute.", { hour, day })
+    : msg("You can hear {hour} sentences an hour and {day} a day, and you have reached that. Try again in {minutes} minutes.",
+      { hour, day, minutes })];
 }
 
 // Whether an error of read is one the admins must look into.

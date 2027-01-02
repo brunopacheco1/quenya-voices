@@ -39,6 +39,11 @@ export async function readJson(env, key) {
   return value;
 }
 
+// Whether reading an object failed because of what it holds (damaged, or not written by this site), and not because the
+// storage did not answer.
+export const cannotBeRead = (err) => err instanceof SyntaxError
+  || /^not an encrypted object|^a stored \w+ does not open|^a stored object has no sealed metadata/.test(err?.message || "");
+
 // Encryption hides what an object says, but not how long it is: a yes and a no have words of different lengths, so the
 // size alone would show whoever sees the list of the storage, or of its second copy, what someone answered. So every
 // answer, and every note the site keeps beside the answers (mails.json, heard.json), is filled up to this many bytes

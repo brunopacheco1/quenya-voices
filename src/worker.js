@@ -29,7 +29,8 @@
 //                                                        checks (storage.js)
 //   stats/milestones.json                                when the accepted speech first reached the training minimum
 //   stats/rules.json                                     the rules the training must keep (writeRules), for Quenya-TTS
-//   volunteers/<volunteer>/seen.json                     the month of the last sign-in (auth.js), for removeInactive
+//   volunteers/<volunteer>/seen.json                     the month of the last sign-in (auth.js), for removeInactive, and
+//                                                        the language this person uses the site in (languages.js)
 //   volunteers/<volunteer>/ended.json                    the day an admin ended the invitation and kept the data
 //   volunteers/<volunteer>/unused.json                   {warned_at, kept_at}: when the warning about unused
 //                                                        recordings was sent, and when an admin last noted that
@@ -50,15 +51,21 @@
 //
 // Public (no sign-in):
 //   GET  /api/public/stats                          accepted minutes, volunteers, minimum and earliest training date
-//   POST /api/auth/start                            {email}: e-mail a sign-in code, if the address is invited
-//   POST /api/auth/verify                           {email, code}: sign in (sets the session cookie)
+//   POST /api/auth/start                            {email, language}: e-mail a sign-in code, if the address is invited
+//   POST /api/auth/verify                           {email, code, language, chosen}: sign in (sets the session cookie);
+//                                                   the language is kept with the account if none is yet, or if the
+//                                                   person has chosen it
 //   POST /api/auth/signout                          sign out
 // Volunteers:
-//   GET  /api/me                                    who is signed in, their consent (or null), the consent text
+//   GET  /api/me                                    who is signed in, their consent (or null), the language kept with
+//                                                   their account (or null), and the consent text in it, or else in
+//                                                   the language asked for with ?language=
 //   GET  /api/me/contribution                       the volunteer's accepted, waiting and draft minutes
 //   POST /api/consent                               accept the terms: {credit_name, accepted: {own_voice,
-//                                                   train_and_test, terms}}; e-mails a receipt
+//                                                   train_and_test, terms}, version, language}: version and language
+//                                                   are those of the text that was shown; e-mails a receipt
 //   POST /api/me/name                               change the name to be credited by: {credit_name}
+//   POST /api/me/language                           change the language kept with the account: {language}
 //   GET  /api/me/export                             all data kept about the volunteer (audio: the takes URLs)
 //   DELETE /api/me                                  {confirm: "delete"}: erase the account and every recording;
 //                                                   e-mails a receipt
@@ -103,19 +110,21 @@ import {
 import { addressOf, answersKept, forEach, newestAnswer, pauseOf, testsOf } from "./answers.js";
 import { busy, later, oneAtATime, withRetries } from "./background.js";
 import { erasureOf, isAfter, writtenAt } from "./erasures.js";
-import { erasureMark, erasureMarkKey, listAll, readJson } from "./storage.js";
+import { cannotBeRead, erasureMark, erasureMarkKey, listAll, readJson } from "./storage.js";
 import site from "../site.json" with { type: "json" };
 import {
-  CONSENT_VERSION, INTRO, STATEMENTS, cleanName, consentCurrent, consentProof, consentRecord, erasureMail,
-  erasureNotice, inactivityMail, invitationEndedMail, receiptMail, unusedMail,
+  cleanName, consentCurrent, consentProof, consentRecord, erasureMail, erasureNotice, inactivityMail,
+  invitationEndedMail, receiptMail, termsIn, unusedMail,
 } from "./consent.js";
 import {
   changeInvite, dateInvitations, endInviteBefore, invitations, isInvited, isPrivileged, listInvites, listed,
   moveInvite, validEmail,
 } from "./invites.js";
+import { isOffered, languageFor, languageOf } from "./languages.js";
 import { endTestsOf, handleModelTests, isReading } from "./model-tests.js";
 import { handleTrainings } from "./trainings.js";
 import { decodeWav, readWavHeader, wavProblem } from "../public/lib/audio.js";
+import { errorOf, msg } from "../public/lib/i18n.js";
 import { LIMITS, peakAndClipped } from "../public/lib/quality.js";
 import { REASONS, checkReview } from "../public/lib/review.js";
 import { LINE_ID, parseScript, sessionOf } from "../public/lib/script.js";
@@ -173,7 +182,9 @@ function json(body, status = 200) {
   });
 }
 
-const error = (status, message, extra = {}) => json({ error: message, ...extra }, status);
+// message: what a volunteer can see is marked with msg(), so that the page can translate it. What only reviewers, admins
+// or a broken page can get stays in English.
+const error = (status, message, extra = {}) => json({ ...errorOf(message), ...extra }, status);
 
 function writeJson(env, key, value) {
   return env.TAKES.put(key, JSON.stringify(value, null, 2));
@@ -240,31 +251,33 @@ function audio(object) {
 
 async function putTake(request, env, volunteer, recording, lineId) {
   const consent = await standingConsent(env, volunteer);
-  if (!consentCurrent(consent)) return error(403, "Accept the terms before recording.");
+  if (!consentCurrent(consent)) return error(403, msg("Accept the terms before recording."));
   if (!canRecord(recording, lineId)) {
     return error(409, recording.status === "redo"
-      ? "Only the lines the reviewer sent back can be recorded again."
-      : "This recording was submitted, so it can no longer change. Start a new recording to record again.");
+      ? msg("Only the lines the reviewer sent back can be recorded again.")
+      : msg("This recording was submitted, so it can no longer change. Start a new recording to record again."));
   }
   // The page loads the script once, when it opens. One that was opened before a release that changed the script
   // still shows the earlier lines: its takes are refused until it is reloaded, so that the text kept with a take
   // (below) is the text its volunteer was shown. A page from before this check sends no checksum at all.
   const { texts, version } = await loadScript(env);
   if (request.headers.get("X-Script-Sha256") !== version) {
-    return error(409, "The lines to record have changed since you opened this page. Reload the page, then record "
-      + "this line again.", { reload: true });
+    return error(409, msg("The lines to record have changed since you opened this page. Reload the page, then record "
+      + "this line again."), { reload: true });
   }
   const bytes = new Uint8Array(await request.arrayBuffer());
-  if (bytes.byteLength > MAX_UPLOAD_BYTES) return error(413, "The take is too large.");
+  if (bytes.byteLength > MAX_UPLOAD_BYTES) return error(413, msg("The take is too large."));
   const header = readWavHeader(bytes);
   const problem = wavProblem(header);
-  if (problem) return error(400, `The take was refused: ${problem}.`);
+  if (problem) return error(400, problem);
   const wave = decodeWav(bytes, header);
   const seconds = wave.length / header.sampleRate;
   const { peak, clipped } = peakAndClipped(wave);
-  if (seconds < LIMITS.minSeconds) return error(422, "Nothing was recorded. Record the line again.");
-  if (clipped > 0) return error(422, "Too loud: it clipped. Move back from the microphone or turn the input level down, then record again.");
-  if (peak < LIMITS.silentPeak) return error(422, "Almost nothing was heard. Check the microphone, then record again.");
+  if (seconds < LIMITS.minSeconds) return error(422, msg("Nothing was recorded. Record the line again."));
+  if (clipped > 0) {
+    return error(422, msg("Too loud: it clipped. Move back from the microphone or turn the input level down, then record again."));
+  }
+  if (peak < LIMITS.silentPeak) return error(422, msg("Almost nothing was heard. Check the microphone, then record again."));
   const checks = [...new Set((request.headers.get("X-Take-Checks") || "").split(/\s+/).filter((code) => CHECK_CODE.test(code)))].join(" ");
   await env.TAKES.put(`recordings/${volunteer}/${recording.id}/${lineId}.wav`, bytes, {
     customMetadata: {
@@ -288,35 +301,37 @@ async function putTake(request, env, volunteer, recording, lineId) {
 
 async function handleRecording(request, env, volunteer, recordingId, rest) {
   const method = request.method;
-  if (!RECORDING_ID.test(recordingId)) return error(404, "No such recording.");
+  if (!RECORDING_ID.test(recordingId)) return error(404, msg("No such recording."));
   const key = `recordings/${volunteer}/${recordingId}/recording.json`;
   const recording = await readJson(env, key);
-  if (!recording) return error(404, "No such recording.");
+  if (!recording) return error(404, msg("No such recording."));
 
   if (rest === "" && method === "GET") {
     return json({ ...forVolunteer(recording), takes: await takesOf(env, volunteer, recordingId) });
   }
 
   if (rest === "" && method === "DELETE") {
-    if (recording.status !== "draft") return error(409, "Only drafts can be deleted; submitted recordings stay for the review.");
+    if (recording.status !== "draft") return error(409, msg("Only drafts can be deleted; submitted recordings stay for the review."));
     await deleteRecording(env, volunteer, recordingId);
     return json({ deleted: true });
   }
 
   if (rest === "/submit" && method === "POST") {
-    if (!["draft", "redo"].includes(recording.status)) return error(409, "This recording was already submitted.");
+    if (!["draft", "redo"].includes(recording.status)) return error(409, msg("This recording was already submitted."));
     if (!consentCurrent(await standingConsent(env, volunteer))) {
-      return error(403, "Accept the terms before submitting.");
+      return error(403, msg("Accept the terms before submitting."));
     }
     const { sessions } = await loadScript(env);
     const recorded = new Set((await takesOf(env, volunteer, recordingId)).map((take) => take.id));
-    if (recorded.size === 0) return error(400, "Record at least one line before submitting.");
+    if (recorded.size === 0) return error(400, msg("Record at least one line before submitting."));
     const missing = recording.status === "redo"
       ? recording.redo.filter((id) => !recording.redone.includes(id))
       : sessions.get(recording.session).filter((id) => !recorded.has(id));
     const form = (await requestJson(request)) || {};
     if (missing.length && form.incomplete_ok !== true) {
-      return error(409, `${missing.length} lines have no ${recording.status === "redo" ? "new " : ""}recording yet.`, { missing });
+      const count = missing.length;
+      return error(409, recording.status === "redo" ? msg("{count} lines have no new recording yet.", { count })
+        : msg("{count} lines have no recording yet.", { count }), { missing });
     }
     const now = new Date().toISOString();
     const submitted = {
@@ -340,12 +355,12 @@ async function handleRecording(request, env, volunteer, recordingId, rest) {
     const lineId = take[1];
     const { sessions } = await loadScript(env);
     if (!LINE_ID.test(lineId) || !sessions.get(recording.session).includes(lineId)) {
-      return error(404, "This line is not part of this recording's session.");
+      return error(404, msg("This line is not part of this recording's session."));
     }
     if (method === "PUT") return putTake(request, env, volunteer, recording, lineId);
     if (method === "GET") {
       const object = await env.TAKES.get(`recordings/${volunteer}/${recordingId}/${lineId}.wav`);
-      return object ? audio(object) : error(404, "Not recorded yet.");
+      return object ? audio(object) : error(404, msg("Not recorded yet."));
     }
   }
   return error(405, "Method not allowed.");
@@ -517,7 +532,7 @@ export async function exportVolunteer(env, email) {
   // an address with no account has nothing but, perhaps, an invitation and sign-in codes
   const volunteer = await findVolunteer(env, email);
   const kept = (key) => (volunteer ? readJson(env, key) : null);
-  const seen = await kept(`volunteers/${volunteer}/seen.json`);
+  const seen = await kept(seenKey(volunteer));
   const unused = await kept(unusedKey(volunteer));
   const answers = volunteer ? await answersKept(env, volunteer) : { trainings: [], model_tests: [] };
   const recordings = await Promise.all((volunteer ? await recordingsOf(env, volunteer) : []).map(async (recording) => ({
@@ -540,6 +555,7 @@ export async function exportVolunteer(env, email) {
     sign_ins: await sessionsOf(env, email),
     sign_in_codes_sent_at: await codesSentTo(env, email),
     last_sign_in_month: seen?.month || null,
+    language: seen?.language || null, // the one they use the site in, kept with the account
     // when the e-mail about an unused account was sent, if it was (removeInactive)
     unused_account_warning_sent_at: seen?.warned_at || null,
     // the same for unused recordings, and when an admin noted that they are to be kept (removeUnused)
@@ -573,7 +589,7 @@ async function standingConsent(env, volunteer) {
 // that was left unfinished is finished by the person's next change of their consent.
 const stillTheirs = async (env, volunteer, email) => await volunteerOf(env, email) === volunteer;
 
-const moved = () => error(401, "The e-mail address of your account was changed. Sign in with the new one.");
+const moved = () => error(401, msg("The e-mail address of your account was changed. Sign in with the new one."));
 
 // Whether this volunteer's account is being deleted, or was: the record is written and they have not accepted
 // the terms again since. What the storage still holds of them then is only waiting for the daily clean-up, and
@@ -646,7 +662,8 @@ function proofFields(marker) {
 // of theirs, the end of their invitation, the daily clean-up): the address need not lead to it any more by the
 // time this runs (changeAddress). admin.js has only the address. Returns what the receipt of the deletion says (erasureMail):
 // {deleted: how many stored objects were deleted, erased_at, deleted_at, reason, withdrawn_at, proof_kept,
-// pending, ...}. The caller sends the receipt; nothing here keeps the address.
+// pending, language: the one of the receipt, read before it is deleted with the rest, ...}. The caller sends the
+// receipt; nothing here keeps the address.
 //
 // In this order:
 // 1. The record, erasures/<volunteer>.json, without e-mail or name: the id, the time and the reason, so that
@@ -685,6 +702,7 @@ export async function eraseVolunteer(env, email, { now = new Date(), reason = "w
   const volunteer = known || await volunteerId(env, email);
   const consent = await readJson(env, `volunteers/${volunteer}/consent.json`);
   const previous = await readJson(env, `erasures/${volunteer}.json`);
+  const language = await languageFor(env, volunteer, consent || previous?.consent);
   // everything there is to delete, found before the record is written
   const keys = [];
   for (const prefix of [`volunteers/${volunteer}/`, `queue/${volunteer}/`, `accepted/${volunteer}/`, `recordings/${volunteer}/`]) {
@@ -755,6 +773,7 @@ export async function eraseVolunteer(env, email, { now = new Date(), reason = "w
     credit_name: Boolean(consent?.credit_name),
     // reviewers and admins are named in the site's settings, not invited: they can still sign in
     still_listed: isPrivileged(env, email),
+    language,
   };
   // 1. the record; 2. the admins
   await writeMarker(env, marker, now.getTime());
@@ -890,11 +909,6 @@ export async function sendNotices(env, now = Date.now()) {
   return waiting;
 }
 
-// Whether reading an object failed because of what it holds (damaged, or not written by this site: storage.js
-// says so in these words), and not because the storage did not answer.
-const cannotBeRead = (err) => err instanceof SyntaxError
-  || /^not an encrypted object|^a stored \w+ does not open|^a stored object has no sealed metadata/.test(err?.message || "");
-
 // One kept notice. Returns 1 while it waits, 0 when it is done with.
 async function sendKeptNotice(env, key, admins, now) {
   let notice;
@@ -955,6 +969,7 @@ async function untieIfUnused(env, email, volunteer) {
 
 const endedKey = (volunteer) => `volunteers/${volunteer}/ended.json`;
 const unusedKey = (volunteer) => `volunteers/${volunteer}/unused.json`;
+const seenKey = (volunteer) => `volunteers/${volunteer}/seen.json`;
 
 // An admin invites someone. Whoever's invitation had ended while their data was kept can sign in again.
 async function invite(env, target) {
@@ -978,7 +993,8 @@ function endInvitation(env, target, data, origin) {
   return inTurnOf(env, target, async (targetId) => {
     // a consent that a deletion has already ended is nothing to keep: the invitation simply ends, and the daily
     // clean-up finishes that deletion
-    const hasData = Boolean(targetId && await standingConsent(env, targetId));
+    const consent = targetId ? await standingConsent(env, targetId) : null;
+    const hasData = Boolean(consent);
     if (hasData && !["erase", "keep"].includes(data)) {
       return error(409, "This person has accepted the terms. Say whether their data is erased or kept.", { has_data: true });
     }
@@ -987,6 +1003,7 @@ function endInvitation(env, target, data, origin) {
       afterErasure(env, target, erased, { origin, by: "ended" });
       return json({ invites: await listInvites(env), erased: true, ...(erased.pending ? { pending: true } : {}) });
     }
+    const language = hasData ? await languageFor(env, targetId, consent) : "en";
     // a reviewer or admin is named in the site's settings and can still sign in
     if (hasData && !isPrivileged(env, target)) {
       if (!(await readJson(env, endedKey(targetId)))) {
@@ -997,10 +1014,10 @@ function endInvitation(env, target, data, origin) {
     const invites = await changeInvite(env, target, false);
     if (!(await isInvited(env, target))) await endSessions(env, target);
     if (hasData) {
-      const notice = invitationEndedMail(target);
+      const notice = invitationEndedMail(target, language);
       later(() => withRetries(() => env.sendMail(notice), retries), "a notice about an ended invitation could not be sent");
     } else if (targetId) {
-      // nothing but the month of a sign-in can be left of someone who never accepted the terms
+      // nothing but the month of a sign-in and a language can be left of someone who never accepted the terms
       const left = (await listAll(env, `volunteers/${targetId}/`)).map((object) => object.key);
       if (left.length) await env.TAKES.delete(left);
       await untieIfUnused(env, target, targetId);
@@ -1027,8 +1044,9 @@ function endInvitation(env, target, data, origin) {
 // Refused: an address without an account; someone who never accepted the terms, or whose account was deleted
 // (there is nothing to carry over: the invitation is changed instead); a new address that has an account of its
 // own. Returns {error}, the reason in words for the admin, or {volunteer, accepted_at, invited, was_invited,
-// still_listed}: whether the new address may sign in now (invited, or named in the site's settings), whether the
-// old one could, and whether the old one still can, as someone new, because the settings name it.
+// still_listed, language}: whether the new address may sign in now (invited, or named in the site's settings), whether
+// the old one could, and whether the old one still can, as someone new, because the settings name it; and the
+// language for the e-mails about it.
 export async function changeAddress(env, from, to, { now = new Date() } = {}) {
   const [old, fresh] = [from, to].map((email) => (typeof email === "string" ? email.trim().toLowerCase() : ""));
   if (!validEmail(old) || !validEmail(fresh)) return { error: "Both must be e-mail addresses." };
@@ -1071,7 +1089,7 @@ export async function changeAddress(env, from, to, { now = new Date() } = {}) {
   await forgetAddress(env, old);
   return {
     volunteer, accepted_at: consent.accepted_at, invited: await isInvited(env, fresh), was_invited: wasInvited,
-    still_listed: isPrivileged(env, old),
+    still_listed: isPrivileged(env, old), language: await languageFor(env, volunteer, consent),
   };
 }
 
@@ -1096,10 +1114,10 @@ async function handleApi(request, env) {
     return withCookie(await signOut(env, request));
   }
   const email = await volunteerEmail(request, env);
-  if (!email) return error(401, "Not signed in.");
+  if (!email) return error(401, msg("Not signed in."));
   // the person this request is from, settled here for the whole request
   const volunteer = await signedInVolunteer(request, env, email);
-  if (!volunteer) return error(401, "Not signed in.");
+  if (!volunteer) return error(401, msg("Not signed in."));
   if (["GET", "HEAD"].includes(request.method)) return handleSignedIn(request, env, email, volunteer);
   // Changing the invitation list changes nothing of the admin who does it; where it erases someone, it takes
   // that person's turn itself (endInvitation).
@@ -1116,7 +1134,7 @@ async function handleApi(request, env) {
   return oneAtATime(key, async () => {
     // whoever had to wait may have been erased meanwhile, or their account given another address
     if (waited && (!(await volunteerEmail(request, env)) || await volunteerOf(env, email) !== volunteer)) {
-      return error(401, "Not signed in.");
+      return error(401, msg("Not signed in."));
     }
     return handleSignedIn(request, env, email, volunteer);
   });
@@ -1129,6 +1147,9 @@ async function handleSignedIn(request, env, email, volunteer) {
 
   if (path === "/api/me" && method === "GET") {
     const consent = await standingConsent(env, volunteer);
+    // a damaged record must not keep anybody out: then no language is kept, as far as the page knows
+    const kept = (await readJson(env, seenKey(volunteer)).catch(() => null))?.language || null;
+    const language = isOffered(kept) ? kept : languageOf(request);
     return json({
       email,
       volunteer,
@@ -1137,7 +1158,8 @@ async function handleSignedIn(request, env, email, volunteer) {
       reasons: REASONS,
       consent,
       consent_current: consentCurrent(consent),
-      terms: { version: CONSENT_VERSION, intro: INTRO, statements: STATEMENTS },
+      language: kept,
+      terms: termsIn(language),
       draft_months: site.unused_draft_months,
     });
   }
@@ -1145,9 +1167,9 @@ async function handleSignedIn(request, env, email, volunteer) {
   if (path === "/api/consent" && method === "POST") {
     // a consent that a deletion has ended is not carried into the new one: it starts from nothing
     const previous = await standingConsent(env, volunteer);
-    if (consentCurrent(previous)) return error(409, "You already accepted the current terms.");
+    if (consentCurrent(previous)) return error(409, msg("You already accepted the current terms."));
     const record = consentRecord(await requestJson(request), email, previous);
-    if (record.error) return error(400, record.error);
+    if (record.error) return error(record.status || 400, record.error);
     // Coming back after a deletion that did not get to its end: the recordings it still had to delete go now,
     // before the new consent. Otherwise an old draft would be offered again, under a consent it was not
     // recorded under.
@@ -1180,13 +1202,22 @@ async function handleSignedIn(request, env, email, volunteer) {
 
   if (path === "/api/me/name" && method === "POST") {
     const consent = await standingConsent(env, volunteer);
-    if (!consent) return error(403, "Accept the terms first.");
+    if (!consent) return error(403, msg("Accept the terms first."));
     const name = cleanName(((await requestJson(request)) || {}).credit_name);
-    if (name === undefined) return error(400, "The name is too long (80 characters at most).");
+    if (name === undefined) return error(400, msg("The name is too long (80 characters at most)."));
     if (!(await stillTheirs(env, volunteer, email))) return moved();
     const updated = { ...consent, email, credit_name: name || null, name_changed_at: new Date().toISOString() };
     await writeJson(env, consentKey, updated);
     return json(updated);
+  }
+
+  // Needs no consent: whoever has not accepted the terms yet chooses the language to read them in.
+  if (path === "/api/me/language" && method === "POST") {
+    const { language } = (await requestJson(request)) || {};
+    if (!isOffered(language)) return error(400, msg("The site is not offered in this language."));
+    if (!(await stillTheirs(env, volunteer, email))) return moved();
+    await writeJson(env, seenKey(volunteer), { ...(await readJson(env, seenKey(volunteer))), language });
+    return json({ language });
   }
 
   if (path === "/api/me/export" && method === "GET") {
@@ -1242,10 +1273,10 @@ async function handleSignedIn(request, env, email, volunteer) {
   }
 
   if (path === "/api/recordings" && method === "POST") {
-    if (!consentCurrent(await standingConsent(env, volunteer))) return error(403, "Accept the terms before recording.");
+    if (!consentCurrent(await standingConsent(env, volunteer))) return error(403, msg("Accept the terms before recording."));
     const session = Number(((await requestJson(request)) || {}).session);
     const { sessions } = await loadScript(env);
-    if (!sessions.has(session)) return error(400, "No such session in the script.");
+    if (!sessions.has(session)) return error(400, msg("No such session in the script."));
     const open = (await recordingsOf(env, volunteer)).find((r) => r.session === session && r.status === "draft");
     if (open) return json(forVolunteer(open));
     const recording = {
@@ -1276,9 +1307,9 @@ async function handleSignedIn(request, env, email, volunteer) {
   const reference = /^\/api\/reference\/([^/]+)$/.exec(path);
   if (reference && method === "GET") {
     const { texts } = await loadScript(env);
-    if (!LINE_ID.test(reference[1]) || !texts.has(reference[1])) return error(404, "No such line in the script.");
+    if (!LINE_ID.test(reference[1]) || !texts.has(reference[1])) return error(404, msg("No such line in the script."));
     const object = await env.TAKES.get(`reference/${reference[1]}.wav`);
-    return object ? audio(object) : error(404, "No reference reading for this line yet.");
+    return object ? audio(object) : error(404, msg("No reference reading for this line yet."));
   }
 
   return error(404, "Not found.");
@@ -1307,8 +1338,8 @@ export async function removeOld(env, now = Date.now()) {
       if (!(await endInviteBefore(env, email, cutoff))) return 0;
       await endSessions(env, email);
       if (!volunteer) return 1;
-      // the month of a sign-in may be left of someone who signed in but never accepted the terms, and what
-      // tied their address to an identifier
+      // the month of a sign-in and a language may be left of someone who signed in but never accepted the terms,
+      // and what tied their address to an identifier
       const left = (await listAll(env, `volunteers/${volunteer}/`)).map((object) => object.key);
       if (left.length) await env.TAKES.delete(left);
       await untieIfUnused(env, email, volunteer);
@@ -1436,6 +1467,7 @@ async function finishErasure(env, marker, { key, now, since, stale, listedAs, ow
   const { volunteer } = marker;
   const consentKey = `volunteers/${volunteer}/consent.json`;
   const consent = await readJson(env, consentKey);
+  const language = await languageFor(env, volunteer, consent || marker.consent); // before it is deleted below
   // read here, not before the loop: an invitation made a moment ago counts
   let invite;
   for (const entry of await invitations(env)) {
@@ -1480,6 +1512,7 @@ async function finishErasure(env, marker, { key, now, since, stale, listedAs, ow
       recordings: null, // not known any more: an earlier try had begun
       credit_name: false,
       still_listed: stillListed,
+      language,
       // The second copy follows a record for a week after it was written. What is finished later than that,
       // or so close to it that the copy's next run may come too late, waits there a week more.
       copy_waits: now - since > site.backup_keep_days * DAY_MS - 25 * 3600 * 1000,
@@ -1571,8 +1604,7 @@ export async function removeInactive(env, now = Date.now()) {
         }
         // over already: a deletion ended it and has not got as far as removing it (finishErasures does)
         if (!isAfter(await erasureOf(env, volunteer), consent.accepted_at)) return;
-        const seenKey = `volunteers/${volunteer}/seen.json`;
-        const seen = (await readJson(env, seenKey)) || {};
+        const seen = (await readJson(env, seenKey(volunteer))) || {};
         // the last sign of life: the end of the month of the last sign-in, or the consent
         const last = Math.max(seen.month ? monthEnd(seen.month) : 0, Date.parse(consent.accepted_at) || 0);
         if (last >= cutoff) return;
@@ -1585,8 +1617,9 @@ export async function removeInactive(env, now = Date.now()) {
           const eraseOn = new Date(now + wait).toISOString();
           await env.sendMail(inactivityMail(consent.email, {
             since: seen.month || consent.accepted_at.slice(0, 7), eraseOn, canSignIn: await isInvited(env, consent.email),
+            language: await languageFor(env, volunteer, consent),
           }));
-          await writeJson(env, seenKey, { ...seen, warned_at: new Date(now).toISOString() });
+          await writeJson(env, seenKey(volunteer), { ...seen, warned_at: new Date(now).toISOString() });
           done.warned += 1;
         } else if (warnedFor >= wait) {
           const erased = await eraseVolunteer(env, consent.email, { now: new Date(now), reason: "inactive", volunteer });
@@ -1664,9 +1697,10 @@ export async function removeUnused(env, now = Date.now()) {
       if (since === null || since > monthsBefore(now, months)) return;
       const to = await addressOf(env, volunteer, consent);
       if (!warningRuns(noted.warned_at, now)) {
-        if (warningRuns((await readJson(env, `volunteers/${volunteer}/seen.json`))?.warned_at, now)) return;
+        if (warningRuns((await readJson(env, seenKey(volunteer)))?.warned_at, now)) return;
         await env.sendMail(unusedMail(to, {
           since: new Date(since).toISOString(), eraseOn: new Date(now + wait).toISOString(), canSignIn,
+          language: await languageFor(env, volunteer, consent),
         }));
         await writeJson(env, unusedKey(volunteer), { ...noted, warned_at: new Date(now).toISOString() });
         done.warned += 1;
@@ -1749,7 +1783,7 @@ export default {
         : await handleApi(request, env);
     } catch (err) {
       console.error(err);
-      response = error(500, "Something went wrong on the server. Please try again.");
+      response = error(500, msg("Something went wrong on the server. Please try again."));
     }
     response = new Response(response.body, response);
     response.headers.set("Strict-Transport-Security", HSTS);

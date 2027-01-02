@@ -13,11 +13,11 @@
 //   volunteers/<volunteer>/model-tests/<test>/
 //     invited.json                         the tool: {test, series, model_sha256, opened_at}
 //     heard.json                           the site: {at, model_sha256}, the first audio this person got
-//     answers/<stamp>.json                 the site: {answer: "yes" | "no" | "taken_back", at, model_sha256, wording,
-//                                          keep: true | null}; the newest counts. unanswered: true, with the answer
-//                                          "no" and keep, for someone who did not answer in time and then said that we
-//                                          can use their recordings again: that is what the wording and the page say,
-//                                          never "you said no"
+//     answers/<stamp>.json                 the site: {answer: "yes" | "no" | "taken_back", at, model_sha256, language,
+//                                          wording: in that language, keep: true | null}; the newest counts.
+//                                          unanswered: true, with the answer "no" and keep, for someone who did not
+//                                          answer in time and then said that we can use their recordings
+//                                          again: that is what the wording and the page say, never "you said no"
 //     mails.json                           the site's daily step: {opened_at, reminders: [{day, at}], closes_at,
 //                                          days_added, silence_told_at, time_over_at, closed_at, told_at,
 //                                          published_told_at, take_down_told_at}. Two things do not wait for that step: closed_at when an
@@ -55,25 +55,29 @@
 //
 // API, for whoever is signed in (worker.js passes these on to handleModelTests):
 //   GET  /api/model-tests                  the tests this person was invited to, newest first, with what they can do;
-//                                          and paused: {test}, when their recordings are, or null
+//                                          and paused: {test}, when their recordings are, or null. The wording is
+//                                          in the language of ?language=
 //   POST /api/model-tests/<test>/read      {text}: the model reads it (a WAV file)
-//   POST /api/model-tests/<test>/answer    {answer: "yes" | "no" | "taken_back", keep}; e-mails a receipt.
-//                                          {answer: null, keep: true} ends a pause that began with this test
+//   POST /api/model-tests/<test>/answer    {answer: "yes" | "no" | "taken_back", keep, language: the one it was
+//                                          shown in, wording_id: the id that came with the wording}; e-mails a receipt. {answer: null, keep: true} ends a
+//                                          pause that began with this test
 // All need a consent that stands, not the current terms. Nothing says who else is in a test, how many, or what they
 // answered. What is typed and the audio are never stored nor logged.
 
+import { msg } from "../public/lib/i18n.js";
 import {
-  addressOf, answersKept, endOf, error, forEach, formOf, invitationEnded, json, newestAnswer, pauseOf, ranOut, sendAnswerReceipt,
-  standingConsent, storeAnswer, testsOf, validName,
+  OUT_OF_DATE, addressOf, answersKept, endOf, error, forEach, formOf, invitationEnded, json, languageSent, newestAnswer, pauseOf, ranOut,
+  sendAnswerReceipt, standingConsent, storeAnswer, testsOf, validName,
 } from "./answers.js";
 import { later, oneAtATime } from "./background.js";
 import { oneMonthAfter } from "./consent.js";
 import { erasureOf, isAfter } from "./erasures.js";
 import { isInvited, listed } from "./invites.js";
+import { languageFor, languageOf, textsIn, wordingId } from "./languages.js";
 import { tellAdmins } from "./mail.js";
 import {
-  KEEP, PAUSED, TEST_ANSWERS, TEST_INTRO, TEST_UNANSWERED, USE_AGAIN, faultNotice, silentNotice, takeDownNotice, testClosedMail,
-  testOpenMail, testPublishedMail, testReceipt, testReminderMail, useAgainReceipt,
+  TEST_ANSWERS, faultNotice, silentNotice, takeDownNotice, testClosedMail, testOpenMail, testPublishedMail, testReceipt, testReminderMail,
+  testWording, useAgainReceipt,
 } from "./model-test-mails.js";
 import { listAll, readJson, writePadded } from "./storage.js";
 import { isReplaced, leftOut } from "./trainings.js";
@@ -309,16 +313,16 @@ export async function endTestsOf(env, volunteer, now = Date.now()) {
 
 // ---- Listening ----
 
-const NO_TEST = [404, "There is no such model test."];
-const ENDED = [409, "This model can no longer be heard, and no yes is needed any more. We will write to you about it."];
+const NO_TEST = [404, msg("There is no such model test.")];
+const ENDED = [409, msg("This model can no longer be heard, and no yes is needed any more. We will write to you about it.")];
 const OVER = {
   stopped: ENDED,
-  not_published: [409, "This test is over. This model will not be published."],
-  published: [409, "This test is over. This model was published."],
-  withdrawn: [409, "This test is over. We no longer offer this model."],
+  not_published: [409, msg("This test is over. This model will not be published.")],
+  published: [409, msg("This test is over. This model was published.")],
+  withdrawn: [409, msg("This test is over. We no longer offer this model.")],
 };
-const UNCLEAR = [503, "This model cannot be heard at the moment, because something is wrong with its test. Your computer is fine. "
-  + "Please write to us."];
+const UNCLEAR = [503, msg("This model cannot be heard at the moment, because something is wrong with its test. Your computer is fine. "
+  + "Please write to us.")];
 
 // {test, person, state} for someone who asks for a test, or {refusal: [status, message]}.
 async function find(env, volunteer, id) {
@@ -386,17 +390,19 @@ async function readSentence(env, { volunteer }, id, form, now) {
 // ---- Answering ----
 
 // Ends the pause of someone's recordings: they say that we can use them again. Stored as an answer in the test they were
-// silent in, with what happened. It is no yes to its model, and that test need not be there any more. In the
-// volunteer's turn. Returns {refusal: [status, message]}, or {}.
-async function recordUseAgain(env, { volunteer, email }, id, now) {
+// silent in, with what happened. It is no yes to its model, and that test need not be there any more. language: the one
+// it was shown in. In the volunteer's turn. Returns {refusal: [status, message]}, or {}.
+async function recordUseAgain(env, { volunteer, email }, id, language, now) {
   if (!validName(id) || !(await standingConsent(env, volunteer))) return { refusal: NO_TEST };
   const { paused } = await standingOf(env, volunteer);
-  if (!paused?.tests.includes(id)) return { refusal: [409, "There is nothing to change: your recordings are not paused because of this test."] };
+  if (!paused?.tests.includes(id)) return { refusal: [409, msg("There is nothing to change: your recordings are not paused because of this test.")] };
+  const { paused: told, unanswered, useAgain } = testWording(language);
   // later than the silence, also when the clock was set back: only then does it end the pause
   const record = await storeAnswer(env, `${placeOf(volunteer, id)}answers/`, { at: iso(paused.last) }, {
     answer: "no",
     model_sha256: (await readJson(env, `model-tests/${id}.json`))?.model_sha256 ?? null,
-    wording: { told: PAUSED, answer: TEST_UNANSWERED, keep: USE_AGAIN },
+    language,
+    wording: { told, answer: unanswered, keep: useAgain },
     keep: true,
     unanswered: true,
   }, now);
@@ -407,7 +413,8 @@ async function recordUseAgain(env, { volunteer, email }, id, now) {
 // Stores an answer of a volunteer and e-mails the receipt to `email`. In the volunteer's turn. Returns
 // {refusal: [status, message]}, or {entry, person, isNew}, and for a new answer {record, receipt}. Also for admin.js:
 // someone who cannot sign in any more can take back a yes by writing to us; it sends the receipt itself (send: false).
-export async function recordAnswer(env, { volunteer, email }, id, form, now = Date.now(), { send = true } = {}) {
+// language: the one the answer was shown in; without it (admin.js), the one of the account.
+export async function recordAnswer(env, { volunteer, email }, id, form, now = Date.now(), { send = true, language = null } = {}) {
   const found = await find(env, volunteer, id);
   if (found.refusal) return found;
   const { test, person, state } = found;
@@ -425,8 +432,8 @@ export async function recordAnswer(env, { volunteer, email }, id, form, now = Da
     if (OVER[state]) return { refusal: OVER[state] };
     if (!clear) return { refusal: UNCLEAR };
     if (saidOf(person, test) === "yes") return same;
-    if (timeOver(person, now)) return { refusal: [409, "Your time to say yes is over. This model will not be published."] };
-    if (!hasHeard(person, test)) return { refusal: [409, "Listen to the model first: you can say yes once you have heard it."] };
+    if (timeOver(person, now)) return { refusal: [409, msg("Your time to say yes is over. This model will not be published.")] };
+    if (!hasHeard(person, test)) return { refusal: [409, msg("Listen to the model first: you can say yes once you have heard it.")] };
   } else if (newest && newest.answer !== "yes") {
     // They had not said yes already. New can only be the choice to keep the recordings, which stays once it is made.
     if (!keep || newest.keep === true) return same;
@@ -435,14 +442,17 @@ export async function recordAnswer(env, { volunteer, email }, id, form, now = Da
     // A yes ends, also of a test that is over: a published model must then go. After the publication a no is that too.
     if (["published", "withdrawn"].includes(state)) answer = "taken_back";
   } else {
-    if (answer === "taken_back") return { refusal: [409, "There is no yes of yours to take back."] };
+    if (answer === "taken_back") return { refusal: [409, msg("There is no yes of yours to take back.")] };
     if (state !== "open" && state !== "stopped") return { refusal: OVER[state] };
   }
 
+  const shownIn = language || await languageFor(env, volunteer, person.consent);
+  const wording = testWording(shownIn);
   const record = await storeAnswer(env, `${placeOf(volunteer, id)}answers/`, newest, {
     answer,
     model_sha256: test.model_sha256,
-    wording: { told: TEST_INTRO, answer: TEST_ANSWERS[answer], ...(keep ? { keep: KEEP } : {}) },
+    language: shownIn,
+    wording: { told: wording.told, answer: wording.answers[answer], ...(keep ? { keep: wording.keep } : {}) },
     keep,
   }, now);
   person.answers.push(record);
@@ -474,10 +484,12 @@ async function tellOfTakeDown(env, id, person, note, now) {
 export async function handleModelTests(request, env, who, rest, now = Date.now()) {
   if (rest === "") {
     if (request.method !== "GET") return error(405, "Method not allowed.");
+    const language = languageOf(request);
+    const wording = testWording(language);
     return json({
       ...await modelTestsOf(env, who.volunteer, now),
-      wording: { told: TEST_INTRO, answers: TEST_ANSWERS, keep: KEEP, paused: PAUSED },
-      voice_not_available: NOT_AVAILABLE[1],
+      wording: { ...wording, id: wordingId(wording) },
+      voice_not_available: textsIn(language).of(NOT_AVAILABLE[1]),
       max_text: MAX_TEXT,
     });
   }
@@ -486,11 +498,16 @@ export async function handleModelTests(request, env, who, rest, now = Date.now()
   if (request.method !== "POST") return error(405, "Method not allowed.");
   const form = await formOf(request);
   if (what === "read") return readSentence(env, who, id, form, now);
+  const language = languageSent(form);
+  if (!language) return error(...OUT_OF_DATE);
+  // Whatever allows something needs the words as they are now. A no and a yes taken back never wait for a reload.
+  const allows = form.answer === "yes" || form.keep === true;
+  if (allows && form.wording_id !== undefined && form.wording_id !== wordingId(testWording(language))) return error(...OUT_OF_DATE);
   if (form.answer === null && form.keep === true) {
-    const { refusal } = await recordUseAgain(env, who, id, now);
+    const { refusal } = await recordUseAgain(env, who, id, language, now);
     return refusal ? error(...refusal) : json({ paused: null }, 201);
   }
-  const done = await recordAnswer(env, who, id, form, now);
+  const done = await recordAnswer(env, who, id, form, now, { language });
   if (done.refusal) return error(...done.refusal);
   return json(await view(env, done.entry, done.person, now, await standingOf(env, who.volunteer)), done.isNew ? 201 : 200);
 }
@@ -557,6 +574,7 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
       if (newest?.answer === "yes" && person.mails?.opened_at && !person.mails.published_told_at && !person.ended) {
         await env.sendMail(testPublishedMail(await addressOf(env, person.volunteer, person.consent), {
           askedAt: person.mails.opened_at, publishedAt: published.at,
+          language: await languageFor(env, person.volunteer, person.consent),
         }));
         await note({ published_told_at: iso(now) });
         done.published += 1;
@@ -626,6 +644,7 @@ async function lookAfter(env, entry, { now, voice, trouble, done }) {
         leftOut: await standing.leftOut(test.series),
         paused: standing.paused !== null,
         replaced: await isReplaced(env, test.series, now),
+        language: await languageFor(env, person.volunteer, person.consent),
       }));
       await note({ told_at: iso(now) });
       done.closed += 1;
@@ -643,10 +662,11 @@ async function keepTime(env, person, { note, answered, state, trouble, quiet, no
     if (await isInvited(env, address)) return address;
     throw Object.assign(new Error("invited"), { code: "someone in a model test can no longer sign in, so their yes cannot come" });
   };
+  const language = () => languageFor(env, person.volunteer, person.consent);
   if (!mails?.opened_at) {
     if (state !== "ready" || quiet) return;
     const closes = iso(now + WHOLE_MS);
-    await env.sendMail(testOpenMail(await to(), { closesAt: closes }));
+    await env.sendMail(testOpenMail(await to(), { closesAt: closes, language: await language() }));
     await note({ opened_at: iso(now), reminders: [], closes_at: closes });
     done.asked += 1;
     return;
@@ -669,7 +689,7 @@ async function keepTime(env, person, { note, answered, state, trouble, quiet, no
     // the time first: if the e-mail does not leave today, their days do not end meanwhile
     if (closes !== Date.parse(person.mails.closes_at)) await note({ closes_at: iso(closes) });
     if (quiet) return;
-    await env.sendMail(testReminderMail(await to(), { closesAt: iso(closes) }));
+    await env.sendMail(testReminderMail(await to(), { closesAt: iso(closes), language: await language() }));
     await note({ reminders: [...reminders, { day, at: iso(now) }] });
     done.reminded += 1;
   } else if (closes <= now) {
