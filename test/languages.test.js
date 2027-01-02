@@ -26,6 +26,9 @@ test("the English of each text is found where it stands, also when it is written
   const found = textsOfScript('const a = t("One " + "whole\\u00a0text with {x}.", { x });\n// t("not this")\nb(t.n("{count} line",\n  "{count} lines", n), msg(\'say "no"\'));', "x.js");
   assert.deepEqual(found, [{ key: "One whole\u00a0text with {x}.", where: "x.js:1" }, { key: "{count} lines", one: "{count} line", where: "x.js:3" },
     { key: 'say "no"', where: "x.js:4" }]);
+  // the same text in single quotes, whatever is escaped in it
+  const [single] = textsOfScript(String.raw`t('It\'s \"so\" \\ "so"\u00a0too')`, "x.js");
+  assert.equal(single.key, 'It\'s "so" \\ "so"\u00a0too');
   assert.throws(() => textsOfScript("t(name)", "x.js"), /x\.js:1/);
   assert.throws(() => textsOfScript('t("a" + name)', "x.js"), /x\.js:1/);
   assert.deepEqual(textsOfPage('<p data-t>Two\n   <b>bold</b> <a href="terms.html">links</a></p><input data-t-label aria-label="Name">', "x.html").map(({ key }) => key),

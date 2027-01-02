@@ -24,6 +24,9 @@ const names = (folder, end) => readdirSync(new URL(`../${folder}/`, import.meta.
 const CALL = /(?<![\w$.])(?:t|msg)(\.n)?\(\s*/g;
 const LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/y;
 
+// One escape or " of a text in single quotes, as it is written in double quotes.
+const inDoubleQuotes = (found) => ({ "\\'": "'", '"': '\\"' })[found] ?? found;
+
 // The string that starts at `at`, also one written in parts with +: {value, end}, or null when there is none.
 function literalAt(source, at) {
   let value = "";
@@ -32,7 +35,7 @@ function literalAt(source, at) {
     const found = LITERAL.exec(source);
     if (!found) return null;
     const [quoted] = found;
-    value += quoted[0] === '"' ? JSON.parse(quoted) : JSON.parse(`"${quoted.slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"')}"`);
+    value += quoted[0] === '"' ? JSON.parse(quoted) : JSON.parse(`"${quoted.slice(1, -1).replace(/\\.|"/g, inDoubleQuotes)}"`);
     end += quoted.length;
     const plus = /\s*\+\s*/y;
     plus.lastIndex = end;
@@ -151,11 +154,13 @@ const quotedIn = (text) => [...text.matchAll(QUOTED)].map(([, quoted, slanted]) 
 export const labelsMissing = (english, given, messages) => quotedIn(english).filter((label) => messages[label]
   && !quotedIn(given).some((quoted) => quoted === messages[label]));
 
+// What is found outside the comments of a page.
+const outside = (html, wanted) => sorted([...html.matchAll(new RegExp(`<!--.*?-->|(${wanted.source})`, "gs"))].filter(([, found]) => found));
 const shape = (html) => ({
-  tags: sorted(html.replace(/<!--.*?-->/gs, "").matchAll(/<\/?[a-z][a-z0-9]*/g)),
-  values: sorted(html.replace(/<!--.*?-->/gs, "").matchAll(/\{\{\w+\}\}/g)),
+  tags: outside(html, /<\/?[a-z][a-z0-9]*/),
+  values: outside(html, /\{\{\w+\}\}/),
   links: sorted(html.matchAll(/(?:href|src)="[^"]*"/g)),
-  numbers: sorted(html.replace(/<!--.*?-->/gs, "").replace(/\{\{\w+\}\}/g, "").matchAll(/\bart\. \d+(?:\(\d+\))*(?:\([a-z]\))?/g)),
+  numbers: outside(html, /\bart\. \d+(?:\(\d+\))*(?:\([a-z]\))?/),
 });
 
 export const checksumOf = (text) => createHash("sha256").update(text).digest("hex");
