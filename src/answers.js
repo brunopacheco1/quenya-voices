@@ -5,9 +5,11 @@
 // storing what people said, the receipts, and whether someone's recordings are paused. An answer or a choice is always
 // a new object, and never overwritten.
 
+import { errorOf, msg } from "../public/lib/i18n.js";
 import { volunteerOf } from "./addresses.js";
 import { later, withRetries } from "./background.js";
 import { erasureOf, isAfter } from "./erasures.js";
+import { isOffered } from "./languages.js";
 import { listAll, readJson, writePadded } from "./storage.js";
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
@@ -23,7 +25,8 @@ export function json(body, status = 200) {
   });
 }
 
-export const error = (status, message, extra = {}) => json({ error: message, ...extra }, status);
+// message: a text, or msg() with values. The page translates it.
+export const error = (status, message, extra = {}) => json({ ...errorOf(message), ...extra }, status);
 
 export async function formOf(request) {
   try {
@@ -32,6 +35,13 @@ export async function formOf(request) {
     return {};
   }
 }
+
+// The language of the page that sent an answer or a choice: what is stored has the words that were shown. A form without
+// one is from a page in English. null when the site does not offer that language: then it is refused with OUT_OF_DATE.
+export function languageSent({ language = "en" }) {
+  return isOffered(language) ? language : null;
+}
+export const OUT_OF_DATE = [409, msg("This page is out of date. Reload it, then try again.")];
 
 // The consent of a volunteer as it stands, or null: the same rule as standingConsent in worker.js.
 export async function standingConsent(env, volunteer) {

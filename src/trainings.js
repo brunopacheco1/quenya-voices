@@ -10,8 +10,8 @@
 //   trainings/<series>.json                               the tool: {series, opened_at, starts_at}, and ended_at once
 //                                                         another series was announced. Nothing of the series is
 //                                                         trained before starts_at
-//   volunteers/<volunteer>/trainings/<series>/<stamp>.json   the site: {choice: "out" | "in", at, wording}; the
-//                                                         newest counts
+//   volunteers/<volunteer>/trainings/<series>/<stamp>.json   the site: {choice: "out" | "in", at, language,
+//                                                         wording: in that language}; the newest counts
 //   volunteers/<volunteer>/trainings/<series>/mails.json  the site's daily step: {notified_at}
 // What is stored for a person is filled up to one size, so that the size does not show the choice (writePadded).
 //
@@ -25,18 +25,21 @@
 // a model test is open.
 //
 // API, for whoever is signed in (worker.js passes these on to handleTrainings):
-//   GET  /api/trainings            the series this person got a notice of, in a list, while it can still matter
-//   POST /api/trainings/<series>   {choice: "out" | "in"}; e-mails a receipt
+//   GET  /api/trainings            the series this person got a notice of, in a list, while it can still matter; the
+//                                  wording in the language of ?language=
+//   POST /api/trainings/<series>   {choice: "out" | "in", language: the one it was shown in}; e-mails a receipt
 // Both need a consent that stands (standingConsent), not the current terms.
 
+import { msg } from "../public/lib/i18n.js";
 import {
-  addressOf, answersKept, endOf, error, forEach, formOf, invitationEnded, json, newestAnswer, pauseOf, sendAnswerReceipt, standingConsent,
-  storeAnswer, testsOf, validName,
+  OUT_OF_DATE, addressOf, answersKept, endOf, error, forEach, formOf, invitationEnded, json, languageSent, newestAnswer, pauseOf,
+  sendAnswerReceipt, standingConsent, storeAnswer, testsOf, validName,
 } from "./answers.js";
 import { oneAtATime } from "./background.js";
 import { erasureOf, isAfter } from "./erasures.js";
 import { isInvited } from "./invites.js";
-import { TRAINING_CHOICES, TRAINING_NONE, TRAINING_NOTICE, trainingNotice, trainingReceipt } from "./model-test-mails.js";
+import { languageFor, languageOf } from "./languages.js";
+import { TRAINING_CHOICES, trainingNotice, trainingReceipt, trainingWording } from "./model-test-mails.js";
 import { listAll, readJson, writePadded } from "./storage.js";
 import site from "../site.json" with { type: "json" };
 
@@ -144,34 +147,38 @@ async function trainingsOf(env, volunteer, now) {
   }).map((training) => view(training, standing, now));
 }
 
-// Stores a choice about a series. In the volunteer's turn. Returns {refusal: [status, message]}, or {isNew, shown: the
-// series as the person sees it now}, and for a new choice {receipt}, which the caller sends.
-async function recordChoice(env, { volunteer, email }, series, form, now) {
+// Stores a choice about a series. In the volunteer's turn. language: the one it was shown in; without it, the one of
+// the account. Returns {refusal: [status, message]}, or {isNew, shown: the series as the person sees it now}, and for a
+// new choice {receipt}, which the caller sends.
+async function recordChoice(env, { volunteer, email }, series, form, now, { language = null } = {}) {
   const refuse = (status, message) => ({ refusal: [status, message] });
   const { trainings } = await allTrainings(env, now);
   const training = trainings.find((one) => one.series === series);
-  if (!training) return refuse(404, "There is no such series of trainings.");
+  if (!training) return refuse(404, msg("There is no such series of trainings."));
   // a page that was open since before: whoever leaves must not believe that they left the new one
   if (!lastOf(trainings).includes(training)) {
-    return refuse(409, "This series of trainings is over, because we planned a newer one. This choice would not count for the newer one. If "
-      + "that one may use your recordings, we e-mail you before it starts, and you can leave it then.");
+    return refuse(409, msg("This series of trainings is over, because we planned a newer one. This choice would not count for the newer one. If "
+      + "that one may use your recordings, we e-mail you before it starts, and you can leave it then."));
   }
   const { choice } = form;
   if (typeof choice !== "string" || !Object.hasOwn(TRAINING_CHOICES, choice)) return refuse(400, "Say whether to leave your recordings out.");
-  if (!(await standingConsent(env, volunteer))) return refuse(403, "Accept the terms first.");
+  const consent = await standingConsent(env, volunteer);
+  if (!consent) return refuse(403, msg("Accept the terms first."));
   const standing = await standingOf(env, volunteer);
   const before = view(training, standing, now);
   // the same choice again (a second click): nothing new to store or to confirm
   if (before.left_out === (choice === "out")) return { isNew: false, shown: before };
   if (choice === "in" && !before.can.undo) {
     return refuse(409, before.started
-      ? "This series of trainings could start already, so you can no longer undo this. Before the next series we e-mail you again."
-      : standing.paused ? "Your recordings are not used at the moment. First say that we can use them again."
-        : "This cannot be undone here, so your recordings are left out of this series. Please write to us.");
+      ? msg("This series of trainings could start already, so you can no longer undo this. Before the next series we e-mail you again.")
+      : standing.paused ? msg("Your recordings are not used at the moment. First say that we can use them again.")
+        : msg("This cannot be undone here, so your recordings are left out of this series. Please write to us."));
   }
   const last = choiceOf(standing.kept, series, training, standing.erasure);
+  const shownIn = language || await languageFor(env, volunteer, consent);
+  const { told, choices } = trainingWording(shownIn);
   const record = await storeAnswer(env, prefixOf(volunteer, series), last, {
-    choice, wording: { told: TRAINING_NOTICE, choice: TRAINING_CHOICES[choice] },
+    choice, language: shownIn, wording: { told, choice: choices[choice] },
   }, now);
   const shown = view(training, await standingOf(env, volunteer), now);
   return { isNew: true, shown, receipt: trainingReceipt(email, record, { undoUntil: shown.can.undo ? training.starts_at : null }) };
@@ -185,7 +192,8 @@ export async function seriesToLeave(env, volunteer, now = Date.now()) {
 }
 
 // Leaves someone's recordings out of a series, as they can do it themselves on the site: for admin.js, when they ask by
-// e-mail. In the volunteer's turn. Returns what recordChoice gives: the caller sends the receipt.
+// e-mail. In the language of their account, and in the volunteer's turn. Returns what recordChoice gives: the caller sends
+// the receipt.
 export async function leaveOut(env, who, series, now = Date.now()) {
   if ((await publishedSeries(env)).includes(series)) {
     return { refusal: [409, "This series of trainings is over, because a model of it was published."] };
@@ -197,11 +205,15 @@ export async function leaveOut(env, who, series, now = Date.now()) {
 // after /api/trainings. A POST must run in the volunteer's turn (handleApi in worker.js does that).
 export async function handleTrainings(request, env, who, rest, now = Date.now()) {
   if (rest === "" && request.method === "GET") {
-    return json({ trainings: await trainingsOf(env, who.volunteer, now), wording: { told: TRAINING_NOTICE, none: TRAINING_NONE } });
+    const { told, none } = trainingWording(languageOf(request));
+    return json({ trainings: await trainingsOf(env, who.volunteer, now), wording: { told, none } });
   }
   const series = /^\/([^/]+)$/.exec(rest)?.[1];
   if (series && request.method === "POST") {
-    const done = await recordChoice(env, who, series, await formOf(request), now);
+    const form = await formOf(request);
+    const language = languageSent(form);
+    if (!language) return error(...OUT_OF_DATE);
+    const done = await recordChoice(env, who, series, form, now, { language });
     if (done.refusal) return error(...done.refusal);
     if (done.isNew) sendAnswerReceipt(env, who.volunteer, done.receipt);
     return json(done.shown, done.isNew ? 201 : 200);
@@ -242,7 +254,8 @@ export async function sendTrainingMails(env, now = Date.now()) {
       if (pauseOf(tests) || tests.some((test) => isSilentSoFar(test, now))) return;
       const to = await addressOf(env, volunteer, consent);
       if (!(await isInvited(env, to))) return; // cannot sign in
-      await env.sendMail(trainingNotice(to, { startsAt: training.starts_at, needsTerms: needsTerms(consent) }));
+      const language = await languageFor(env, volunteer, consent);
+      await env.sendMail(trainingNotice(to, { startsAt: training.starts_at, needsTerms: needsTerms(consent), language }));
       await writePadded(env, `${prefixOf(volunteer, training.series)}mails.json`, { notified_at: new Date(now).toISOString() });
       done.notified += 1;
     })));

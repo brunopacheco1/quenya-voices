@@ -67,6 +67,7 @@ import { recordAnswer, refusedAt } from "./src/model-tests.js";
 import { bucketFromEnvironment } from "./src/storage.js";
 import { leaveOut, seriesToLeave } from "./src/trainings.js";
 import { changeAddress, eraseVolunteer, exportVolunteer, findVolunteer, noteKept, tieOldAccounts } from "./src/worker.js";
+import { LANGUAGES, errorOf } from "./public/lib/i18n.js";
 
 const USAGE = "usage: admin.js show | export <folder> | erase --yes [--no-receipt] | keep "
   + "| take-back [<test> --yes [--no-receipt]] | leave-out [<series>] [--yes [--no-receipt]] | address --yes   (each asks for the e-mail address)";
@@ -86,10 +87,12 @@ function checkUsage(command, rest) {
   if (unknown) throw new Error(`${command} has no option ${unknown}.\n${USAGE}`);
 }
 
+// With the language of the account: whoever answers the person by hand can write in it.
 const summary = (data) => `${data.consent ? `accepted the terms on ${data.consent.accepted_at}` : "never accepted the terms"}; `
   + `${data.invited_at ? `invited on ${data.invited_at}` : "no dated invitation"}; `
   + `${data.recordings.length} recordings with ${data.recordings.reduce((n, r) => n + r.takes.length, 0)} takes `
   + `(${data.recordings.map((r) => r.status).join(", ") || "none"}); ${data.sign_ins.length} open sign-ins; `
+  + `${data.language ? `uses the site in ${LANGUAGES[data.language]?.name || data.language}` : "no language kept"}; `
   + `${data.trainings.reduce((n, one) => n + one.choices.length, 0)} choices about trainings, `
   + `${data.model_tests.reduce((n, one) => n + one.answers.length, 0)} answers about models`;
 
@@ -160,7 +163,7 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
     if (!volunteer) return `${email}: nothing was changed. There is no account with this address.`;
     const done = await oneAtATime(`volunteer:${volunteer}`, () => (
       recordAnswer(env, { volunteer, email }, name, { answer: "taken_back" }, Date.now(), { send: false })));
-    if (done.refusal) return `${email}: nothing was changed. ${done.refusal[1]}`;
+    if (done.refusal) return `${email}: nothing was changed. ${errorOf(done.refusal[1]).error}`;
     if (!done.isNew) return `${email}: nothing was changed. Their newest answer in the model test ${name} is not a yes.`;
     await idle(); // the notice to the admins
     const { published, closed } = done.entry;
@@ -189,7 +192,7 @@ export async function run(env, [command, address, ...rest], { to } = {}) {
           : `The series ${name} is over, or there is none of that name.`}`;
     }
     const done = await oneAtATime(`volunteer:${volunteer}`, () => leaveOut(env, { volunteer, email }, name));
-    if (done.refusal) return `${email}: nothing was changed. ${done.refusal[1]}`;
+    if (done.refusal) return `${email}: nothing was changed. ${errorOf(done.refusal[1]).error}`;
     if (!done.isNew) return `${email}: nothing was changed. Their recordings are left out of the series ${name} already.`;
     return withReceipt(env, rest, `${email}: their recordings are left out of the series ${name}. No training of it that is prepared from `
       + "now on uses them; one that had already fetched them may still finish. This is for that series only: before the next one "

@@ -6,7 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { afterNoTexts, askText, notRefusedTexts, stateText, trainingText, waitingTests } from "../public/model-test.js";
+import { use } from "../public/lib/i18n.js";
+import { afterNoTexts, askText, menuLabel, notRefusedTexts, stateText, trainingText, waitingTests } from "../public/model-test.js";
 
 const open = { state: "open", closes_at: "2027-02-03", time_over: false, answer: null, can: { listen: true } };
 const text = (over) => stateText({ ...open, ...over }, (time) => `<${time}>`);
@@ -79,4 +80,35 @@ test("where a series of trainings stands: nothing to do, left, left and undone n
   assert.match(text({ left_out: true }), /cannot read the choice.*left out/);
   assert.match(text({ paused: true }), /At the moment no training uses your recordings/);
   assert.doesNotMatch(text({ paused: true }), /may use/);
+});
+
+test("the same texts in another language, with the values where that language puts them; what is not translated stays English", () => {
+  const paused = "At the moment no training uses your recordings, because you did not answer in time in a model test. You can tell us that we "
+    + "can use them again.";
+  const when = (time) => `<${time.slice(0, 10)}>`;
+  const tests = (count) => Array.from({ length: count }, () => ({ ...open, can: { listen: true, no: true } }));
+  const training = { starts_at: "2027-01-18", started: false, left_out: false, chosen_at: null, paused: true, can: { leave: true, undo: false } };
+  const english = menuLabel(true);
+  use("pt", {
+    "You can answer until {time}, your local time. No answer counts as no.": "Até {time} (estado).",
+    "We need your answer about {count} models. We need the first one by {time}, your local time.": "Até {time}: {count} modelos.",
+    "Model test (answer needed)": "Teste (menu)",
+    "We keep your recordings.": "Gravações (depois do não).",
+    "A new series of trainings starts on {time}, your local time, at the earliest.": "Série em {time}.",
+    [paused]: "Pausa.",
+  });
+  try {
+    assert.equal(stateText(open, when), "Até <2027-02-03> (estado).");
+    assert.equal(askText(tests(2), when), "Até <2027-02-03>: 2 modelos.");
+    assert.equal(menuLabel(true), "Teste (menu)");
+    assert.equal(menuLabel(false), "Model test");
+    assert.deepEqual(afterNoTexts({ can: { keep: false }, keep: false, paused: true }),
+      ["Gravações (depois do não).", "If we repeat the training of this model, we do not use them.", "Pausa."]);
+    assert.deepEqual(notRefusedTexts({ paused: true }), ["Pausa."]);
+    assert.equal(trainingText(training, when), "Série em <2027-01-18>. Pausa.");
+  } finally {
+    use("en", {});
+  }
+  assert.equal(menuLabel(true), english);
+  assert.deepEqual(notRefusedTexts({ paused: true }), [paused]);
 });

@@ -20,6 +20,7 @@ import { addressKey, volunteerId, volunteerOf } from "../src/addresses.js";
 import { idle } from "../src/background.js";
 import { addressChangedMail, addressLeftMail, consentRecord, receiptMail } from "../src/consent.js";
 import { changeInvite } from "../src/invites.js";
+import { OFFERED } from "../src/languages.js";
 import { Encrypted, FileBucket, importKey, pseudonym } from "../src/storage.js";
 import site from "../site.json" with { type: "json" };
 const site_ = site;
@@ -169,7 +170,8 @@ test("the address of an account is changed without moving or renaming anything i
   env.mails.length = 0;
 
   const changed = await changeAddress(env, " Ana@Example.org ", "Ana@New.example");
-  assert.deepEqual(changed, { volunteer: ana.volunteer, accepted_at: ana.consent.accepted_at, invited: true, was_invited: true, still_listed: false });
+  assert.deepEqual(changed, { volunteer: ana.volunteer, accepted_at: ana.consent.accepted_at, invited: true, was_invited: true, still_listed: false,
+    language: "en" });
   assert.deepEqual(await hers(), before, "no object of hers was moved, renamed, added or deleted");
   assert.deepEqual(new Uint8Array((await env.TAKES.get(takeKey)).body), audio);
   assert.equal(await volunteerOf(env, "ana@new.example"), ana.volunteer);
@@ -681,7 +683,7 @@ test("on a new site the first start has nothing to tie", async (t) => {
 });
 
 test("admin.js address: shows first, changes with --yes, and tells both addresses", async (t) => {
-  const { env, signIn, me, join } = await setup(t);
+  const { env, call, signIn, me, join } = await setup(t);
   const { me: ana } = await join("ana@example.org");
   await assert.rejects(run(env, ["address", "ana@example.org", "--yes"]), /usage/, "the new address is asked for too");
   await assert.rejects(run(env, ["address", "ana@example.org", "--yes"], { to: "not an address" }), /usage/);
@@ -709,6 +711,16 @@ test("admin.js address: shows first, changes with --yes, and tells both addresse
   ]) assert.ok(toOld.text.includes(part), `the old address is told: ${part}`);
   assert.doesNotMatch(toOld.text, /new\.example/, "the old address is not told the new one");
   assert.doesNotMatch(toNew.text, /ana@example\.org/, "nor the new one the old");
+
+  // both e-mails are in the language of the account
+  for (const language of OFFERED) {
+    const cookie = await signIn("ana@new.example");
+    assert.equal((await call("/api/me/language", { json: { language }, cookie })).status, 200);
+    const changed = await changeAddress(env, "ana@new.example", "ana@example.org");
+    assert.equal(changed.language, language);
+    assert.equal((await changeAddress(env, "ana@example.org", "ana@new.example")).language, language);
+    await env.TAKES.delete((await env.TAKES.list({ prefix: "auth/codes/" })).objects.map(({ key }) => key)); // 3 an hour
+  }
 
   assert.match(await run(env, ["address", "ana@example.org", "--yes"], { to: "ana@new.example" }),
     /^ana@example\.org: nothing was changed\. The account has the new address already/, "asked twice");

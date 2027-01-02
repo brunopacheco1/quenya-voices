@@ -3,6 +3,8 @@
 
 // Recording helpers and WAV encoding and decoding. Shared by the page and the worker. Quality checks: quality.js.
 
+import { msg } from "./i18n.js";
+
 export const TAIL_SECONDS = 0.5; // keep recording this long after Stop, so the last sound is not cut off
 export const MAX_SECONDS = 60;
 export const MIN_SAMPLE_RATE = 44100;
@@ -66,14 +68,14 @@ export function readWavHeader(bytes) {
   return null;
 }
 
-// Why a WAV upload is refused, or null if it is fine.
+// Why a WAV upload is refused, as a message of the server (msg in i18n.js), or null if it is fine.
 export function wavProblem(header) {
-  if (!header) return "not a WAV file";
-  if (header.format !== 1 || ![16, 24].includes(header.bitsPerSample)) return "not 16- or 24-bit PCM";
-  if (header.channels !== 1) return "not mono";
-  if (header.sampleRate < MIN_SAMPLE_RATE) return `sample rate below ${MIN_SAMPLE_RATE} Hz`;
+  if (!header) return msg("The take was refused: not a WAV file.");
+  if (header.format !== 1 || ![16, 24].includes(header.bitsPerSample)) return msg("The take was refused: not 16- or 24-bit PCM.");
+  if (header.channels !== 1) return msg("The take was refused: not mono.");
+  if (header.sampleRate < MIN_SAMPLE_RATE) return msg("The take was refused: sample rate below {rate} Hz.", { rate: MIN_SAMPLE_RATE });
   const seconds = header.dataBytes / (header.sampleRate * header.bitsPerSample / 8);
-  if (seconds > MAX_SECONDS) return `longer than ${MAX_SECONDS} seconds`;
+  if (seconds > MAX_SECONDS) return msg("The take was refused: longer than {seconds} seconds.", { seconds: MAX_SECONDS });
   return null;
 }
 

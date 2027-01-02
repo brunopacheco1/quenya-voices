@@ -12,7 +12,8 @@ SPDX-License-Identifier: Apache-2.0
 </head>
 <body>
   <header class="top">
-    <p><a href="./">Quenya Voices</a></p>
+    <p><a href="{{home}}">Quenya Voices</a></p>
+    {{languages}}
     <h1>Privacy Notice</h1>
     <p class="muted">Last updated {{last_updated_long}} (version {{last_updated}})</p>
   </header>
@@ -80,19 +81,19 @@ SPDX-License-Identifier: Apache-2.0
             <td>Your consent (art. 6(1)(a)).</td><td>Deleted at
             the latest {{unpublished_model_months}} months after their training, and {{replaced_model_days}} days
             after a newer model replaced them.</td></tr>
-          <tr><td>The name you want to be credited by (optional), and the date and wording of your consent
+          <tr><td>The name you want to be credited by (optional), and the date, wording and language of your consent
             (step 1)</td>
             <td>To credit you, and show that you agreed.</td><td>Your consent (art. 6(1)(a)). Keeping proof of
             it: our duty to be able to show it (art. 6(1)(c), art. 7(1)), and our legitimate interest in answering
             legal claims (art. 6(1)(f), art. 17(3)(e)).</td><td>As long as we keep your recordings. A name that a
             published voice already credits stays in that release. The proof of consent: see the last row.</td></tr>
           <tr><td>When we told you about a new series of trainings. Whether you left your recordings out of it or undid
-            that, when, and the wording you saw. When we warned you that your recordings were unused, or you wrote to us to
+            that, when, and the wording you saw and its language. When we warned you that your recordings were unused, or you wrote to us to
             keep them. The day your invitation ended, if it did</td><td>To train only with the recordings of people who
             heard of it in time and did not leave them out, and to know which recordings stay unused, and since
             when.</td><td>Your consent of step 1 (art. 6(1)(a)).</td><td>As long as your account.</td></tr>
-          <tr><td>Your answer about a model in step 2: yes, no, or a yes you took back, when, the wording you saw,
-            and a checksum that names the exact model file. If you said no, whether you chose to keep your recordings. If
+          <tr><td>Your answer about a model in step 2: yes, no, or a yes you took back, when, the wording you saw
+            and its language, and a checksum that names the exact model file. If you said no, whether you chose to keep your recordings. If
             you let your time run out without an answer, whether you told us since that we can use your recordings again.
             Which of your recordings trained the model, when we asked and reminded you, until when you
             can answer, when you first heard the model, and when we told you what came of it</td><td>To publish a
@@ -119,6 +120,10 @@ SPDX-License-Identifier: Apache-2.0
               Sessions: until you sign out, or 30 days (1 day for reviewers and admins). Codes and sessions are
               deleted at once when your invitation ends or you delete your account. The month of your last
               sign-in: as long as your account.</td></tr>
+          <tr><td>The language you use the site in</td><td>To show you the site, and to write our e-mails to you, in that
+            language. Reviewers do not see it.</td><td>Our legitimate interest in writing to you in the language you
+            use here (art. 6(1)(f)).</td><td>As long as your account. If you never accept the terms, it is deleted with
+            your invitation.</td></tr>
           <tr><td>A count of the requests from your network address (IP address): how many sign-in codes were
             asked for, how many codes were tried, and how many requests were refused because nobody was signed
             in. That last count is made for everyone who uses the site, signed in or not. The address itself is
@@ -128,8 +133,8 @@ SPDX-License-Identifier: Apache-2.0
               written down, and gone when the server restarts.</td></tr>
           <tr><td>A record that your account was deleted: the identifier your files were named with, the date,
             and the reason (you asked, nobody used the account, your recordings stayed unused, or we ended the
-            invitation). If a reviewer had accepted recordings of yours, also the date and wording
-            of the consent you had given, and your answers about models in step 2, with when you
+            invitation). If a reviewer had accepted recordings of yours, also the date, wording and
+            language of the consent you had given, and your answers about models in step 2, with when you
             first heard each model. And, for as long as that record is kept, a scrambled form of your
             e-mail address, made with a secret key, that leads to it. No e-mail address, name or
             recording.</td><td>To delete the copies of

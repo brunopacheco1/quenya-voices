@@ -18,7 +18,9 @@ import { tieAddress, volunteerOf } from "../src/addresses.js";
 import { idle } from "../src/background.js";
 import { erasureMail, erasureNotice, unusedMail } from "../src/consent.js";
 import { changeInvite } from "../src/invites.js";
+import { OFFERED } from "../src/languages.js";
 import { mirror, restore } from "../src/mirror.js";
+import { testReceipt, testWording, trainingReceipt, trainingWording } from "../src/model-test-mails.js";
 import { sendModelTestMails, verdict } from "../src/model-tests.js";
 import { Encrypted, OVERHEAD, PADDED_TO, erasureMarkKey, erasureMarkTime, importKey, readJson } from "../src/storage.js";
 import worker, { changeAddress, finishErasures, removeInactive, removeUnused } from "../src/worker.js";
@@ -686,6 +688,34 @@ test("admin.js leave-out: never a series that is over, and then no receipt eithe
   assert.match(await run(env, ["leave-out", address("ana"), "--yes"]), /left out of the series s2\. /);
 });
 
+test("admin.js take-back and leave-out: what is stored, and the receipt, are in the language of the account", async (t) => {
+  for (const language of OFFERED) {
+    await t.test(language, async (sub) => {
+      const { env, at, put, get, as, place, announce, open, outbox, answer } = await setup(sub, { voice: true });
+      await put(place("ana", "seen.json"), { month: "2027-01", language });
+      await open("t1", 0);
+      await as("ana")("/api/model-tests/t1/read", { text: "Aiya" });
+      await answer("ana", "t1", "yes"); // on a page in English
+      await announce("s2", 1, 15);
+      at(1);
+      await outbox();
+      assert.match(await run(env, ["take-back", address("ana"), "t1", "--yes"]), /A receipt was e-mailed to them\.$/);
+      const back = await get(env.TAKES.keys(place("ana", "model-tests/t1/answers/")).at(-1));
+      assert.deepEqual([back.language, back.wording.answer], [language, testWording(language).answers.taken_back]);
+      assert.deepEqual(await outbox(), [testReceipt(address("ana"), back, { canChange: true })]);
+      assert.match(await run(env, ["leave-out", address("bea"), "--yes"]), /A receipt was e-mailed to them\.$/);
+      const [inEnglish] = await Promise.all(env.TAKES.keys(place("bea", "trainings/s2/")).map(get));
+      assert.equal(inEnglish.language, "en", "without one that is kept");
+      await outbox();
+      await put(place("cis", "seen.json"), { month: "2027-01", language });
+      await run(env, ["leave-out", address("cis"), "--yes"]);
+      const [left] = await Promise.all(env.TAKES.keys(place("cis", "trainings/s2/")).map(get));
+      assert.deepEqual([left.language, left.wording.choice], [language, trainingWording(language).choices.out]);
+      assert.deepEqual(await outbox(), [trainingReceipt(address("cis"), left)]);
+    });
+  }
+});
+
 test("a reviewer taken out of the settings: inviting them and ending that invitation notes the day, as the README says", async (t) => {
   const { env, get, as, place } = await setup(t);
   await changeInvite(env, address("ana"), false);
@@ -766,6 +796,38 @@ test("the size of what is stored says nothing: every answer, and every note besi
   const proof = await (await env.TAKES.get(`erasures/${PEOPLE.ana}.json`)).text();
   assert.match(proof, /"taken_back"/);
   assert.doesNotMatch(proof, /"pad"/);
+});
+
+test("the longest answer and choice in every language stay below the size that all are filled up to", async (t) => {
+  for (const language of OFFERED) {
+    await t.test(language, async (sub) => {
+      const { env, at, put, as, place, announce, open } = await setup(sub, { voice: true });
+      const send = async (name, path, form) => assert.equal((await as(name)(path, { ...form, language })).status, 201, `${name} ${path}`);
+      // cis let her time run out in an earlier test
+      await open("t0", -39, ["cis"]);
+      await put(place("cis", "model-tests/t0/mails.json"), { opened_at: iso(day(-39)), closes_at: iso(day(-9)), closed_at: iso(day(-8)), told_at: iso(day(-8)) });
+      await put("model-tests/t0-closed.json", { at: iso(day(-8)) });
+      await announce("s1", 0, 14);
+      await tidy(env);
+      for (const choice of ["out", "in"]) await send("ana", "/api/trainings/s1", { choice });
+      await send("cis", "/api/model-tests/t0/answer", { answer: null, keep: true });
+      at(1);
+      await open("t1", 1);
+      await as("ana")("/api/model-tests/t1/read", { text: "Aiya" });
+      await send("ana", "/api/model-tests/t1/answer", { answer: "yes" });
+      await send("ana", "/api/model-tests/t1/answer", { answer: "taken_back", keep: true });
+      await send("bea", "/api/model-tests/t1/answer", { answer: "no", keep: true });
+      const said = env.TAKES.keys("volunteers/").filter((key) => /\/(trainings\/s1|answers)\/2[^/]+$/.test(key));
+      assert.equal(said.length, 6);
+      for (const key of said) {
+        const { bytes } = env.TAKES.objects.get(key);
+        const record = JSON.parse(bytes);
+        assert.equal(record.language, language);
+        const own = bytes.length - record.pad.length;
+        assert.ok(own < PADDED_TO && bytes.length === PADDED_TO, `${key} has ${own} bytes: make PADDED_TO bigger, here and in Quenya-TTS`);
+      }
+    });
+  }
 });
 
 test("a change of address: the answers stay with the account, and what follows goes to the new address", async (t) => {

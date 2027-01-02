@@ -1,0 +1,169 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Bruno Pacheco (https://bruno.pacheco.lu)
+SPDX-License-Identifier: Apache-2.0
+Translated from legal/terms.html with the SHA-256 0da66de6d8b1a3d1f3bba5d548b7f105706a5290c2f3c7e73a48cfa8865729a6
+-->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Termos e Condições · Quenya Voices</title>
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <header class="top">
+    <p><a href="{{home}}">Quenya Voices</a></p>
+    {{languages}}
+    <h1>Termos e Condições</h1>
+    <p class="muted">Última atualização: {{last_updated_long}} (versão {{last_updated}})</p>
+  </header>
+  <main class="legal">
+    <p>O Quenya Voices é um projeto colaborativo: voluntários convidados gravam Quenya e, juntas, as gravações treinam
+      uma voz de computador. Estes termos valem entre você e {{controller}} ({{website}}), que mantém o Quenya Voices
+      para o projeto de código aberto <a href="{{project_url}}">Quenya-TTS</a>.</p>
+
+    <h2>1. Quem pode participar</h2>
+    <p>Qualquer pessoa com 18 anos ou mais que tenha sido convidada. A participação é voluntária e não remunerada.</p>
+
+    <h2>2. O que você grava</h2>
+    <p>Você grava só a sua própria voz, lendo as linhas que o site mostra. Nada de outras vozes, músicas ou sons que
+      você não tenha o direito de compartilhar.</p>
+
+    <h2>3. Como suas gravações são usadas</h2>
+    <p>Você decide em duas etapas, e pedimos a você dois consentimentos: um antes de você gravar, e outro antes de
+      publicarmos um modelo que aprendeu com você.</p>
+    <p><b>Etapa 1: treinar e testar.</b> Quando envia uma gravação para revisão, você dá a {{controller}} uma licença
+      gratuita, mundial e não exclusiva para usá-la no treinamento e nos testes de modelos de fala. Os testes incluem
+      isto: os outros voluntários cujas gravações treinaram o mesmo modelo ouvem áudio feito com esse modelo. Eles
+      nunca ouvem as suas gravações. Esta licença <b>não</b> cobre a publicação de um modelo. Ela termina, para todo
+      uso futuro, quando você exclui sua conta.</p>
+    <p><b>Etapa 2: publicar um modelo.</b> Se disser sim a um modelo na etapa 2 (veja a seção 4), e só nesse caso, você
+      também dá a {{controller}} uma licença gratuita, mundial e não exclusiva para publicar esse exato modelo, sob a
+      licença do modelo descrita na seção 4, para qualquer pessoa usar, junto com áudio feito com ele. Um sim nunca vale
+      para outro modelo. Esta licença termina quando você retira seu sim ou exclui sua conta; a seção 5 diz o que
+      acontece com o que já foi publicado.</p>
+    <p>As gravações que você nunca envia, ou que exclui como rascunho, não são licenciadas a ninguém. Um rascunho em
+      que você não grava nada por {{unused_draft_months}} meses é excluído. O mesmo acontece com uma gravação que um
+      revisor devolveu e em que você não grava nada por {{unused_redo_months}} meses.</p>
+    <p>As suas gravações em si são usadas só para o treinamento e os testes: nunca as publicamos nem as entregamos a
+      ninguém, exceto aos revisores e aos serviços citados no <a href="privacy.html">Aviso de Privacidade</a>. Elas
+      continuam sendo suas: você pode baixá-las em <i>Meus dados</i> e publicá-las por conta própria, sob a licença que
+      quiser.</p>
+    <p>Se você informar um nome, damos crédito a você pelo nome, junto com os modelos publicados que suas gravações
+      treinaram e com o áudio feito com eles.</p>
+
+    <h2>4. Revisão, treinamento, testes do modelo e a voz publicada</h2>
+    <p>Os revisores ouvem as gravações enviadas. Eles podem aceitá-las ou pedir que você grave algumas linhas de novo,
+      dizendo por quê. Não temos obrigação de usar nenhuma gravação nem de publicar nenhum modelo.</p>
+    <p>As gravações só são usadas para treinamento quando as gravações aceitas de todos os voluntários chegam a
+      {{minimum_training_minutes}} minutos, e o primeiro treinamento espera {{training_wait_days}} dias depois disso.
+      Uma gravação só é usada quando já está aceita há {{recording_wait_days}} dias. Cerca de {{training_notice_days}}
+      dias antes de cada nova série de treinamentos, avisamos você por e-mail. Você não precisa fazer nada, e pode
+      deixar suas gravações de fora dela (veja a seção 5). Não usamos as gravações de quem recebeu esse aviso menos de
+      {{training_notice_minimum_days}} dias antes do início. A <a href="stats.html">página Progresso</a> mostra em que
+      ponto estamos.</p>
+    <p>Não treinamos com gravações de nenhum voluntário nem publicamos nenhum modelo antes que o aviso, as duas
+      verificações automáticas e a etapa 2 funcionem como descrito aqui.</p>
+    <p><b>O teste do modelo (etapa 2).</b> Antes de publicar um modelo, perguntamos a todas as pessoas cujas gravações
+      o treinaram:</p>
+    <ul>
+      <li>primeiro, o modelo precisa passar em <b>duas verificações automáticas</b>: nem a voz dele nem o áudio feito
+        com ele podem soar como nenhum dos voluntários com quem ele aprendeu, e ele não pode imitar nenhum deles muito
+        melhor do que o modelo do qual partimos. Até lá, nenhum voluntário o ouve;</li>
+      <li>depois, <b>enviamos um e-mail para você</b>. Você digita frases, ouve o modelo lê-las e diz sim ou não a esse
+        exato modelo. Dizer “não” não tem nenhum custo para você, e você não precisa dizer por quê;</li>
+      <li>você tem <b>{{model_test_days}} dias</b> a partir desse e-mail, e nós lembramos você. Não responder conta como
+        não. Não publicamos nada antes de esses dias acabarem, mesmo que todas as pessoas tenham dito sim antes;</li>
+      <li>se <b>alguém disser não ou não responder</b>, não publicamos esse modelo. Também não o publicamos se uma das
+        pessoas cujas gravações o treinaram não tiver mais conta ou não puder mais entrar, mesmo que antes tenha dito
+        sim;</li>
+      <li>depois, podemos treinar de novo sem as gravações de quem disse não, retirou o sim ou deixou o prazo acabar, e
+        perguntar de novo, sobre o novo modelo, a todas as pessoas que restarem. Um teste pode terminar antes do fim do
+        seu prazo. Nesse caso, o fato de você não ter respondido não conta como não, e um treinamento repetido pode
+        voltar a usar suas gravações;</li>
+      <li>se você disse não ou retirou seu sim, você escolhe: manter suas gravações para modelos futuros ou excluir sua
+        conta. Se você as mantiver ou não escolher, a próxima série de treinamentos pode usá-las, depois do mesmo aviso,
+        a menos que você as deixe de fora;</li>
+      <li>se você deixou seu prazo acabar, nenhum treinamento usa suas gravações até você nos dizer que podemos voltar a
+        usá-las. Uma resposta sobre outro modelo não tem esse efeito, a menos que você também escolha manter suas
+        gravações para modelos futuros. O <a href="privacy.html">Aviso de Privacidade</a> diz quando excluímos gravações
+        que continuam sem uso.</li>
+    </ul>
+    <p>O que você ouve no teste de um modelo é só para você. Enquanto esse modelo não estiver publicado, não grave o
+      áudio nem o repasse: ele pode soar um pouco como você ou como outro voluntário. Não podemos impedir que alguém
+      faça isso mesmo assim. Não digite nomes de pessoas reais nem nada privado.</p>
+    <p>Para proteger sua voz, também seguimos estas regras:</p>
+    <ul>
+      <li>o que publicamos fala com uma <b>voz artificial</b>, não com a voz de nenhum voluntário;</li>
+      <li>só publicamos quando as gravações de <b>pelo menos {{minimum_volunteers}} voluntários</b> treinaram a voz e
+        nenhum deles contribuiu com mais de {{maximum_share_percent}}% da fala. Não há exceções;</li>
+      <li>publicamos <b>um modelo treinado junto com áudio feito com ele</b>, e nada feito com um modelo antes do
+        próprio modelo: só depois do teste do modelo, e sob uma licença que <b>proíbe imitar pessoas reais</b> sem o
+        consentimento delas, e qualquer uso enganoso;</li>
+      <li>um modelo treinado que <b>não foi publicado</b> é excluído no máximo {{unpublished_model_months}} meses depois
+        do treinamento dele, e {{replaced_model_days}} dias depois que um modelo mais novo o substituir;</li>
+      <li><b>nossas próprias ferramentas marcam tudo o que produzem</b> com uma marca d'água inaudível e um rótulo que
+        diz que foi gerado por IA, como exige o Regulamento de IA da UE. A licença do modelo proíbe remover a marca.
+        Quem executa um modelo publicado com outro software obtém áudio sem ela.</li>
+    </ul>
+    <p>Um modelo aprende com cada voz que ouve, e por isso ainda pode produzir fala que soa um pouco como você. Quem
+      tiver uma amostra da sua voz talvez consiga imitá-la com um modelo publicado, como com outras ferramentas. A
+      licença proíbe isso, e as verificações automáticas não conseguem descartar essa possibilidade.</p>
+
+    <h2>5. Ficar de fora de um treinamento, retirar um sim e retirar o consentimento</h2>
+    <p>Você pode <b>deixar suas gravações de fora de uma série de treinamentos</b> a qualquer momento, inclusive depois
+      que ela começou, sem excluir sua conta: no site, em <i>Próximo treinamento</i>, ou escrevendo para nós. Nenhum
+      treinamento dessa série preparado depois disso as usa. Um que já as tinha copiado, no máximo um dia antes de
+      começar, ainda pode ir até o fim. Isso vale só para essa série: antes da próxima, avisamos você de novo. Só publicamos
+      um modelo que foi treinado com elas se você disser sim a ele na etapa 2.</p>
+    <p>Você pode <b>retirar seu sim a um modelo</b> a qualquer momento, sem excluir sua conta: no site, em
+      <i>Teste do modelo</i> ou <i>Meus dados</i>, ou escrevendo para
+      <a href="mailto:{{contact_email}}">{{contact_email}}</a>. Se o modelo ainda não tiver sido publicado, não o
+      publicamos. Se ele já tiver sido publicado, deixamos de oferecê-lo no prazo de um mês. O áudio que publicamos com
+      ele continua publicado, e não podemos recolher as cópias que outras pessoas já têm.</p>
+    <p>Você também pode <b>sair do projeto</b> a qualquer momento: exclua sua conta em <i>Meus dados</i> ou escreva
+      para <a href="mailto:{{contact_email}}">{{contact_email}}</a>. Em <i>Meus dados</i>, você também pode baixar
+      antes todos os seus dados e gravações. Quando você exclui sua conta:</p>
+    <ul>
+      <li>seu consentimento termina imediatamente, e excluímos suas gravações do nosso armazenamento e da segunda cópia
+        dele. O <a href="privacy.html">Aviso de Privacidade</a> diz quanto tempo cada passo pode levar;</li>
+      <li>nenhum treinamento preparado depois disso usa suas gravações. Um que já as tinha copiado, no máximo um dia
+        antes de começar, ainda pode ir até o fim;</li>
+      <li>se um modelo aprendeu com suas gravações e ainda não foi publicado, nunca o publicaremos. Se ele já tiver
+        sido publicado, deixamos de oferecê-lo no prazo de um mês e treinamos o próximo sem elas;</li>
+      <li>o áudio que publicamos com esse modelo continua publicado: ele fala com uma voz artificial, não com a
+        sua;</li>
+      <li>não podemos recolher o que outras pessoas já têm: cópias de um modelo publicado, áudio feito com ele, uma
+        versão publicada que dá crédito a você pelo nome e cópias que você publicou por conta própria.</li>
+    </ul>
+    <p>Você também pode excluir um único rascunho. Ele ainda pode ficar na segunda cópia por até {{backup_keep_days}}
+      dias, para o caso de ter sido excluído por uma falha.</p>
+
+    <h2>6. Uso do site</h2>
+    <p>Sua conta está ligada ao endereço de e-mail que você usa para entrar. Só nós podemos mudar esse endereço, e só
+      quando você nos pede isso por e-mail, a partir dele: o site não tem uma página para isso, e o
+      <a href="privacy.html">Aviso de Privacidade</a> diz para onde escrever. Se você não tem mais acesso a essa caixa
+      de e-mail, por enquanto não podemos mudar o endereço.</p>
+    <p>Não compartilhe seu acesso com ninguém, e não tente acessar as gravações de outras pessoas nem atrapalhar o
+      funcionamento do site. Podemos encerrar um convite, por exemplo depois de um uso indevido; nesse caso, dizemos a
+      você por e-mail se seus dados foram excluídos ou continuam guardados, e como receber uma cópia deles ou pedir que
+      sejam excluídos. As gravações guardadas ficam sem uso a partir desse dia: depois de {{unused_recordings_months}}
+      meses, escrevemos para você, e excluímos sua conta {{inactive_warning_days}} dias depois, a menos que você escreva
+      que quer manter as gravações. Se um modelo ao qual você disse sim estiver publicado, adiamos isso enquanto ele
+      estiver publicado. Um modelo que aprendeu com essas gravações e ainda não foi publicado não será publicado, mesmo
+      que você tenha dito sim a ele. O site é oferecido como está, de graça, e pode mudar ou parar; não respondemos por
+      nenhum prejuízo causado pelo uso dele, exceto quando a lei não permite excluir essa responsabilidade. Nada nestes
+      termos limita os direitos que a lei de proteção de dados dá a você.</p>
+
+    <h2>7. Mudanças e lei aplicável</h2>
+    <p>Se estes termos mudarem, mostramos a nova versão no site e pedimos que você a aceite antes de voltar a gravar.
+      Estes termos são regidos pela lei de {{country}}, sem tirar nenhuma proteção que a lei do seu próprio país dá a
+      você como consumidor.</p>
+
+    <p>Dúvidas: <a href="mailto:{{contact_email}}">{{contact_email}}</a>.</p>
+  </main>
+  <footer class="legal-links"><a href="privacy.html">Aviso de Privacidade</a> · <a href="cookies.html">Política de
+    Cookies</a> · <a href="terms.html">Termos e Condições</a> · <a href="stats.html">Progresso</a></footer>
+</body>
+</html>

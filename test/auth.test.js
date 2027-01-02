@@ -9,6 +9,7 @@ import { test } from "node:test";
 
 import worker, { finishErasures, removeOld } from "../src/worker.js";
 import { idle } from "../src/background.js";
+import { OFFERED, textsIn } from "../src/languages.js";
 import { Encrypted, FileBucket, importKey } from "../src/storage.js";
 import { consentForm } from "./consents.js";
 
@@ -507,4 +508,100 @@ test("a reviewer's sign-in that waited behind the deletion of their own account 
   const fresh = signedIn.headers.get("Set-Cookie").split(";")[0];
   assert.equal((await call("/api/me", { cookie: fresh })).status, 200, "and the new session is from after the deletion");
   assert.equal((await call("/api/me", { cookie })).status, 401, "the one from before it is over");
+});
+
+// ---- the languages of the site ----
+
+// A language that the site need not offer: what is kept with an account stays as it is.
+const KEPT = "pt";
+
+test("the code is e-mailed in the language of the page that asked, which is stored nowhere", async (t) => {
+  const { env, call } = await setup(t);
+  const ask = async (language) => {
+    await env.TAKES.delete((await env.TAKES.list({ prefix: "auth/codes/" })).objects.map(({ key }) => key)); // 3 an hour
+    env.mails.length = 0;
+    const answer = await call("/api/auth/start", { json: { email: "admin@example.org", language } });
+    assert.equal(answer.status, 200);
+    assert.deepEqual(await answer.json(), { sent: true }, "the same answer in any language");
+    const [{ key }] = (await env.TAKES.list({ prefix: "auth/codes/" })).objects;
+    assert.deepEqual(Object.keys(await (await env.TAKES.get(key)).json()), ["code_hash", "expires_at", "attempts", "sent"]);
+    return env.mails[0];
+  };
+  for (const language of OFFERED) {
+    const words = textsIn(language);
+    const { subject, text } = await ask(language);
+    assert.equal(subject, words.of("Your Quenya Voices sign-in code"));
+    const code = /\d{4} \d{4}/.exec(text)[0];
+    assert.equal(text, [words.of("Your sign-in code for Quenya Voices is {code}.", { code }), "",
+      words.of("It works for {minutes} minutes. If you did not ask for it, you can ignore this e-mail.", { minutes: 15 })].join("\n"));
+  }
+  for (const language of ["xx", "__proto__", 7, null, undefined]) {
+    assert.equal((await ask(language)).subject, "Your Quenya Voices sign-in code", `English for ${language}`);
+  }
+});
+
+test("a sign-in keeps the language of the account; the page's is kept when there is none, or when the person chose it", async (t) => {
+  const { env, call, lastCode } = await setup(t);
+  const { volunteerId } = await import("../src/worker.js");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"] }));
+  const key = `volunteers/${await volunteerId(env, "ana@example.org")}/seen.json`;
+  const month = new Date().toISOString().slice(0, 7);
+  // Signs in with this beside the code; returns what is stored then. before: what was stored.
+  const after = async (before, sent) => {
+    await env.TAKES.delete((await env.TAKES.list({ prefix: "auth/codes/" })).objects.map((object) => object.key));
+    if (before) await env.TAKES.put(key, typeof before === "string" ? before : JSON.stringify(before));
+    else await env.TAKES.delete(key);
+    await call("/api/auth/start", { json: { email: "ana@example.org" } });
+    const code = lastCode();
+    assert.equal((await call("/api/auth/verify", { json: { email: "ana@example.org", code, ...sent } })).status, 200);
+    return (await env.TAKES.get(key)).json();
+  };
+  for (const language of OFFERED) {
+    assert.deepEqual(await after(null, { language }), { month, language }, "the first sign-in keeps the one of the page");
+    assert.deepEqual(await after({ month: "2026-10", language: KEPT }, { language, chosen: true }), { month, language }, "chosen on the page");
+    for (const chosen of [false, undefined, "true", 1]) {
+      assert.deepEqual(await after({ month: "2026-10", language: KEPT }, { language, chosen }), { month, language: KEPT }, `not chosen: ${chosen}`);
+    }
+  }
+  assert.deepEqual(await after({ month: "2026-10", warned_at: "2026-11-01T03:00:00.000Z", language: KEPT }, {}), { month, language: KEPT },
+    "the warning is taken back, the language stays");
+  for (const language of ["xx", "__proto__", 7]) {
+    assert.deepEqual(await after(null, { language, chosen: true }), { month }, "one that is not offered is not kept");
+    assert.deepEqual(await after({ month, language: KEPT }, { language, chosen: true }), { month, language: KEPT });
+  }
+  assert.deepEqual(await after("{", { language: "en" }), { month, language: "en" }, "a damaged record keeps nobody from signing in");
+  // a storage that does not answer is another matter: the sign-in fails, and what was chosen is not lost
+  const { get } = env.TAKES;
+  env.TAKES.get = (name, ...rest) => (name === key ? Promise.reject(new Error("storage: GET answered 503")) : get.call(env.TAKES, name, ...rest));
+  await env.TAKES.delete((await env.TAKES.list({ prefix: "auth/codes/" })).objects.map((object) => object.key));
+  await env.TAKES.put(key, JSON.stringify({ month, language: KEPT }));
+  await call("/api/auth/start", { json: { email: "ana@example.org" } });
+  const code = lastCode();
+  assert.notEqual((await call("/api/auth/verify", { json: { email: "ana@example.org", code, language: "en", chosen: true } }).catch(() => ({ status: 500 }))).status, 200);
+  env.TAKES.get = get;
+  assert.deepEqual(await (await env.TAKES.get(key)).json(), { month, language: KEPT });
+});
+
+test("a wrong code changes nothing of the language, and costs the same work with one", async (t) => {
+  const { env, call, lastCode } = await setup(t);
+  const { volunteerId } = await import("../src/worker.js");
+  const { verifySignIn } = await import("../src/auth.js");
+  await env.TAKES.put("config/invites.json", JSON.stringify({ emails: ["ana@example.org"] }));
+  const key = `volunteers/${await volunteerId(env, "ana@example.org")}/seen.json`;
+  await env.TAKES.put(key, JSON.stringify({ month: "2026-10", language: KEPT }));
+  await call("/api/auth/start", { json: { email: "ana@example.org", language: "en" } });
+  const wrong = String((Number(lastCode()) + 1) % 1e8).padStart(8, "0");
+  const ops = [];
+  const real = env.TAKES;
+  env.TAKES = new Proxy(real, {
+    get: (target, name) => (["get", "put", "delete", "list"].includes(name)
+      ? (...args) => { ops.push(name); return target[name](...args); } : target[name]),
+  });
+  for (const email of ["ana@example.org", "stranger@example.org"]) {
+    ops.length = 0;
+    const answer = await verifySignIn(env, { email, code: wrong, language: "en", chosen: true }, new Request(`${SITE}/api/auth/verify`));
+    assert.deepEqual([answer.status, answer.body], [400, { error: "The code is wrong or has expired. Ask for a new one." }]);
+    assert.equal(ops.join(), "get,put", email);
+  }
+  assert.deepEqual(await (await real.get(key)).json(), { month: "2026-10", language: KEPT });
 });

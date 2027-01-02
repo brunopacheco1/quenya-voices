@@ -3,13 +3,14 @@
 
 // Sign-in with a one-time code sent by e-mail, for invited people only (see invites.js).
 //
-// 1. POST /api/auth/start {email}: if the address is invited, an 8-digit code is e-mailed to it (3 an hour and 10
-//    a day at most). The answer is the same whether it is invited, rate-limited or not, and it leaves before any
-//    of that is looked up, so neither the answer nor the time it takes tells strangers who takes part.
-// 2. POST /api/auth/verify {email, code}: a right code (within 15 minutes, at most 5 tries) starts a session: a
-//    random token in an HttpOnly, Secure, SameSite=Lax cookie, valid for 30 days (1 day for reviewers and
+// 1. POST /api/auth/start {email, language}: if the address is invited, an 8-digit code is e-mailed to it (3 an hour
+//    and 10 a day at most), in the language of the page that asked, which is stored nowhere. The answer is the same
+//    whether it is invited, rate-limited or not, and it leaves before any of that is looked up, so neither the answer
+//    nor the time it takes tells strangers who takes part.
+// 2. POST /api/auth/verify {email, code, language, chosen}: a right code (within 15 minutes, at most 5 tries) starts a
+//    session: a random token in an HttpOnly, Secure, SameSite=Lax cookie, valid for 30 days (1 day for reviewers and
 //    admins). A wrong try costs the same work (one read, one write) whether a code is waiting for that address
-//    or not, again for the timing.
+//    or not, again for the timing. Only a right code looks at the language (writeSeen).
 // 3. POST /api/auth/signout ends it.
 // With 8 digits, 5 tries a code and 10 codes a day, guessing for a whole year gets in about once in 5,000 times.
 // Every request checks the session and that the address may still sign in (maySignIn), so removing an invitation
@@ -29,15 +30,18 @@
 //   auth/codes/<keyed e-mail hash>.json   {code_hash, expires_at, attempts, sent: [times]}
 //   auth/sessions/<token hash>.json       {email, created_at, expires_at}
 //   auth/decoy.json                       written by wrong tries when no code is waiting (see above): random bytes
-//   volunteers/<volunteer>/seen.json      {month, warned_at?}: the month of the last sign-in, for the rule that
-//                                         ends accounts nobody uses (removeInactive in worker.js)
+//   volunteers/<volunteer>/seen.json      {month, warned_at?, language?}: the month of the last sign-in, for the rule
+//                                         that ends accounts nobody uses (removeInactive in worker.js), and the
+//                                         language this person uses the site in, for the page and the e-mails
 // Only hashes of the codes and tokens are stored.
 
 import { later, oneAtATime } from "./background.js";
 import { erasureOf, isAfter } from "./erasures.js";
 import { invitations, isPrivileged, validEmail } from "./invites.js";
+import { isOffered, textsIn } from "./languages.js";
 import { findVolunteer, inTurnOf, volunteerId, volunteerOf } from "./addresses.js";
-import { listAll, pseudonym, readJson } from "./storage.js";
+import { cannotBeRead, listAll, pseudonym, readJson } from "./storage.js";
+import { errorOf, msg } from "../public/lib/i18n.js";
 
 // On HTTPS the cookie's name starts with __Host-: browsers then only accept it from this very site, over HTTPS,
 // so another site under the same domain (anything.pacheco.lu) cannot plant a session of its own here. Local
@@ -156,15 +160,16 @@ export function signedInVolunteer(request, env, email) {
 // Returns {status, body}.
 export async function startSignIn(env, form, now = Date.now()) {
   const email = normalize(form?.email);
-  if (!validEmail(email)) return { status: 400, body: { error: "That is not an e-mail address." } };
+  if (!validEmail(email)) return { status: 400, body: errorOf(msg("That is not an e-mail address.")) };
   // Not awaited: the invitation list, the hourly limit and a slow or failing mail server must not change the
   // answer or how long it takes. What goes wrong is logged without the address.
-  later(() => sendCode(env, email, now), "a sign-in code could not be sent");
+  later(() => sendCode(env, email, form.language, now), "a sign-in code could not be sent");
   return { status: 200, body: { sent: true } };
 }
 
-// E-mails a new code to an invited address, unless it already got CODES_PER_HOUR or CODES_PER_DAY.
-async function sendCode(env, email, now) {
+// E-mails a new code to an invited address, unless it already got CODES_PER_HOUR or CODES_PER_DAY. In English when the
+// language is not offered.
+async function sendCode(env, email, language, now) {
   if (!(await maySignIn(env, email))) return;
   const key = await codeKey(env, email);
   const code = await oneAtATime(key, async () => {
@@ -182,23 +187,25 @@ async function sendCode(env, email, now) {
     return fresh;
   });
   if (!code) return;
+  const t = textsIn(language);
   // The code is not in the subject: the mail provider's list of sent e-mails keeps subject lines.
   await env.sendMail({
     to: email,
-    subject: "Your Quenya Voices sign-in code",
+    subject: t("Your Quenya Voices sign-in code"),
     text: [
-      `Your sign-in code for Quenya Voices is ${spaced(code)}.`,
+      t("Your sign-in code for Quenya Voices is {code}.", { code: spaced(code) }),
       "",
-      `It works for ${CODE_MINUTES} minutes. If you did not ask for it, you can ignore this e-mail.`,
+      t("It works for {minutes} minutes. If you did not ask for it, you can ignore this e-mail.", { minutes: CODE_MINUTES }),
     ].join("\n"),
   });
 }
 
-// Checks a code and starts a session. Returns {status, body, cookie?}.
+// Checks a code and starts a session. form.language: the language of the page, kept with the account if none is yet, or
+// if the person has chosen it on that page (form.chosen). Returns {status, body, cookie?}.
 export async function verifySignIn(env, form, request, now = Date.now()) {
   const email = normalize(form?.email);
   const code = typeof form?.code === "string" ? form.code.replace(/\s/g, "") : "";
-  const wrong = { status: 400, body: { error: "The code is wrong or has expired. Ask for a new one." } };
+  const wrong = { status: 400, body: errorOf(msg("The code is wrong or has expired. Ask for a new one.")) };
   if (!validEmail(email) || !new RegExp(`^\\d{${CODE_DIGITS}}$`).test(code)) return wrong;
   const key = await codeKey(env, email);
   const right = await oneAtATime(key, async () => {
@@ -230,7 +237,7 @@ export async function verifySignIn(env, form, request, now = Date.now()) {
       created_at: new Date(Math.max(now, Date.now())).toISOString(),
       expires_at: new Date(now + days * DAY_MS).toISOString(),
     });
-    await writeSeen(env, volunteer, now);
+    await writeSeen(env, volunteer, now, form);
     return true;
   };
   // One at a time with everything else done for this address and this person, an erasure and the end of the
@@ -249,9 +256,16 @@ export async function verifySignIn(env, form, request, now = Date.now()) {
 }
 
 // Keeps the month of the last sign-in (not the day): accounts nobody uses for a long time are ended after a
-// warning (removeInactive in worker.js). Signing in also takes back such a warning.
-const writeSeen = (env, volunteer, now) => writeJson(env, `volunteers/${volunteer}/seen.json`,
-  { month: new Date(now).toISOString().slice(0, 7) });
+// warning (removeInactive in worker.js). Signing in also takes back such a warning. The language kept with the account
+// stays, unless the person has just chosen another one; a first sign-in keeps the one of the page.
+async function writeSeen(env, volunteer, now, { language, chosen } = {}) {
+  const key = `volunteers/${volunteer}/seen.json`;
+  // A damaged record must not keep anybody from signing in: it is written anew. A storage that does not answer is another
+  // matter: the sign-in fails then, as with everything else, and the language that was chosen is not lost.
+  const kept = (await readJson(env, key).catch((err) => (cannotBeRead(err) ? null : Promise.reject(err))))?.language;
+  const next = isOffered(language) && (chosen === true || !kept) ? language : kept;
+  await writeJson(env, key, { month: new Date(now).toISOString().slice(0, 7), ...(next ? { language: next } : {}) });
+}
 
 // The same note without a sign-in: for someone who cannot sign in any more (their invitation was ended, their
 // data kept) and who answered the warning by e-mail (admin.js keep).

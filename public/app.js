@@ -7,9 +7,13 @@
 // volunteer chooses, complete or not, and is then locked. A reviewer accepts it or sends named lines back with
 // a reason; only those lines open again. Reviewers also see the queue of submissions and the accepted totals.
 // What comes after step 1 of the consent (the notice before a training, and the model test) is in model-test.js.
+// What volunteers see is in the language they chose (lib/i18n.js, lib/language.js); what only reviewers and admins see is
+// in English.
 
 import { TAIL_SECONDS, encodeWav, stripStartup } from "./lib/audio.js";
 import { LINKS, firstPage, linkedPage } from "./lib/first-page.js";
+import { LANGUAGES, english, msg, t, translator } from "./lib/i18n.js";
+import { isChosen, languageToStart, messagesIn, offeredLanguages, showIn } from "./lib/language.js";
 import { checkMicrophone, checkTake, codes, hasErrors, peakAndClipped } from "./lib/quality.js";
 import { parseScript, sessions } from "./lib/script.js";
 import { nextText } from "./lib/targets.js";
@@ -21,12 +25,14 @@ const VIEWS = ["loading", "signed-out", "consent", "home", "mic-check", "summary
   "next-training", "model-test"];
 const MIC_SENTENCE = "Elen síla lúmenn' omentielvo.";
 const CHECK_NAMES = {
-  quiet: "quiet", noisy: "noisy", cut_start: "start may be cut", cut_end: "end may be cut",
-  long_pause: "long pause", too_short: "shorter than expected", too_slow: "longer than expected",
+  quiet: msg("quiet"), noisy: msg("noisy"), cut_start: msg("start may be cut"), cut_end: msg("end may be cut"),
+  long_pause: msg("long pause"), too_short: msg("shorter than expected"), too_slow: msg("longer than expected"),
 };
 
 let shows = 0; // how often a page was shown: whoever waits for something can tell that another one was opened
 let pages = null; // the Pages of the app, once it runs
+let offered = ["en"]; // the languages to choose from
+let signedIn = false; // whether the site knows who this is: the language is then kept with their account
 
 function show(id) {
   shows += 1;
@@ -36,7 +42,9 @@ function show(id) {
   window.scrollTo(0, 0);
 }
 
-function setMessage(text, warning = false) {
+// tag: the language of the text; "en" for the screens that are in English only.
+function setMessage(text, warning = false, tag = t.tag) {
+  $("message").lang = tag;
   $("message").textContent = text || "";
   $("message").className = warning ? "warning" : "";
 }
@@ -47,12 +55,12 @@ function element(tag, properties = {}, ...children) {
   return node;
 }
 
-// Text with [label](link) markup, as nodes; the links can only point to pages of this site.
-function withLinks(text) {
+// Text with [label](link) markup, as nodes; the links can only point to pages of this site, in the language in use.
+function withLinks(text, language = t.language) {
   const nodes = [];
   let last = 0;
   for (const match of text.matchAll(/\[([^\]]+)\]\(([a-z-]+\.html)\)/g)) {
-    nodes.push(text.slice(last, match.index), element("a", { href: match[2], target: "_blank", textContent: match[1] }));
+    nodes.push(text.slice(last, match.index), element("a", { href: language === "en" ? match[2] : `${language}/${match[2]}`, target: "_blank", textContent: match[1] }));
     last = match.index + match[0].length;
   }
   nodes.push(text.slice(last));
@@ -74,7 +82,7 @@ async function api(path, options = {}) {
   try {
     response = await fetch(path, { credentials: "same-origin", ...options });
   } catch {
-    throw new Error("no connection, or your sign-in has expired: reload the page");
+    throw new Error(t("no connection, or your sign-in has expired: reload the page"));
   }
   if (response.status === 401) {
     showSignIn();
@@ -83,12 +91,11 @@ async function api(path, options = {}) {
   return response;
 }
 
+// What the server says is wrong, in the language in use. answer: what it sent (errorOf in lib/i18n.js).
+const problemText = ({ error, template, values }, status) => (error ? t.of(template || error, values) : `HTTP ${status}`);
+
 async function errorText(response) {
-  try {
-    return (await response.json()).error || `HTTP ${response.status}`;
-  } catch {
-    return `HTTP ${response.status}`;
-  }
+  return problemText(await response.json().catch(() => null) || {}, response.status);
 }
 
 async function apiJson(path, options) {
@@ -97,18 +104,44 @@ async function apiJson(path, options) {
   return response.json();
 }
 
-// Dates as British English writes them, in the visitor's own time zone: "8 December 2026".
-const date = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-const dateAndTime = (iso) => new Date(iso).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" });
+// For the screens in English only.
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 function statusText(recording) {
-  return {
-    draft: "Draft",
-    submitted: `Waiting for review (submitted ${date(recording.submitted_at)})`,
-    redo: `The reviewer asked to redo ${plural(recording.redo.length, "line")}`,
-    accepted: `Accepted on ${date(recording.reviewed_at)}`,
+  switch (recording.status) {
+    case "draft": return t("Draft");
+    case "submitted": return t("Waiting for review (submitted {date})", { date: t.date(recording.submitted_at) });
+    case "redo": return t.n("The reviewer asked to redo {count} line", "The reviewer asked to redo {count} lines", recording.redo.length);
+    default: return t("Accepted on {date}", { date: t.date(recording.reviewed_at) });
+  }
+}
+
+// The heading of a recording: its session, and the same status inside a sentence.
+function titleText({ session, status, redo, submitted_at: submitted, reviewed_at: reviewed }) {
+  // the English heading has always been in small letters, the name of the month too
+  const date = (iso) => (t.language === "en" ? t.date(iso).toLowerCase() : t.date(iso));
+  switch (status) {
+    case "draft": return t("Session {session}: draft", { session });
+    case "submitted": return t("Session {session}: waiting for review (submitted {date})", { session, date: date(submitted) });
+    case "redo": return t.n("Session {session}: the reviewer asked to redo {count} line",
+      "Session {session}: the reviewer asked to redo {count} lines", redo.length, { session });
+    default: return t("Session {session}: accepted on {date}", { session, date: date(reviewed) });
+  }
+}
+
+// How much of a recording is done, and what can happen to it now. months: how long an unused draft is kept.
+function countsText(recording, { done, flagged, redone, months }) {
+  const total = recording.lines.length;
+  const counts = flagged ? t("{done} of {total} lines recorded, {flagged} with warnings.", { done, total, flagged })
+    : t("{done} of {total} lines recorded.", { done, total });
+  const next = {
+    draft: () => t("A draft you do not record in for {months} months is deleted.", { months }),
+    redo: () => t("{redone} of the {total} lines sent back are recorded again. Only those lines can change; submit again when they are done.",
+      { redone, total: recording.redo.length }),
+    submitted: () => t("This submission is locked while it waits for review. To record the session again, start a new recording."),
+    accepted: () => t("Thank you! This recording is accepted and locked."),
   }[recording.status];
+  return `${counts} ${next()}`;
 }
 
 // Lines the volunteer may record now: all of a draft, only the sent-back lines after a review, else none.
@@ -117,7 +150,32 @@ function recordableIds(recording) {
   return recording.status === "redo" ? new Set(recording.redo) : new Set();
 }
 
-const describeChecks = (checks) => checks.split(" ").filter(Boolean).map((code) => CHECK_NAMES[code] || code).join(", ");
+// texts: english on the screen of a reviewer.
+const describeChecks = (checks, texts = t) => checks.split(" ").filter(Boolean)
+  .map((code) => (Object.hasOwn(CHECK_NAMES, code) ? texts.of(CHECK_NAMES[code]) : code)).join(", ");
+
+// The text an admin sends to whoever they invite, in the language chosen for it. Its links open the site in that language.
+async function invitationText(language) {
+  const t = translator(language, await messagesIn(language));
+  const { origin } = location;
+  return [
+    t("Hello,"),
+    "",
+    t("I would like to invite you to Quenya Voices, a crowdsourced project: invited volunteers record Quenya, and their "
+      + "recordings together train a computer voice."),
+    "",
+    t("Your recordings are never published. You decide in two steps. Before you record, you agree to training and "
+      + "testing. Later, before a model that learned from your recordings is published, we e-mail you: you hear it, "
+      + "and say yes or no to that exact model. Without your yes it is not published. You can withdraw at any time."),
+    "",
+    t("Open {address} and sign in with this e-mail address: you will get a one-time code by e-mail.",
+      { address: language === "en" ? `${origin}/` : `${origin}/?lang=${language}` }),
+    t("Before you start, please read the Privacy Notice ({privacy}) and the Terms ({terms}).",
+      { privacy: `${origin}/${t.page("privacy.html")}`, terms: `${origin}/${t.page("terms.html")}` }),
+    "",
+    t("Thank you!"),
+  ].join("\n");
+}
 
 // ---- microphone ----
 
@@ -221,7 +279,8 @@ class App {
     this.state = "idle"; // idle | opening | recording | finishing | saving
     this.recording = null; // {id, session, status, takes: Map(line id -> {checks, seconds}), lines}
     this.takeSounds = new Map(); // line id -> Blob of this visit's or a fetched take
-    this.pages = new Pages(this, { api, apiJson, errorText, element, withLinks, setMessage, date, dateAndTime, SignedOut });
+    this.pages = new Pages(this, { api, apiJson, errorText, element, withLinks, setMessage, SignedOut,
+      date: t.date, dateAndTime: t.dateAndTime });
     pages = this.pages;
     this.bind();
     this.pages.look();
@@ -265,8 +324,11 @@ class App {
     $("account-zip").onclick = () => this.downloadRecordings();
     $("account-delete-form").onsubmit = (event) => this.deleteAccount(event);
     $("invite-form").onsubmit = (event) => this.invite(event);
+    $("invite-language").replaceChildren(...languageOptions());
+    $("invite-language-choice").hidden = offered.length < 2;
+    $("invite-language").onchange = () => this.showInvitation();
     $("invite-copy").onclick = () => navigator.clipboard?.writeText($("invite-text").value)
-      .then(() => setMessage("Invitation text copied."), () => $("invite-text").select());
+      .then(() => setMessage("Invitation text copied.", false, "en"), () => $("invite-text").select());
     const autoNext = safeStorage((s) => s.getItem("autoNext"));
     if (autoNext !== null) $("auto-next").checked = autoNext === "1";
     $("auto-next").onchange = () => safeStorage((s) => s.setItem("autoNext", $("auto-next").checked ? "1" : "0"));
@@ -283,7 +345,7 @@ class App {
   }
 
   showNav() {
-    $("nav-home").textContent = this.needsConsent ? "The terms" : "Your recordings";
+    $("nav-home").textContent = this.needsConsent ? t("The terms") : t("Your recordings");
     $("nav-invites").hidden = !this.me.admin || this.needsConsent;
     $("nav").hidden = false;
   }
@@ -293,14 +355,17 @@ class App {
   askConsent() {
     this.stopAudio();
     setMessage("");
-    const { intro, statements } = this.me.terms;
+    const { version, language, wording_id: wordingId, intro, statements } = this.me.terms;
     const previous = this.me.consent;
-    $("consent-title").textContent = previous ? "The terms have changed: step 1 of 2" : "Before you record: step 1 of 2";
-    $("consent-intro").replaceChildren(...intro.map((text) => element("p", {}, ...withLinks(text))));
+    $("consent-title").textContent = previous ? t("The terms have changed: step 1 of 2")
+      : t("Before you record: step 1 of 2");
+    $("consent-intro").replaceChildren(...intro.map((text) => element("p", {}, ...withLinks(text, language))));
+    // the same language as the page, unless the texts of the page could not be had in it (main)
+    for (const id of ["consent-intro", "statements"]) $(id).lang = LANGUAGES[language].tag;
     // one box for each statement, none ticked in advance; every one is needed to record
     const boxes = new Map(statements.map((statement) => [statement.id, element("input", { type: "checkbox", required: true })]));
     $("statements").replaceChildren(...statements.map((statement) => element("label", {},
-      boxes.get(statement.id), element("span", {}, ...withLinks(statement.text)))));
+      boxes.get(statement.id), element("span", {}, ...withLinks(statement.text, language)))));
     $("credit-name").value = previous?.credit_name || "";
     $("consent-error").textContent = "";
     $("consent").onsubmit = async (event) => {
@@ -309,7 +374,7 @@ class App {
       const response = await api("/api/consent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ credit_name: $("credit-name").value, accepted }),
+        body: JSON.stringify({ credit_name: $("credit-name").value, accepted, version, language, wording_id: wordingId }), // of the terms shown here
       });
       if (!response.ok) {
         $("consent-error").textContent = await errorText(response);
@@ -383,18 +448,19 @@ class App {
     const body = $("recordings").tBodies[0];
     body.replaceChildren(...recordings.map((recording) => {
       const status = statusText(recording);
-      const open = element("button", { type: "button", textContent: ["draft", "redo"].includes(recording.status) ? "Continue" : "View" });
+      const open = element("button", { type: "button",
+        textContent: ["draft", "redo"].includes(recording.status) ? t("Continue") : t("View") });
       open.onclick = () => this.openRecording(recording.id);
       return element("tr", {},
         element("td", { textContent: recording.session }),
         element("td", { textContent: status }),
-        element("td", { textContent: `${recording.recorded} of ${recording.lines}` }),
-        element("td", { textContent: date(recording.created_at) }),
+        element("td", { textContent: t("{done} of {total}", { done: recording.recorded, total: recording.lines }) }),
+        element("td", { textContent: t.date(recording.created_at) }),
         element("td", {}, open));
     }));
     $("recordings").hidden = recordings.length === 0;
     $("no-recordings").hidden = recordings.length > 0;
-    const notes = { draft: "draft open", submitted: "waiting for review", redo: "lines to redo", accepted: "accepted" };
+    const notes = { draft: t("draft open"), submitted: t("waiting for review"), redo: t("lines to redo"), accepted: t("accepted") };
     $("new-session").replaceChildren(...this.sessions.map(([session]) => {
       const mine = recordings.filter((r) => r.session === session).map((r) => notes[r.status]);
       return new Option(mine.length ? `${session} (${[...new Set(mine)].join(", ")})` : String(session), session);
@@ -409,15 +475,16 @@ class App {
   async showContribution() {
     const mine = await apiJson("/api/me/contribution");
     const { all } = mine;
-    const minutes = (value) => `${value.toFixed(1)} min`;
-    const parts = [`Your accepted speech: ${minutes(mine.accepted_minutes)}`];
-    if (mine.waiting_minutes) parts.push(`waiting for review: ${minutes(mine.waiting_minutes)}`);
-    if (mine.draft_minutes) parts.push(`in drafts: ${minutes(mine.draft_minutes)}`);
-    const share = all.accepted_minutes ? ` (${Math.round((100 * mine.accepted_minutes) / all.accepted_minutes)}% of all)` : "";
+    const parts = [t("Your accepted speech: {minutes} min", { minutes: t.number(mine.accepted_minutes, 1) })];
+    if (mine.waiting_minutes) parts.push(t("waiting for review: {minutes} min", { minutes: t.number(mine.waiting_minutes, 1) }));
+    if (mine.draft_minutes) parts.push(t("in drafts: {minutes} min", { minutes: t.number(mine.draft_minutes, 1) }));
+    const share = all.accepted_minutes
+      ? ` ${t("({percent}% of all)", { percent: Math.round((100 * mine.accepted_minutes) / all.accepted_minutes) })}` : "";
+    const everyone = t("All volunteers: {minutes} min.", { minutes: t.number(all.accepted_minutes, 1) });
     $("contribution").replaceChildren(
       element("p", { className: "big", textContent: `${parts.join(" · ")}${share}` }),
-      element("p", {}, `All volunteers: ${minutes(all.accepted_minutes)}. ${nextText(all.targets, all.accepted_minutes)} `,
-        element("a", { href: "stats.html", textContent: "All goals" })));
+      element("p", {}, `${everyone} ${nextText(all.targets, all.accepted_minutes)} `,
+        element("a", { href: t.page("stats.html"), textContent: t("All goals") })));
   }
 
   async reviewerHome() {
@@ -431,7 +498,7 @@ class App {
         element("td", { textContent: entry.session }),
         element("td", { textContent: entry.round }),
         element("td", { textContent: `${entry.recorded} of ${entry.lines}` }),
-        element("td", { textContent: date(entry.submitted_at) }),
+        element("td", { textContent: english.date(entry.submitted_at) }),
         element("td", {}, open));
     }));
     $("queue").hidden = waiting.length === 0;
@@ -472,11 +539,13 @@ class App {
 
   async deleteDraft() {
     const count = this.recording.takes.size;
-    if (!window.confirm(`Delete this draft${count ? ` and its ${plural(count, "take")}` : ""}? This cannot be undone.`)) return;
+    const question = count ? t.n("Delete this draft and its {count} take? This cannot be undone.",
+      "Delete this draft and its {count} takes? This cannot be undone.", count) : t("Delete this draft? This cannot be undone.");
+    if (!window.confirm(question)) return;
     const response = await api(`/api/recordings/${this.recording.id}`, { method: "DELETE" });
     if (!response.ok) return setMessage(await errorText(response), true);
     await this.home();
-    setMessage("The draft was deleted.");
+    setMessage(t("The draft was deleted."));
   }
 
   // -- summary of all lines --
@@ -487,19 +556,12 @@ class App {
     const recorded = recording.lines.filter((line) => recording.takes.has(line.id));
     const flagged = recorded.filter((line) => recording.takes.get(line.id).checks);
     const redone = recording.status === "redo" ? recording.redo.filter((id) => recording.redone.includes(id)).length : 0;
-    $("summary-title").textContent = `Session ${recording.session}: ${statusText(recording).toLowerCase()}`;
-    $("summary-counts").textContent = `${recorded.length} of ${recording.lines.length} lines recorded`
-      + (flagged.length ? `, ${flagged.length} with warnings.` : ".")
-      + {
-        draft: ` A draft you do not record in for ${this.me.draft_months} months is deleted.`,
-        redo: ` ${redone} of the ${recording.redo.length} lines sent back are recorded again. Only those lines can change; submit again when they are done.`,
-        submitted: " This submission is locked while it waits for review. To record the session again, start a new recording.",
-        accepted: " Thank you! This recording is accepted and locked.",
-      }[recording.status];
+    $("summary-title").textContent = titleText(recording);
+    $("summary-counts").textContent = countsText(recording, { done: recorded.length, flagged: flagged.length, redone, months: this.me.draft_months });
     $("summary-record").hidden = !this.open;
-    $("summary-record").textContent = recording.status === "redo" ? "Redo the lines sent back" : "Record line by line";
+    $("summary-record").textContent = recording.status === "redo" ? t("Redo the lines sent back") : t("Record line by line");
     $("summary-submit").hidden = !this.open;
-    $("summary-submit").textContent = recording.status === "redo" ? "Submit again for review" : "Submit for review";
+    $("summary-submit").textContent = recording.status === "redo" ? t("Submit again for review") : t("Submit for review");
     $("summary-submit").disabled = recorded.length === 0;
     $("summary-delete").hidden = !this.draft;
     const studioIndex = new Map(recording.studioLines.map((line, index) => [line.id, index]));
@@ -507,35 +569,43 @@ class App {
     body.replaceChildren(...recording.lines.map((line) => {
       const take = recording.takes.get(line.id);
       const review = recording.review?.[line.id];
-      const state = element("td", {}, !take ? element("span", { className: "muted", textContent: "not recorded" })
-        : take.checks ? element("span", { className: "warning", textContent: `${take.seconds.toFixed(1)} s · ${describeChecks(take.checks)}` })
-          : element("span", { className: "ok", textContent: `${take.seconds.toFixed(1)} s · ok` }));
-      if (review?.status === "good") state.append(element("span", { className: "ok note", textContent: "accepted by the reviewer" }));
+      const length = take && t("{seconds} s", { seconds: t.number(take.seconds, 1) });
+      const state = element("td", {}, !take ? element("span", { className: "muted", textContent: t("not recorded") })
+        : take.checks ? element("span", { className: "warning", textContent: `${length} · ${describeChecks(take.checks)}` })
+          : element("span", { className: "ok", textContent: `${length} · ${t("ok")}` }));
+      if (review?.status === "good") state.append(element("span", { className: "ok note", textContent: t("accepted by the reviewer") }));
       if (review?.status === "redo" && recording.status === "redo") {
+        const said = { reason: this.reasonOf(review), note: review.note };
         state.append(element("span", { className: "warning note",
-          textContent: `Redo: ${this.me.reasons[review.reason]}. “${review.note}”${recording.redone.includes(line.id) ? " (recorded again)" : ""}` }));
+          textContent: recording.redone.includes(line.id) ? t("Redo: {reason}. “{note}” (recorded again)", said) : t("Redo: {reason}. “{note}”", said) }));
       }
       const actions = element("td", { className: "actions" });
       if (take) {
-        const play = element("button", { type: "button", textContent: "Play" });
-        play.setAttribute("aria-label", `Play line ${line.id}`);
+        const play = element("button", { type: "button", textContent: t("Play") });
+        play.setAttribute("aria-label", t("Play line {line}", { line: line.id }));
         play.onclick = () => this.playTake(line.id);
         actions.append(play);
       }
       if (studioIndex.has(line.id) && this.open) {
-        const record = element("button", { type: "button", textContent: take ? "Redo" : "Record" });
-        record.setAttribute("aria-label", `${take ? "Record again" : "Record"} line ${line.id}`);
+        const record = element("button", { type: "button", textContent: take ? t("Redo") : t("Record") });
+        record.setAttribute("aria-label", take ? t("Record again line {line}", { line: line.id })
+          : t("Record line {line}", { line: line.id }));
         record.onclick = () => this.openStudio(studioIndex.get(line.id));
         actions.append(record);
       }
       return element("tr", {},
         element("td", { textContent: line.id }),
         element("td", {}, element("span", { lang: "qya", textContent: line.text }),
-          line.gloss ? element("span", { className: "muted gloss", textContent: line.gloss }) : ""),
+          line.gloss ? element("span", { className: "muted gloss", lang: "en", textContent: line.gloss }) : ""),
         state,
         actions);
     }));
     show("summary");
+  }
+
+  // Why a reviewer sent a line back (REASONS in lib/review.js).
+  reasonOf(review) {
+    return t.of(this.me.reasons[review.reason] || review.reason);
   }
 
   async submit() {
@@ -543,21 +613,30 @@ class App {
     const warnings = [];
     if (recording.status === "redo") {
       const missing = recording.redo.filter((id) => !recording.redone.includes(id)).length;
-      if (missing) warnings.push(`${missing} of the ${recording.redo.length} lines the reviewer sent back are not recorded again yet. The reviewer will hear the old takes.`);
+      if (missing) {
+        warnings.push(t("{missing} of the {total} lines the reviewer sent back are not recorded again yet. The reviewer will hear the old takes.",
+          { missing, total: recording.redo.length }));
+      }
     } else {
       const missing = recording.lines.length - recording.lines.filter((line) => recording.takes.has(line.id)).length;
-      if (missing) warnings.push(`${missing} of the ${recording.lines.length} lines have no recording yet. They will stay missing in this submission: to record them later you would start a new recording.`);
+      if (missing) {
+        warnings.push(t("{missing} of the {total} lines have no recording yet. They will stay missing in this submission: to record them later "
+          + "you would start a new recording.", { missing, total: recording.lines.length }));
+      }
     }
     const flagged = recording.studioLines.filter((line) => recording.takes.get(line.id)?.checks).length;
-    if (flagged) warnings.push(`${plural(flagged, "take")} with warnings from the automatic checks; the reviewer may send them back.`);
-    const question = [...warnings, "Submit this recording for review? It is locked while it waits for the review."].join("\n\n");
+    if (flagged) {
+      warnings.push(t.n("{count} take with warnings from the automatic checks; the reviewer may send them back.",
+        "{count} takes with warnings from the automatic checks; the reviewer may send them back.", flagged));
+    }
+    const question = [...warnings, t("Submit this recording for review? It is locked while it waits for the review.")].join("\n\n");
     if (!window.confirm(question)) return;
     const response = await api(`/api/recordings/${recording.id}/submit`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ incomplete_ok: true }),
     });
-    if (!response.ok) return setMessage(`Not submitted: ${await errorText(response)}`, true);
+    if (!response.ok) return setMessage(t("Not submitted: {problem}", { problem: await errorText(response) }), true);
     await this.openRecording(recording.id);
-    setMessage("Thank you! Your recording was submitted for review.");
+    setMessage(t("Thank you! Your recording was submitted for review."));
   }
 
   // Index in studioLines of the first line still to record (or record again, after a review).
@@ -577,7 +656,7 @@ class App {
     $("check-step").textContent = "";
     $("check-continue").hidden = true;
     $("check-start").disabled = false;
-    $("check-start").textContent = "Start the check";
+    $("check-start").textContent = t("Start the check");
     let phase = "ready";
     $("check-start").onclick = async () => {
       if (phase === "ready") {
@@ -589,18 +668,19 @@ class App {
         try {
           await this.mic.start();
         } catch (err) {
-          $("check-step").textContent = `The microphone could not be opened (${err.message}). Allow microphone access for this site and try again.`;
+          $("check-step").textContent = t("The microphone could not be opened ({problem}). Allow microphone access for this site and try again.",
+            { problem: err.message });
           $("check-start").disabled = false;
           return;
         }
         if (this.mic.closes !== closes) return this.mic.close(); // left while it was being opened
-        $("check-step").textContent = "Stay quiet… measuring the room.";
+        $("check-step").textContent = t("Stay quiet… measuring the room.");
         const silence = await this.mic.stop(3);
         if (this.mic.closes !== closes) return;
         await this.mic.start();
         phase = "speaking";
-        $("check-step").textContent = `Now read aloud: ${MIC_SENTENCE} Then press Stop.`;
-        $("check-start").textContent = "Stop";
+        $("check-step").textContent = t("Now read aloud: {sentence} Then press Stop.", { sentence: MIC_SENTENCE });
+        $("check-start").textContent = t("Stop");
         $("check-start").disabled = false;
         this.silence = silence;
       } else if (phase === "speaking") {
@@ -618,12 +698,13 @@ class App {
 
   showCheck({ problems, metrics }, then) {
     const items = problems.map((problem) => element("li", { className: problem.level,
-      textContent: `${problem.level === "error" ? "Problem" : "Note"}: ${problem.message}` }));
-    if (!problems.length) items.push(element("li", { className: "ok", textContent: "Everything sounds fine." }));
+      textContent: problem.level === "error" ? t("Problem: {message}", problem) : t("Note: {message}", problem) }));
+    if (!problems.length) items.push(element("li", { className: "ok", textContent: t("Everything sounds fine.") }));
     items.push(element("li", { className: "muted",
-      textContent: `Room noise ${metrics.roomDb.toFixed(0)} dB, voice ${Number.isFinite(metrics.snrDb) ? metrics.snrDb.toFixed(0) : "?"} dB above it.` }));
+      textContent: t("Room noise {noise} dB, voice {voice} dB above it.",
+        { noise: t.number(metrics.roomDb), voice: Number.isFinite(metrics.snrDb) ? t.number(metrics.snrDb) : "?" }) }));
     $("check-results").replaceChildren(...items);
-    $("check-start").textContent = "Check again";
+    $("check-start").textContent = t("Check again");
     $("check-start").disabled = false;
     const go = () => {
       this.micChecked = true;
@@ -631,9 +712,9 @@ class App {
       then();
     };
     if (hasErrors(problems)) {
-      $("check-step").textContent = "Please fix the problem below and check again before recording.";
+      $("check-step").textContent = t("Please fix the problem below and check again before recording.");
     } else if (problems.length) {
-      $("check-step").textContent = "You can record, but fixing the notes below will make your recordings better.";
+      $("check-step").textContent = t("You can record, but fixing the notes below will make your recordings better.");
       $("check-continue").hidden = false;
       $("check-continue").onclick = go;
     } else {
@@ -662,21 +743,23 @@ class App {
     const take = recording.takes.get(line.id);
     $("session-progress").max = lines.length;
     $("session-progress").value = done;
-    $("session-count").textContent = redo
-      ? `Session ${recording.session}: ${done} of the ${lines.length} lines sent back recorded again`
-      : `Session ${recording.session}: ${done} of ${lines.length} recorded`;
-    $("line-position").textContent = `${redo ? "Sent-back line" : "Line"} ${this.lineIndex + 1} of ${lines.length}`;
+    const counts = { session: recording.session, done, total: lines.length };
+    $("session-count").textContent = redo ? t("Session {session}: {done} of the {total} lines sent back recorded again", counts)
+      : t("Session {session}: {done} of {total} recorded", counts);
+    const position = { number: this.lineIndex + 1, total: lines.length };
+    $("line-position").textContent = redo ? t("Sent-back line {number} of {total}", position) : t("Line {number} of {total}", position);
     $("line-id").textContent = line.id;
-    $("line-state").textContent = !take ? "not recorded yet" : take.checks ? `recorded, ${describeChecks(take.checks)}` : "recorded";
+    $("line-state").textContent = !take ? t("not recorded yet")
+      : take.checks ? t("recorded, {checks}", { checks: describeChecks(take.checks) }) : t("recorded");
     $("line-state").className = take ? (take.checks ? "warning" : "ok") : "";
     $("line-text").textContent = line.text;
     $("line-gloss").textContent = line.gloss ? `(${line.gloss})` : "";
     $("line-ipa").textContent = line.ipa ? `[${line.ipa}]` : "";
     const review = redo && recording.review?.[line.id];
-    $("line-redo").textContent = review ? `Reviewer: ${this.me.reasons[review.reason]}. “${review.note}”` : "";
+    $("line-redo").textContent = review ? t("Reviewer: {reason}. “{note}”", { reason: this.reasonOf(review), note: review.note }) : "";
     const busy = this.state !== "idle";
-    $("record").textContent = { opening: "Opening…", recording: "Stop", finishing: "Finishing…", saving: "Checking…" }[this.state]
-      || (take ? "Record again" : "Record");
+    $("record").textContent = { opening: t("Opening…"), recording: t("Stop"), finishing: t("Finishing…"), saving: t("Checking…") }[this.state]
+      || (take ? t("Record again") : t("Record"));
     $("record").classList.toggle("recording", this.state === "recording");
     $("record").classList.toggle("primary", this.state !== "recording");
     $("record").disabled = busy && this.state !== "recording";
@@ -708,11 +791,12 @@ class App {
       } catch (err) {
         this.state = "idle";
         this.render();
-        setMessage(`The microphone could not be opened (${err.message}). Allow microphone access for this site and try again.`, true);
+        setMessage(t("The microphone could not be opened ({problem}). Allow microphone access for this site and try again.",
+          { problem: err.message }), true);
         return;
       }
       this.state = "recording";
-      setMessage("Recording… read the line, then press Stop (or Space).");
+      setMessage(t("Recording… read the line, then press Stop (or Space)."));
       this.render();
     } else if (this.state === "recording") {
       this.state = "finishing";
@@ -726,14 +810,15 @@ class App {
     this.state = "saving";
     this.render();
     const { problems, metrics } = checkTake(wave, sampleRate, { text: line.text, noiseFloor: this.noiseFloor });
-    const seconds = metrics.seconds.toFixed(1);
+    const seconds = t.number(metrics.seconds, 1);
     const done = (text, warning) => {
       this.state = "idle";
       setMessage(text, warning);
       this.render();
     };
     if (hasErrors(problems)) {
-      return done(`Not kept (${seconds} s): ${problems.filter((p) => p.level === "error").map((p) => p.message).join(" ")}`, true);
+      const errors = problems.filter((p) => p.level === "error").map((p) => p.message).join(" ");
+      return done(t("Not kept ({seconds} s): {problems}", { seconds, problems: errors }), true);
     }
     const wav = encodeWav(wave, sampleRate);
     let response;
@@ -747,27 +832,28 @@ class App {
       if (err instanceof SignedOut) {
         this.state = "idle"; // or the browser asks "Leave site?" when the page reloads after the sign-in
         this.mic.close();
-        return setMessage("Your sign-in has expired and the last take was NOT saved. Sign in, then record it again.", true);
+        return setMessage(t("Your sign-in has expired and the last take was NOT saved. Sign in, then record it again."), true);
       }
-      return done(`The take was NOT saved (${err.message}). Record it again.`, true);
+      return done(t("The take was NOT saved ({problem}). Record it again.", { problem: err.message }), true);
     }
     if (!response.ok) {
-      const problem = await response.json().catch(() => ({}));
+      const answer = await response.json().catch(() => ({}));
+      const problem = problemText(answer, response.status);
       // the site has other lines than this page shows (a new release since it was opened): only a reload helps
-      if (problem.reload) return done(`The take was NOT saved. ${problem.error}`, true);
-      return done(`The take was NOT saved: ${problem.error || `HTTP ${response.status}`} Record it again.`, true);
+      if (answer.reload) return done(t("The take was NOT saved. {problem}", { problem }), true);
+      return done(t("The take was NOT saved: {problem} Record it again.", { problem }), true);
     }
     const saved = await response.json();
     this.recording.takes.set(line.id, { id: line.id, checks: saved.checks, seconds: metrics.seconds });
     if (this.recording.status === "redo" && !this.recording.redone.includes(line.id)) this.recording.redone.push(line.id);
     this.takeSounds.set(line.id, new Blob([wav], { type: "audio/wav" }));
     if (problems.length) {
-      return done(`Saved (${seconds} s), but: ${problems.map((p) => p.message).join(" ")}`, true);
+      return done(t("Saved ({seconds} s), but: {problems}", { seconds, problems: problems.map((p) => p.message).join(" ") }), true);
     }
     this.state = "idle";
     if ($("auto-next").checked && line === this.line && this.lineIndex < this.recording.studioLines.length - 1) this.move(1);
     else this.render();
-    setMessage(`Saved ${line.id} (${seconds} s).`);
+    setMessage(t("Saved {line} ({seconds} s).", { line: line.id, seconds }));
   }
 
   // -- reviewing --
@@ -781,7 +867,7 @@ class App {
     const lines = this.sessions.find(([session]) => session === submission.session)[1];
     this.reviewing = { volunteer, id, decisions: new Map() };
     $("review-title").textContent = `Session ${submission.session} by ${submission.name || `volunteer ${volunteer.slice(0, 6)}`}`;
-    $("review-info").textContent = `Round ${submission.round}, submitted ${date(submission.submitted_at)}, `
+    $("review-info").textContent = `Round ${submission.round}, submitted ${english.date(submission.submitted_at)}, `
       + `${takes.size} of ${lines.length} lines recorded.`;
     $("review-error").textContent = "";
     const reasons = Object.entries(this.me.reasons);
@@ -794,7 +880,7 @@ class App {
         play.setAttribute("aria-label", `Play line ${line.id}`);
         play.onclick = () => this.playFetched(`/api/review/${volunteer}/${id}/takes/${line.id}`);
         takeCell.append(play, element("span", { className: take.checks ? "warning note" : "muted note",
-          textContent: `${take.seconds.toFixed(1)} s${take.checks ? ` · ${describeChecks(take.checks)}` : ""}` }));
+          textContent: `${take.seconds.toFixed(1)} s${take.checks ? ` · ${describeChecks(take.checks, english)}` : ""}` }));
       } else {
         takeCell.append(element("span", { className: "muted", textContent: "not recorded" }));
       }
@@ -859,7 +945,7 @@ class App {
       return;
     }
     await this.home();
-    setMessage(decision === "accept" ? "Recording accepted." : "Lines sent back to the volunteer.");
+    setMessage(decision === "accept" ? "Recording accepted." : "Lines sent back to the volunteer.", false, "en");
   }
 
   // -- my data --
@@ -870,8 +956,9 @@ class App {
     this.leavePage();
     const { consent } = this.me;
     $("account-email").textContent = this.me.email;
-    $("account-accepted").textContent = !consent ? "not yet"
-      : `${dateAndTime(consent.accepted_at)}${this.needsConsent ? " (an earlier version of the terms)" : ""}`;
+    $("account-accepted").textContent = !consent ? t("not yet")
+      : this.needsConsent ? t("{time} (an earlier version of the terms)", { time: t.dateAndTime(consent.accepted_at) })
+        : t.dateAndTime(consent.accepted_at);
     $("account-name-form").hidden = !consent;
     $("account-name").value = consent?.credit_name || "";
     show("account");
@@ -887,7 +974,7 @@ class App {
     if (!response.ok) return setMessage(await errorText(response), true);
     this.me.consent = await response.json();
     showWho(this.me);
-    setMessage("Saved. Credits from now on use this name.");
+    setMessage(t("Saved. Credits from now on use this name."));
   }
 
   async downloadRecordings() {
@@ -897,7 +984,7 @@ class App {
       const files = [{ name: "my-data.json", bytes: new TextEncoder().encode(JSON.stringify(data, null, 2)) }];
       const takes = data.recordings.flatMap((recording) => recording.takes.map((take) => ({ recording, take })));
       for (const [index, { recording, take }] of takes.entries()) {
-        setMessage(`Collecting your recordings: take ${index + 1} of ${takes.length}…`);
+        setMessage(t("Collecting your recordings: take {number} of {total}…", { number: index + 1, total: takes.length }));
         const response = await api(take.url);
         if (!response.ok) throw new Error(await errorText(response));
         files.push({ name: `session-${recording.session}-${recording.id}/${take.id}.wav`, bytes: new Uint8Array(await response.arrayBuffer()) });
@@ -909,9 +996,9 @@ class App {
       link.remove();
       // the browser has the file by now: do not keep a second copy of every recording in this tab
       setTimeout(() => URL.revokeObjectURL(url), 60 * 1000);
-      setMessage(`Downloaded ${plural(takes.length, "take")}.`);
+      setMessage(t.n("Downloaded {count} take.", "Downloaded {count} takes.", takes.length));
     } catch (err) {
-      if (!(err instanceof SignedOut)) setMessage(`The download failed: ${err.message}`, true);
+      if (!(err instanceof SignedOut)) setMessage(t("The download failed: {problem}", { problem: err.message }), true);
     } finally {
       $("account-zip").disabled = false;
     }
@@ -919,8 +1006,11 @@ class App {
 
   async deleteAccount(event) {
     event.preventDefault();
-    if ($("account-delete-confirm").value.trim().toLowerCase() !== "delete") {
-      return setMessage("Type delete in the box to confirm.", true);
+    // The label in index.html, "Type <b>delete</b> to confirm", names the word: its <b> in a translation must be the same
+    // as t("delete"). The English word works in every language, and is what the server wants.
+    const typed = $("account-delete-confirm").value.trim().toLowerCase();
+    if (![t("delete").toLowerCase(), "delete"].includes(typed)) {
+      return setMessage(t("Type {word} in the box to confirm.", { word: t("delete") }), true);
     }
     const response = await api("/api/me", {
       method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "delete" }),
@@ -941,23 +1031,23 @@ class App {
     this.recording = null;
     setMessage("");
     $("invite-error").textContent = "";
-    $("invite-text").value = [
-      "Hello,",
-      "",
-      "I would like to invite you to Quenya Voices, a crowdsourced project: invited volunteers record Quenya, and their "
-        + "recordings together train a computer voice.",
-      "",
-      "Your recordings are never published. You decide in two steps. Before you record, you agree to training and "
-        + "testing. Later, before a model that learned from your recordings is published, we e-mail you: you hear it, "
-        + "and say yes or no to that exact model. Without your yes it is not published. You can withdraw at any time.",
-      "",
-      `Open ${location.origin}/ and sign in with this e-mail address: you will get a one-time code by e-mail.`,
-      `Before you start, please read the Privacy Notice (${location.origin}/privacy.html) and the Terms (${location.origin}/terms.html).`,
-      "",
-      "Thank you!",
-    ].join("\n");
     show("invites");
+    await this.showInvitation();
     await this.showInvites(() => apiJson("/api/admin/invites"));
+  }
+
+  // The invitation text, in the language chosen above it.
+  async showInvitation() {
+    const language = $("invite-language").value;
+    try {
+      const text = await invitationText(language);
+      if ($("invite-language").value !== language) return; // another one was chosen meanwhile
+      $("invite-text").value = text;
+      $("invite-text").lang = LANGUAGES[language].tag;
+    } catch (err) {
+      setMessage(`The text could not be loaded in this language (${err.message}).`, true, "en");
+      $("invite-language").value = Object.keys(LANGUAGES).find((one) => LANGUAGES[one].tag === $("invite-text").lang) || "en";
+    }
   }
 
   async showInvites(load) {
@@ -1005,7 +1095,7 @@ class App {
     await this.showInvites(async () => answer);
     setMessage(answer.erased
       ? `${email} was erased, and a receipt was e-mailed to them.${answer.pending ? " The storage did not answer for part of it: the site tries again every day until it is finished." : ""}`
-      : `The invitation of ${email} was ended.`);
+      : `The invitation of ${email} was ended.`, false, "en");
   }
 
   async invite(event) {
@@ -1016,7 +1106,7 @@ class App {
     }));
     if (!$("invite-error").textContent) {
       $("invite-email").value = "";
-      setMessage(`${email} can now sign in. Send them the invitation text.`);
+      setMessage(`${email} can now sign in. Send them the invitation text.`, false, "en");
     }
   }
 
@@ -1040,7 +1130,7 @@ class App {
     try {
       await audio.play();
     } catch (err) {
-      if (this.audio === audio) setMessage(`Could not play the audio (${err.message}).`, true);
+      if (this.audio === audio) setMessage(t("Could not play the audio ({problem}).", { problem: err.message }), true);
     }
   }
 
@@ -1059,12 +1149,12 @@ class App {
   playFetched(path, hint = "") {
     return this.play(async () => {
       const response = await api(path);
-      return response.ok ? response.blob() : setMessage(`${await errorText(response)}${hint}`, !hint);
+      return response.ok ? response.blob() : setMessage([await errorText(response), hint].filter(Boolean).join(" "), !hint);
     });
   }
 
   async listen(id) {
-    await this.playFetched(`/api/reference/${id}`, ' Follow the pronunciation notes under "How to read".');
+    await this.playFetched(`/api/reference/${id}`, t('Follow the pronunciation notes under "How to read".'));
   }
 
   key(event) {
@@ -1087,8 +1177,30 @@ class App {
 
 // ---- sign-in ----
 
-// The sign-in form: an e-mail address, then the one-time code e-mailed to it.
+// What the signed-out page says now. deleted: "deleted" or "deleting", after "Delete my account"; sentTo: the address a
+// code was sent to; problem: why the site could not load.
+const signedOut = { deleted: null, sentTo: null, problem: null };
+
+// Writes it, in the language in use: also when the language changes there, so that a sign-in that has begun is not lost.
+function drawSignedOut() {
+  const { deleted, sentTo, problem } = signedOut;
+  $("signed-out-title").textContent = deleted ? t("Your account was deleted") : t("Please sign in");
+  $("signed-out-about").hidden = Boolean(deleted);
+  $("signed-out-text").textContent = problem ? t("The site could not load ({problem}). Please try again later.", { problem })
+    : deleted === "deleting" ? t("Your account is deleted: your consent and your sign-ins have ended. Our storage did not answer for part of it: "
+      + "the site tries again every day until the rest is deleted. The receipt we e-mailed you says where it stands, and what is still kept. "
+      + "Thank you for your time.")
+      : deleted ? t("Your account and your recordings were deleted. The receipt we e-mailed you says what is still kept, and why. Thank you "
+        + "for your time.")
+        : t("This site is open to invited volunteers. Sign in with the e-mail address your invitation was sent to: we e-mail you a one-time code.");
+  $("signin-sent").textContent = sentTo ? t("If {email} is invited, an 8-digit code is on its way to it. It works for 15 minutes. At most 3 codes "
+    + "are sent an hour and 10 a day: if none arrives, check your spam folder or wait an hour.", { email: sentTo }) : "";
+}
+
+// The sign-in form: an e-mail address, then the one-time code e-mailed to it. Shown at the start to whoever is not signed
+// in, and by api() when the sign-in has expired.
 function showSignIn() {
+  signedIn = false;
   $("nav").hidden = true;
   $("who").textContent = "";
   const post = (path, body) => fetch(path, {
@@ -1101,8 +1213,9 @@ function showSignIn() {
   $("signin-email").onsubmit = async (event) => {
     event.preventDefault();
     const email = $("signin-address").value.trim();
-    if (await failed(await post("/api/auth/start", { email }))) return;
-    $("signin-sent").textContent = `If ${email} is invited, an 8-digit code is on its way to it. It works for 15 minutes. At most 3 codes are sent an hour and 10 a day: if none arrives, check your spam folder or wait an hour.`;
+    if (await failed(await post("/api/auth/start", { email, language: t.language }))) return;
+    signedOut.sentTo = email;
+    drawSignedOut();
     $("signin-email").hidden = true;
     $("signin-code").hidden = false;
     $("signin-number").value = "";
@@ -1110,7 +1223,8 @@ function showSignIn() {
   };
   $("signin-code").onsubmit = async (event) => {
     event.preventDefault();
-    const response = await post("/api/auth/verify", { email: $("signin-address").value.trim(), code: $("signin-number").value });
+    const response = await post("/api/auth/verify",
+      { email: $("signin-address").value.trim(), code: $("signin-number").value, language: t.language, chosen: isChosen() });
     if (!(await failed(response))) location.reload();
   };
   $("signin-again").onclick = () => {
@@ -1118,35 +1232,88 @@ function showSignIn() {
     $("signin-email").hidden = false;
     $("signin-error").textContent = "";
   };
-  show("signed-out");
   // after "Delete my account" (deleteAccount reloads the page with this mark)
   if (location.hash === "#deleted" || location.hash === "#deleting") {
-    $("signed-out").querySelector("h2").textContent = "Your account was deleted";
-    $("signed-out-about").hidden = true;
-    $("signed-out-text").textContent = location.hash === "#deleting"
-      ? "Your account is deleted: your consent and your sign-ins have ended. Our storage did not answer for part of it: the site tries again every day until the rest is deleted. The receipt we e-mailed you says where it stands, and what is still kept. Thank you for your time."
-      : "Your account and your recordings were deleted. The receipt we e-mailed you says what is still kept, and why. Thank you for your time.";
+    signedOut.deleted = location.hash.slice(1);
     $("signin-email").hidden = true;
     history.replaceState(null, "", location.pathname);
   }
+  drawSignedOut();
+  show("signed-out");
+}
+
+// ---- the language ----
+
+const languageOptions = () => offered.map((one) => element("option", { value: one, lang: LANGUAGES[one].tag, textContent: LANGUAGES[one].name }));
+
+// The language switch in the header: only there if there is a choice.
+function showLanguages() {
+  $("language").replaceChildren(...languageOptions());
+  $("language").value = t.language;
+  $("language-choice").hidden = offered.length < 2;
+  let changing = Promise.resolve(); // one change after the other: the arrow keys can choose several quickly
+  $("language").onchange = () => { changing = changing.then(changeLanguage); };
+}
+
+// Puts the page into the language that is chosen in the header. Signed out, at once. Signed in, it is kept with the
+// account, and the page loads again; not while a take is being recorded or saved. If it fails, the old one stays chosen.
+async function changeLanguage() {
+  const language = $("language").value;
+  if (language === t.language) return;
+  const failed = () => t("The language could not be changed. Please try again.");
+  if (!signedIn) {
+    const changed = await showIn(language, { chosen: true });
+    if (changed) drawSignedOut();
+    $("signin-error").textContent = changed ? "" : failed();
+  } else if (!pages || pages.app.state === "idle") {
+    try {
+      // first whether its texts can be had: or the page would come back in the old language, and the e-mails in the new one
+      if (!await messagesIn(language).catch(() => null)) throw new Error(failed());
+      const response = await api("/api/me/language", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ language }),
+      });
+      if (response.ok) return location.reload();
+      setMessage(await errorText(response), true);
+    } catch (err) {
+      if (!(err instanceof SignedOut)) setMessage(err.message, true);
+    }
+  }
+  $("language").value = t.language;
 }
 
 // ---- who is signed in ----
 
 function showWho(me) {
-  const credit = me.consent?.credit_name ? ` · credited as ${me.consent.credit_name}` : "";
-  $("who").textContent = `Signed in as ${me.email}${credit}`;
+  const name = me.consent?.credit_name;
+  $("who").textContent = [t("Signed in as {email}", { email: me.email }), ...(name ? [t("credited as {name}", { name })] : [])].join(" · ");
 }
 
 // ---- start ----
 
 window.addEventListener("unhandledrejection", (event) => {
-  if (!(event.reason instanceof SignedOut)) setMessage(`Something went wrong: ${event.reason?.message || event.reason}`, true);
+  if (!(event.reason instanceof SignedOut)) setMessage(t("Something went wrong: {problem}", { problem: event.reason?.message || event.reason }), true);
 });
 
+// The language comes first: nothing is said before. ?lang= in the address has done its work then.
+async function startLanguage() {
+  const found = await offeredLanguages();
+  if (!found) return; // in English for now: a reload may find the list, and what this tab keeps stays
+  offered = found;
+  await showIn(languageToStart(offered));
+  const address = new URL(location.href);
+  if (!address.searchParams.has("lang")) return;
+  address.searchParams.delete("lang");
+  history.replaceState(null, "", `${address.pathname}${address.search}${address.hash}`);
+}
+
 async function main() {
+  await startLanguage();
   try {
-    const me = await apiJson("/api/me");
+    const me = await apiJson(`/api/me?language=${t.language}`);
+    signedIn = true;
+    // The terms come in the language kept with the account, if it has one that is offered, else in the one asked for: the
+    // page follows them. If its texts cannot be had, it stays as it is.
+    if (me.terms.language !== t.language || isChosen()) await showIn(me.terms.language, { chosen: false }); // the account has it now
     show("loading");
     // The script is loaded once. Its checksum goes with every take, so that the site can tell a page that
     // still shows the lines of an earlier release.
@@ -1158,9 +1325,12 @@ async function main() {
     await app.openPage(await firstPage(location.hash, { waiting: () => app.pages.comesFirst(), needsConsent: app.needsConsent }));
   } catch (err) {
     if (err instanceof SignedOut) return;
-    show("signed-out");
+    signedOut.problem = err.message;
     $("signin-email").hidden = true;
-    $("signed-out-text").textContent = `The site could not load (${err.message}). Please try again later.`;
+    drawSignedOut();
+    show("signed-out");
+  } finally {
+    showLanguages();
   }
 }
 

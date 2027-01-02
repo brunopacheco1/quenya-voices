@@ -6,10 +6,11 @@
   "type": "module",
   "scripts": {
     "build": "python3 build.py",
-    "dev": "python3 build.py && node --env-file-if-exists=.env server.js",
+    "dev": "python3 build.py --all-languages && node --env-file-if-exists=.env server.js",
     "start": "node server.js",
-    "pretest": "python3 build.py",
-    "test": "node --test test/*.test.js"
+    "pretest": "python3 build.py --all-languages",
+    "test": "node --test test/*.test.js",
+    "texts": "node lang/texts.js"
   },
   "engines": {
     "node": ">=22"

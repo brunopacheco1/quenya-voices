@@ -18,6 +18,7 @@ Thank you for wanting to help! The project is coordinated by Bruno Pacheco
 - **Report a problem** with the site: open an issue saying what you did, what you expected, and your browser
   and microphone. Never paste recordings, e-mail addresses or other personal data into an issue.
 - **Improve the code or the texts** with a pull request.
+- **Improve a translation**, or offer a new language: [lang/README.md](lang/README.md) explains how.
 
 ## Pull requests
 
@@ -38,8 +39,9 @@ Cookie Policy, Terms or consent statements (`legal/`, `src/consent.js`) in the s
 1. Set `last_updated` in `site.json` to the day of the release, so that volunteers accept the new version.
 2. If it changes what recordings are used for, also set `consent_minimum_version` to that day: recordings of people who
    have not accepted the new version are then left out of training.
-3. When every text is final, record it: `RECORD_LEGAL=1 node --test test/legal.test.js`.
-4. Say so clearly in the pull request description.
+3. Change the same place in every translation ([lang/README.md](lang/README.md)).
+4. When every text is final, record it: `RECORD_LEGAL=1 node --test test/legal.test.js`.
+5. Say so clearly in the pull request description.
 
 The e-mails in `src/consent.js` and the README must say the same as those pages. Consent to training and testing
 (step 1) is never a yes to publishing a model (step 2).

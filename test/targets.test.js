@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import site from "../site.json" with { type: "json" };
+import { t, use } from "../public/lib/i18n.js";
 import { duration, nextTarget, nextText } from "../public/lib/targets.js";
 import { trainingText } from "../public/stats.js";
 
@@ -26,6 +27,29 @@ test("goals read as hours or minutes, and the next one is the first not reached"
   assert.equal(nextTarget(targets, 300), null);
   assert.equal(nextText(targets, 12.5), "Next goal: A at 1 hour, 47.5 more minutes to go.");
   assert.match(nextText(targets, 400), /Every goal is reached/);
+  assert.equal(nextText(targets, 60), "Next goal: B at 5 hours, 240.0 more minutes to go.");
+  assert.equal(nextText([{ minutes: 45, name: "C" }], 12), "Next goal: C at 45 min, 33.0 more minutes to go.");
+});
+
+test("numbers are rounded as they always were, and never grouped", () => {
+  for (const value of [0, 0.05, 1.15, 12.35, 47.5, 599.95, 1234.5]) assert.equal(t.number(value, 1), value.toFixed(1));
+});
+
+test("goals and the Progress page in another language: names, numbers, dates and plurals too", () => {
+  use("pt", {
+    A: "Um", "{count} hours": { one: "{count} hora", other: "{count} horas" },
+    "Next goal: {name} at {count} hours, {left} more minutes to go.": { one: "{name}, {count} hora: {left}", other: "{name}, {count} horas: {left}" },
+    "The minimum was reached on {reached}. The first training starts no earlier than {start}.": "{reached}; {start}",
+  });
+  try {
+    assert.deepEqual([duration(60), duration(300)], ["1 hora", "5 horas"]);
+    assert.equal(nextText([{ minutes: 60, name: "A" }], 12.5), "Um, 1 hora: 47,5");
+    assert.equal(nextText([{ minutes: 300, name: "A" }], 12.5), "Um, 5 horas: 287,5");
+    assert.equal(trainingText({ minimum_reached_at: "2027-02-01T12:00:00Z", earliest_training_at: "2027-03-20T12:00:00Z" }, new Date("2027-03-10T12:00:00Z")),
+      "1º de fevereiro de 2027; 20 de março de 2027");
+  } finally {
+    use("en", {});
+  }
 });
 
 test("the Progress page says what a training still waits for, and never that it may start without asking", () => {

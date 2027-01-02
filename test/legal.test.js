@@ -16,25 +16,38 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { INTRO, STATEMENTS, invitationEndedMail } from "../src/consent.js";
+import { INTRO, STATEMENTS, introIn, invitationEndedMail, statementsIn } from "../src/consent.js";
 import { PAUSED, TEST_INTRO, TRAINING_NONE, TRAINING_NOTICE, trainingNotice } from "../src/model-test-mails.js";
+import { LEGAL_PAGES, messagesOf, pageOf } from "../lang/texts.js";
 import site from "../site.json" with { type: "json" };
 
 const LEGAL = new URL("../legal/", import.meta.url);
 const RECORD = new URL("./legal-version.json", import.meta.url);
+// The English pages. The folders beside them (legal/pt/) hold translations, which test/languages.test.js compares with these.
+const PAGES = (await readdir(LEGAL, { withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => entry.name).sort();
 
 async function textsHash() {
   const hash = createHash("sha256");
-  for (const name of (await readdir(LEGAL)).sort()) hash.update(`${name}\n`).update(await readFile(new URL(name, LEGAL)));
-  // the numbers and names the pages are filled with are part of what people accept
-  const { _comment, last_updated: date, speech_targets: targets, ...shown } = site;
+  for (const name of PAGES) hash.update(`${name}\n`).update(await readFile(new URL(name, LEGAL)));
+  // The numbers and names the pages are filled with are part of what people accept. Which languages are offered is not:
+  // another language changes nothing for those who agreed already.
+  const { _comment, last_updated: date, speech_targets: targets, languages, ...shown } = site;
   hash.update(JSON.stringify({ INTRO, STATEMENTS, shown }));
   return hash.digest("hex");
 }
 
+// What people accept in another language: its legal pages, without the line that names the English page they were made from,
+// the consent, and the words of site.json in them.
+function translationHash(language) {
+  const pages = LEGAL_PAGES.map((name) => [name, pageOf(language, name).replace(/^Translated from .*$/m, "")]);
+  const words = Object.values(site).map((value) => messagesOf(language)[value]).filter(Boolean);
+  return createHash("sha256").update(JSON.stringify([pages, introIn(language), statementsIn(language), words])).digest("hex");
+}
+
 test("the legal texts belong to the date in site.json: a change needs a new date", async () => {
   const sha256 = await textsHash();
-  if (process.env.RECORD_LEGAL) await writeFile(RECORD, `${JSON.stringify({ last_updated: site.last_updated, sha256 }, null, 2)}\n`);
+  const translations = Object.fromEntries(site.languages.filter((language) => language !== "en").map((language) => [language, translationHash(language)]));
+  if (process.env.RECORD_LEGAL) await writeFile(RECORD, `${JSON.stringify({ last_updated: site.last_updated, sha256, translations }, null, 2)}\n`);
   const recorded = JSON.parse(await readFile(RECORD, "utf8"));
   if (recorded.sha256 !== sha256) {
     assert.notEqual(site.last_updated, recorded.last_updated,
@@ -46,6 +59,9 @@ test("the legal texts belong to the date in site.json: a change needs a new date
   assert.equal(recorded.last_updated, site.last_updated,
     "last_updated in site.json changed although the texts did not. Record the date if that is meant: "
     + "RECORD_LEGAL=1 node --test test/legal.test.js");
+  assert.deepEqual(recorded.translations, translations, "A translation of the legal pages or of the consent changed, or a language was switched on or off. If a "
+    + "translation said something else than the English, set last_updated in site.json to the day of the release, so that everyone accepts "
+    + "again. If not (spelling, style, a new language), keep the date. Then record them: RECORD_LEGAL=1 node --test test/legal.test.js");
   assert.match(site.consent_minimum_version, /^\d{4}-\d\d-\d\d$/);
   assert.ok(site.consent_minimum_version <= site.last_updated, "nobody could meet a minimum version later than the current one");
 });
@@ -57,7 +73,7 @@ const plain = (text) => withoutTags(text.replace(/<!--.*?-->/gs, " "))
 const read = async (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("the pages say the same as the e-mails, and nothing from the time when one consent covered publishing", async () => {
-  const pages = (await readdir(LEGAL)).filter((name) => name.endsWith(".html")).map((name) => `legal/${name}`);
+  const pages = PAGES.filter((name) => name.endsWith(".html")).map((name) => `legal/${name}`);
   const texts = Object.fromEntries(await Promise.all([...pages, "public/index.html", "public/app.js"]
     .map(async (path) => [path, plain(await read(path))])));
   texts.invitationEndedMail = plain(invitationEndedMail("ana@example.org").text);
@@ -122,7 +138,7 @@ test("the two automatic checks: each text says what they ask, and that they cann
 
 test("two consents and no third: the notice before a training is never called a question, an answer or a yes", async () => {
   const files = ["README.md", "CONTRIBUTING.md", "admin.js", "mirror.js", "server.js", "site.json", "public/index.html", "public/app.js", "public/model-test.js",
-    "public/stats.js", ...(await readdir(LEGAL)).map((name) => `legal/${name}`), ...(await readdir(new URL("../src/", import.meta.url))).map((name) => `src/${name}`)];
+    "public/stats.js", ...PAGES.map((name) => `legal/${name}`), ...(await readdir(new URL("../src/", import.meta.url))).map((name) => `src/${name}`)];
   for (const name of files) assert.doesNotMatch(await read(name), /include[- _]me\b|third consent|three consents/i, name);
   for (const name of ["README.md", "legal/terms.html", "legal/privacy.html"]) assert.match(plain(await read(name)), /\btwo consents\b/, name);
   // step 1 says what happens before a training, and that a repeated one sends no e-mail
